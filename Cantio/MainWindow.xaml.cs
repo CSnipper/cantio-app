@@ -364,24 +364,8 @@ public partial class MainWindow : Window
             catch { }
         };
 
-        _remoteControl.NextRequested  += (_, _) =>
-            Dispatcher.Invoke(() => _vm.NextSlideCommand.Execute(null));
-        _remoteControl.PrevRequested  += (_, _) =>
-            Dispatcher.Invoke(() => _vm.PrevSlideCommand.Execute(null));
-        _remoteControl.BlankRequested += (_, _) =>
-            Dispatcher.Invoke(() => _vm.ToggleBlankCommand.Execute(null));
-        _remoteControl.GotoRequested += idx =>
-            Dispatcher.Invoke(() =>
-            {
-                if (idx >= 0 && idx < _vm.SlideList.Count)
-                    _vm.CurrentSlideIndex = idx;
-            });
-        _remoteControl.GotoSongRequested += idx =>
-            Dispatcher.Invoke(() =>
-            {
-                if (idx >= 0 && idx < _vm.SetlistItems.Count)
-                    _vm.DisplaySetlistItemCommand.Execute(_vm.SetlistItems[idx]);
-            });
+        // Musi powstać PRZED handlerami okna na _vm (niżej) — rozgłoszenie startuje przed przewinięciem listy.
+        var pilot = new PilotSessionController(_remoteControl.Server, _vm, a => Dispatcher.Invoke(a));
         _remoteControl.SetlistRemoveRequested += idx =>
             Dispatcher.Invoke(() =>
             {
@@ -909,7 +893,7 @@ public partial class MainWindow : Window
                         : PilotTextItem.BuildDenial(request, reason));
 
                 // Edycja w miejscu nie rusza kolekcji, więc nikt inny tego nie rozgłosi.
-                if (reason == null && request.IsUpdate) await BroadcastSetlistState();
+                if (reason == null && request.IsUpdate) await pilot.BroadcastSetlistStateAsync();
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda tekstu jednorazowego: {ex.Message}"); }
         };
@@ -943,8 +927,7 @@ public partial class MainWindow : Window
             {
                 var cats = await db.GetCategoriesAsync();
                 await _remoteControl.SendToClientAsync(ws, PilotCategorySync.BuildCategoriesJson(cats));
-                await BroadcastCurrentStateToAsync(ws);
-                await BroadcastSetlistStateToAsync(ws);
+                await pilot.SendStateToAsync(ws);
                 await _remoteControl.SendToClientAsync(ws,
                     PilotPinWeek.BuildCelebrationsJson(BuildPinnedCaptions()));
                 var (devState, devCount) = _devicesVm.GetAggregateState();
@@ -956,91 +939,17 @@ public partial class MainWindow : Window
             catch (Exception ex) { AppLog.Write("Pilot", $"client_connected: {ex.Message}"); }
         };
 
-        async Task BroadcastCurrentState()
-        {
-            var text    = SlideText.StripBlankMarks(SlideLayoutService.StripFormatTags(_vm.CurrentSlideText));
-            var title   = _vm.SelectedSong?.Title ?? "";
-            var index   = _vm.CurrentSlideIndex;
-            var total   = _vm.SlideList.Count;
-            var isBlank = _vm.ScreenBlanked;
-            var slides  = _vm.SlideList.Select(s => SlideText.StripBlankMarks(SlideLayoutService.StripFormatTags(s.Text)).Trim()).ToList();
-            var kinds   = _vm.SlideList.Select(SlideKind.FromSlide).ToList();
-            var kind    = index >= 0 && index < _vm.SlideList.Count
-                ? SlideKind.FromSlide(_vm.SlideList[index]) : SlideKind.Verse;
-            // Pole leci TYLKO gdy bieżący slajd jest obrazkiem — inaczej Pilot pokazuje tekst jak dotąd.
-            var imgRef  = _vm.CurrentImageRef;
-            try { await _remoteControl.BroadcastAsync(text, title, index, total, isBlank, slides, kinds, kind, imgRef); }
-            catch { }
-        }
-
-        async Task BroadcastCurrentStateToAsync(WebSocket ws)
-        {
-            var text    = SlideText.StripBlankMarks(SlideLayoutService.StripFormatTags(_vm.CurrentSlideText));
-            var title   = _vm.SelectedSong?.Title ?? "";
-            var index   = _vm.CurrentSlideIndex;
-            var total   = _vm.SlideList.Count;
-            var isBlank = _vm.ScreenBlanked;
-            var slides  = _vm.SlideList.Select(s => SlideText.StripBlankMarks(SlideLayoutService.StripFormatTags(s.Text)).Trim()).ToList();
-            var kinds   = _vm.SlideList.Select(SlideKind.FromSlide).ToList();
-            var kind    = index >= 0 && index < _vm.SlideList.Count
-                ? SlideKind.FromSlide(_vm.SlideList[index]) : SlideKind.Verse;
-            var json = RemoteControlServer.BuildSlideJson(
-                text, title, index, total, isBlank, slides, kinds, kind, _vm.CurrentImageRef);
-            await _remoteControl.SendToClientAsync(ws, json);
-        }
-
-        // Pozycje zestawu składa WYŁĄCZNIE PilotSetlistItems — obie ścieżki (broadcast i wysyłka
-        // do świeżego klienta) biorą tę samą listę pól. Do v1.67 były to dwa niezależne obiekty
-        // anonimowe i tekst jednorazowy leciał na łącze jako {id:0,title:""}.
-        //
-        // Snapshot niesie też TOŻSAMOŚĆ bieżącej listy (`LoadedSetlistId/Name`) — telefon musi
-        // wiedzieć, który rekord bazy ma zaproponować do nadpisania przy „Zapisz". Gdy lista nie
-        // pochodzi z zapisanego zestawu, id jest 0 i builder wysyła `setlistId: 0` (jawne odpięcie), a `name` pomija.
-        (List<PilotSetlistItems.Entry> Items, int ActiveIndex, int SetlistId, string Name) SetlistSnapshotForPilot()
-            => (PilotSetlistItems.From(_vm.SetlistItems),
-                _vm.SelectedSetlistItem != null ? _vm.SetlistItems.IndexOf(_vm.SelectedSetlistItem) : -1,
-                _vm.LoadedSetlistId,
-                _vm.LoadedSetlistName);
-
-        async Task BroadcastSetlistState()
-        {
-            var (items, activeIndex, setlistId, name) = SetlistSnapshotForPilot();
-            try { await _remoteControl.BroadcastSetlistAsync(items, activeIndex, setlistId, name); }
-            catch { }
-        }
-
-        async Task BroadcastSetlistStateToAsync(WebSocket ws)
-        {
-            var (items, activeIndex, setlistId, name) = SetlistSnapshotForPilot();
-            await _remoteControl.SendToClientAsync(ws,
-                PilotSetlistItems.BuildSetlistJson(items, activeIndex, setlistId, name));
-        }
-
+        // Rozgłaszanie `slide`/`setlist` robi PilotSessionController (zdarzenia sesji) — tu zostaje
+        // tylko przewijanie listy, które wymaga kontrolki okna.
         _vm.PropertyChanged += async (_, e) =>
         {
-            if (e.PropertyName is nameof(DisplayViewModel.CurrentSlideIndex)
-                               or nameof(DisplayViewModel.ScreenBlanked)
-                               or nameof(DisplayViewModel.SlideList))
-                await BroadcastCurrentState();
-            // Tożsamość zestawu potrafi się zmienić BEZ zmiany pozycji („zapisz jako", nadpisanie
-            // pod nową nazwą, odczepienie skasowanego rekordu) — wtedy CollectionChanged nie leci
-            // i Pilot zostałby ze starym `setlistId`. Przy zwykłym wczytaniu zestawu poleci tu
-            // broadcast nadmiarowy (obok tego z CollectionChanged) — to ten sam komunikat,
-            // idempotentny po stronie telefonu, i nie tworzy pętli (broadcast nie rusza VM).
-            if (e.PropertyName is nameof(DisplayViewModel.LoadedSetlistId)
-                               or nameof(DisplayViewModel.LoadedSetlistName))
-                await BroadcastSetlistState();
-            if (e.PropertyName is nameof(DisplayViewModel.SelectedSetlistItem))
-            {
-                await BroadcastSetlistState();
-                if (_vm.SelectedSetlistItem != null)
-                    await Dispatcher.InvokeAsync(() => SetlistListBox.ScrollIntoView(_vm.SelectedSetlistItem));
-            }
+            if (e.PropertyName is nameof(DisplayViewModel.SelectedSetlistItem)
+                && _vm.SelectedSetlistItem != null)
+                await Dispatcher.InvokeAsync(() => SetlistListBox.ScrollIntoView(_vm.SelectedSetlistItem));
         };
 
         _vm.SetlistItems.CollectionChanged += async (_, e) =>
         {
-            await BroadcastSetlistState();
             if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add
                 && e.NewItems?.Count > 0)
                 await Dispatcher.InvokeAsync(() => SetlistListBox.ScrollIntoView(e.NewItems[e.NewItems.Count - 1]));

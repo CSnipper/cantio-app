@@ -13,7 +13,7 @@ using System.Windows.Threading;
 
 namespace Cantio.ViewModels;
 
-public partial class DisplayViewModel : ObservableObject
+public partial class DisplayViewModel : ObservableObject, IPilotSession
 {
     private readonly DatabaseService _db;
     private readonly ProjectionViewModel _projection;
@@ -61,6 +61,16 @@ public partial class DisplayViewModel : ObservableObject
         _db = db;
         _projection = projection;
         _shortcuts = shortcuts;
+        // SetlistItems nie ma publicznego settera (jedna instancja), więc jedno podpięcie wystarcza.
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(CurrentSlideIndex) or nameof(ScreenBlanked) or nameof(SlideList))
+                SlideStateChanged?.Invoke();
+            // Tożsamość zestawu potrafi się zmienić BEZ zmiany pozycji („zapisz jako", nadpisanie pod nową nazwą, odczepienie skasowanego rekordu) — wtedy CollectionChanged nie leci i Pilot zostałby ze starym setlistId.
+            if (e.PropertyName is nameof(LoadedSetlistId) or nameof(LoadedSetlistName) or nameof(SelectedSetlistItem))
+                SetlistStateChanged?.Invoke();
+        };
+        SetlistItems.CollectionChanged += (_, _) => SetlistStateChanged?.Invoke();
         _ = LoadCategoriesAsync().ContinueWith(
             t => System.Diagnostics.Debug.WriteLine($"[DisplayViewModel] LoadCategoriesAsync: {t.Exception}"),
             TaskContinuationOptions.OnlyOnFaulted);
@@ -71,6 +81,23 @@ public partial class DisplayViewModel : ObservableObject
             t => System.Diagnostics.Debug.WriteLine($"[DisplayViewModel] LoadSetlistGroupsAsync: {t.Exception}"),
             TaskContinuationOptions.OnlyOnFaulted);
     }
+
+    // ─── IPilotSession: to samo, co wcześniej woływał MainWindow z komend Pilota ───
+    public event Action? SlideStateChanged;
+    public event Action? SetlistStateChanged;
+
+    void IPilotSession.NextSlide() => NextSlideCommand.Execute(null);
+    void IPilotSession.PrevSlide() => PrevSlideCommand.Execute(null);
+    void IPilotSession.ToggleBlank() => ToggleBlankCommand.Execute(null);
+    void IPilotSession.GoToSlide(int index) => CurrentSlideIndex = index;
+    void IPilotSession.ShowSetlistItem(int index) => DisplaySetlistItemCommand.Execute(SetlistItems[index]);
+
+    IReadOnlyList<Slide> IPilotSession.Slides => SlideList;
+    // Źródło tytułu bez zmian względem dawnego MainWindow (SelectedSong, nie wczytane slajdy).
+    string IPilotSession.Title => SelectedSong?.Title ?? "";
+    IReadOnlyList<SetlistItem> IPilotSession.SetlistItems => SetlistItems;
+    int IPilotSession.ActiveSetlistIndex
+        => SelectedSetlistItem != null ? SetlistItems.IndexOf(SelectedSetlistItem) : -1;
 
     public async Task InitializeAsync()
     {
