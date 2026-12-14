@@ -181,7 +181,7 @@ internal static class Startup
         AppLog.Write("Linux", $"Serwer Pilota: port {port}, {(server.RequirePin ? "PIN wymagany" : "PIN wyłączony")}, adresy {string.Join(", ", LocalIps())}, tokenów {server.Tokens.Count}");
     }
 
-    /// <summary>Komunikat na wygaszonym ekranie: uwaga startowa + adres Pilota, dopóki nikt nie jest połączony (PIN przy zerze tokenów, reguła WPF).</summary>
+    /// <summary>Komunikat na wygaszonym ekranie: uwaga startowa + adres Pilota, dopóki nikt nie jest połączony (z PIN-em, gdy wymagany).</summary>
     private static void RefreshOverlay()
     {
         var lines = new List<string>();
@@ -191,8 +191,9 @@ internal static class Startup
             if (lines.Count > 0) lines.Add("");
             lines.Add("Cantio - Pilot");
             foreach (var ip in LocalIps()) lines.Add($"{ip}:{s.Port}");
-            if (s.RequirePin && AppModeRules.ShouldShowPairingScreen(AppModeKind.Server, s.Tokens.Count))
-                lines.Add($"PIN: {_pin}");
+            // Inaczej niż WPF: PIN także przy zapamiętanych tokenach, bo Pilot trzyma token per IP:port,
+            // więc telefon sparowany z innym komputerem (Windows) i tak poprosi tu o PIN.
+            if (s.RequirePin) lines.Add($"PIN: {_pin}");
         }
         _canvas.SetOverlay(lines.Count == 0 ? null : string.Join("\n", lines));
     }
