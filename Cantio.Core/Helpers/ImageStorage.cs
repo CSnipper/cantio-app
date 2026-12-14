@@ -54,6 +54,7 @@ public static class ImageStorage
         if (string.IsNullOrEmpty(storedPath)) return storedPath;
         if (Path.IsPathRooted(storedPath)) return storedPath; // legacy — absolutna ścieżka
 
-        return Path.Combine(AppPaths.Root, storedPath);
+        // Baza z Windowsa trzyma „images\plik.jpg"; na Linuxie '\' nie jest separatorem (na Windowsie to tożsamość).
+        return Path.Combine(AppPaths.Root, storedPath.Replace('\\', Path.DirectorySeparatorChar));
     }
 }
