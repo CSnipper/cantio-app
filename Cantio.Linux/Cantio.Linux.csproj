@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Okno projekcji + serwer Pilota na Linuxie (etap 2). Bez WPF; cały rdzeń w Cantio.Core. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Cantio.Linux</RootNamespace>
+    <AssemblyName>Cantio.Linux</AssemblyName>
+    <Version>2.7</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cantio.Core\Cantio.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Te same pliki czcionek co w WPF (bez kopii w repo): avares://Cantio.Linux/Assets/Fonts#Nazwa -->
+  <ItemGroup>
+    <AvaloniaResource Include="..\Cantio\Assets\Fonts\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

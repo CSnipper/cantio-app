@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="Cantio/Cantio.csproj" />
   <Project Path="Cantio.Core/Cantio.Core.csproj" />
+  <Project Path="Cantio.Linux/Cantio.Linux.csproj" />
 </Solution>
