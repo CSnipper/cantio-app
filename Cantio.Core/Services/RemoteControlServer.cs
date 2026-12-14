@@ -117,6 +117,9 @@ public sealed class RemoteControlServer : IDisposable
         }
     }
 
+    /// <summary>Migawka tokenów sparowanych urządzeń (najstarszy pierwszy) — do zapisu w ustawieniach po <see cref="TokenIssued"/>.</summary>
+    public IReadOnlyList<string> Tokens { get { lock (_lock) return [.. _tokens]; } }
+
     /// <summary>Unieważnia wszystkie sparowane urządzenia (wywoływane przy zmianie PIN-u).</summary>
     public void ClearTokens()
     {

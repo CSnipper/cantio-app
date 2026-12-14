@@ -1,0 +1,323 @@
+using Cantio.Helpers;
+using Cantio.Models;
+
+namespace Cantio.Services;
+
+/// <summary>
+/// To, co okno projekcji ma NARYSOWAĆ na projektorze (stan, nie polecenie). Tekst jest już oczyszczony z tagów
+/// formatowania (<see cref="SlideText.StripFormatTags"/>); znacznik pustej linii (<see cref="SlideText.BlankLine"/>)
+/// zostaje, bo to niewidoczny znak, który trzyma pustą linię w układzie. Ścieżki obrazków są pełne
+/// (<see cref="ImageStorage.Resolve"/>).
+/// </summary>
+/// <param name="Text">Tekst slajdu (pusty dla obrazka).</param>
+/// <param name="FontSize">Rozmiar czcionki wyliczony przez układ; 0 dla obrazka.</param>
+/// <param name="BackgroundImagePath">Obrazek tła zwrotki albo null (wtedy tło z ustawień).</param>
+/// <param name="ImagePath">Slajd-obrazek / pozycja-obrazek: plik na cały ekran; null dla tekstu.</param>
+public sealed record ProjectorFrame(string Text, double FontSize, string? BackgroundImagePath, string? ImagePath)
+{
+    public bool IsImage => ImagePath != null;
+}
+
+/// <summary>
+/// Sesja projekcji bez okna (Linux/Avalonia; WPF ma własną w <c>DisplayViewModel</c>): wczytuje zestaw z bazy,
+/// buduje slajdy przez <see cref="SongSlideBuilder"/> z wstrzykniętym miernikiem i rozmiarem płótna, prowadzi
+/// pozycję i wygaszenie oraz oddaje stan Pilotowi (<see cref="IPilotSession"/>) i oknu (<see cref="Frame"/>,
+/// <see cref="ScreenBlanked"/>, <see cref="ProjectionChanged"/>).
+///
+/// Nawigacja jak w WPF (<c>NextSlide</c>/<c>PrevSlide</c>): koniec pieśni → następna pozycja zestawu od slajdu 0,
+/// początek → poprzednia pozycja od OSTATNIEGO slajdu, na skrajach zestawu bez zmian. Ta sama pieśń wpisana
+/// drugi raz jest INNĄ pozycją (porównanie po referencji) i startuje od 0; ponowny wybór TEJ SAMEJ pozycji
+/// tekstowej wraca na slajd 0 (jak WPF). Start: ekran WYGASZONY, pierwsza pozycja zestawu wczytana.
+///
+/// WĄTKI: wszystkie polecenia, zmiany rozmiaru i odczyty stanu na JEDNYM wątku (UI) — miernik (Avalonia) też
+/// jest wołany tylko tam; klasa niczego nie synchronizuje. <see cref="LoadSetlistAsync"/> wołaj z wątku UI
+/// (kontynuacja po <c>await</c> wraca na kontekst synchronizacji wołającego). Zdarzenia lecą na tym samym
+/// wątku, PO ustawieniu pełnego stanu (kontroler Pilota czyta stan synchronicznie w handlerze), najpierw
+/// <see cref="SetlistStateChanged"/>, potem <see cref="SlideStateChanged"/>, na końcu <see cref="ProjectionChanged"/>.
+///
+/// Odstępstwa od WPF (świadome): pieśni biorą się z zestawu wczytanego raz (bez ponownego czytania bazy przy
+/// każdym wyborze), wydanie lekcjonarza czytane przy wczytaniu zestawu; ustawienia wyglądu (<c>GetSettings</c>)
+/// przy każdej budowie slajdów, jak w WPF.
+/// </summary>
+public sealed class ProjectionSession : IPilotSession
+{
+    private readonly DatabaseService _db;
+    private readonly SlideLayout _layout;
+    private double _width, _height;
+
+    private int _setlistId;
+    private string _setlistName = "";
+    private List<SetlistItem> _items = [];
+    private SetlistItem? _active;        // SelectedSetlistItem w WPF
+    private SetlistItem? _displayed;     // pozycja, której zawartość jest w slajdach (_displayedSetlistItem w WPF)
+    private string _lectionary = LectionaryFilter.Default;
+
+    private int? _loadedSongId;
+    private bool _hasSlideSource;        // slajdy pochodzą z pieśni albo tekstu (da się je przebudować)
+    private List<Verse> _verses = [];
+    private bool _psalm;
+    private double? _fontOverride;
+    private string _title = "";
+    private List<Slide> _slides = [];
+    private int _index = -1;
+
+    private bool _blanked = true;
+    private ProjectorFrame? _frame;
+
+    private bool _slideDirty, _setlistDirty, _projectionDirty;
+
+    public ProjectionSession(DatabaseService db, ITextMeasurer measurer, double slideWidth, double slideHeight)
+    {
+        _db = db;
+        _layout = new SlideLayout(measurer);
+        _width = slideWidth;
+        _height = slideHeight;
+    }
+
+    public event Action? SlideStateChanged;
+    public event Action? SetlistStateChanged;
+    /// <summary>Zmienił się <see cref="Frame"/> albo <see cref="ScreenBlanked"/> — okno ma się przerysować.</summary>
+    public event Action? ProjectionChanged;
+
+    // ─── Dla okna ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Co jest na projektorze. Slajd „tylko podgląd operatora" (zwrotka psalmu, prywatna, cała preview-only)
+    /// NIE zmienia ramki — projektor trzyma poprzedni slajd. null = jeszcze nic nie pokazano (samo tło).
+    /// </summary>
+    public ProjectorFrame? Frame => _frame;
+    public bool ScreenBlanked => _blanked;
+    public double SlideWidth => _width;
+    public double SlideHeight => _height;
+
+    /// <summary>
+    /// Zmiana rozmiaru obszaru rysowania (okno, DPI): slajdy przebudowane, pozycja zachowana kotwicą
+    /// zwrotka/część (<see cref="SlideAnchor"/>), bieżący slajd wypchnięty na projektor od razu.
+    /// </summary>
+    public void Resize(double slideWidth, double slideHeight)
+    {
+        if (slideWidth == _width && slideHeight == _height) return;
+        _width = slideWidth;
+        _height = slideHeight;
+        if (_hasSlideSource)
+        {
+            int prev = _index;
+            var anchor = prev >= 0 && prev < _slides.Count
+                ? (_slides[prev].VerseIndex, _slides[prev].PartIndex)
+                : (VerseIndex: -1, PartIndex: 0);
+            BuildSlidesNow();
+            int restored = SlideAnchor.Resolve(anchor.Item1, anchor.Item2, prev,
+                _slides.Select(s => (s.VerseIndex, s.PartIndex)).ToList());
+            _index = -1; // wymuś wypchnięcie (nowe obiekty Slide)
+            if (restored >= 0) SetIndex(restored);
+            _slideDirty = true;
+        }
+        Flush();
+    }
+
+    /// <summary>Wczytuje zestaw i pokazuje jego pierwszą pozycję (ekran zostaje w obecnym stanie wygaszenia). false = brak zestawu.</summary>
+    public async Task<bool> LoadSetlistAsync(int setlistId)
+    {
+        var full = await _db.GetSetlistWithItemsAsync(setlistId);
+        if (full == null) return false;
+        _lectionary = LectionaryFilter.Normalize(await _db.GetSettingAsync("lectionary"));
+
+        _setlistId = full.Id;
+        _setlistName = full.Name ?? "";
+        _items = full.Items.ToList();
+        _active = null;
+        _displayed = null;
+        _loadedSongId = null;
+        _hasSlideSource = false;
+        _verses = [];
+        _psalm = false;
+        _fontOverride = null;
+        _title = "";
+        _slides = [];
+        _index = -1;
+        _slideDirty = _setlistDirty = true;
+        if (_items.Count > 0) ShowItem(_items[0], goToLast: false);
+        Flush();
+        return true;
+    }
+
+    // ─── IPilotSession ────────────────────────────────────────────────────────
+
+    public IReadOnlyList<Slide> Slides => _slides;
+    public int CurrentSlideIndex => _index;
+    public string CurrentSlideText => _index >= 0 && _index < _slides.Count ? _slides[_index].Text : string.Empty;
+    public string Title => _title;
+    public IReadOnlyList<SetlistItem> SetlistItems => _items;
+    public int ActiveSetlistIndex => _active != null ? _items.IndexOf(_active) : -1;
+    public int LoadedSetlistId => _setlistId;
+    public string LoadedSetlistName => _setlistName;
+
+    /// <summary>Ścieżka obrazka BIEŻĄCEGO slajdu albo pozycji-obrazka; null dla tekstu (jak <c>DisplayViewModel.CurrentImageRef</c>).</summary>
+    public string? CurrentImageRef
+    {
+        get
+        {
+            if (_index >= 0 && _index < _slides.Count)
+            {
+                var path = _slides[_index].ImagePath;
+                return string.IsNullOrWhiteSpace(path) ? null : path;
+            }
+            return _active != null && _active.IsImageItem ? _active.ImagePath : null;
+        }
+    }
+
+    public void NextSlide()
+    {
+        if (_index < _slides.Count - 1) GoTo(_index + 1);
+        else StepItem(+1);
+        Flush();
+    }
+
+    public void PrevSlide()
+    {
+        if (_index > 0) GoTo(_index - 1);
+        else StepItem(-1);
+        Flush();
+    }
+
+    public void ToggleBlank()
+    {
+        _blanked = !_blanked;
+        _slideDirty = _projectionDirty = true;
+        Flush();
+    }
+
+    /// <summary>Poza zakresem = bez zmian (kontroler Pilota sprawdza zakres, tu drugi bezpiecznik).</summary>
+    public void GoToSlide(int index)
+    {
+        GoTo(index);
+        Flush();
+    }
+
+    /// <summary>Pokazuje pozycję zestawu od slajdu 0 (ta sama pozycja ponownie: zostaje na bieżącym slajdzie). Poza zakresem = bez zmian.</summary>
+    public void ShowSetlistItem(int index)
+    {
+        if (index < 0 || index >= _items.Count) return;
+        ShowItem(_items[index], goToLast: false);
+        Flush();
+    }
+
+    // ─── Wnętrze ──────────────────────────────────────────────────────────────
+
+    private void GoTo(int index)
+    {
+        if (index < 0 || index >= _slides.Count || index == _index) return;
+        SetIndex(index);
+    }
+
+    /// <summary>Ustawia indeks i wypycha slajd na projektor wg <see cref="SlideProjection"/>.</summary>
+    private void SetIndex(int index)
+    {
+        _index = index;
+        _slideDirty = true;
+        var slide = _slides[index];
+        switch (SlideProjection.Classify(slide, _psalm))
+        {
+            case ProjectorAction.Image:
+                _frame = ImageFrame(slide.ImagePath!);
+                _projectionDirty = true;
+                break;
+            case ProjectorAction.Text:
+                _frame = new ProjectorFrame(
+                    SlideText.StripFormatTags(slide.Text), slide.FontSize,
+                    string.IsNullOrEmpty(slide.BackgroundImagePath) ? null : ImageStorage.Resolve(slide.BackgroundImagePath),
+                    null);
+                _projectionDirty = true;
+                break;
+            // OperatorOnly: projektor trzyma poprzedni slajd
+        }
+    }
+
+    private static ProjectorFrame ImageFrame(string path) => new("", 0, null, ImageStorage.Resolve(path));
+
+    private void StepItem(int delta)
+    {
+        if (_active == null) return;
+        int idx = _items.IndexOf(_active);
+        int target = idx + delta;
+        if (idx < 0 || target < 0 || target >= _items.Count) return;
+        ShowItem(_items[target], goToLast: delta < 0);
+    }
+
+    private void ShowItem(SetlistItem item, bool goToLast)
+    {
+        if (item.IsImageItem)
+        {
+            Activate(item);
+            _displayed = item;
+            _loadedSongId = null;
+            _hasSlideSource = false;
+            _verses = [];
+            _slides = [];
+            _index = -1;
+            _psalm = false;
+            _fontOverride = null;
+            _title = "";
+            _frame = ImageFrame(item.ImagePath!);
+            _slideDirty = _projectionDirty = true;
+            return;
+        }
+        if (item.IsTextItem)
+        {
+            Activate(item);
+            _displayed = item;
+            _loadedSongId = null;
+            _fontOverride = null;
+            _title = item.CustomTitle ?? string.Empty;
+            _psalm = false;
+            _verses = SongSlideBuilder.TextToVerses(item.CustomText);
+            LoadSlides(goToLast, restore: -1);
+            return;
+        }
+        if (!item.SongId.HasValue) return;
+
+        bool sameItem = _loadedSongId == item.SongId.Value && ReferenceEquals(_displayed, item);
+        int restore = sameItem ? _index : -1;
+        Activate(item);
+        _displayed = item;
+        var song = item.Song;
+        if (song == null) return; // pieśń usunięta z bazy: jak WPF — zostaje poprzednia zawartość
+
+        var display = _db.GetSettings();
+        _loadedSongId = song.Id;
+        _fontOverride = song.FontSizeOverride;
+        _title = song.Title;
+        _verses = SongSlideBuilder.OrderVerses(song, _lectionary);
+        _psalm = SongSlideBuilder.IsPsalm(song, display.PsalmCategoryId);
+        LoadSlides(goToLast, restore);
+    }
+
+    private void Activate(SetlistItem item)
+    {
+        if (ReferenceEquals(_active, item)) return;
+        _active = item;
+        _setlistDirty = true;
+    }
+
+    private void LoadSlides(bool goToLast, int restore)
+    {
+        _hasSlideSource = true;
+        BuildSlidesNow();
+        _index = -1;
+        _slideDirty = true;
+        if (_slides.Count == 0) return;
+        SetIndex(restore >= 0 ? Math.Min(restore, _slides.Count - 1) : goToLast ? _slides.Count - 1 : 0);
+    }
+
+    private void BuildSlidesNow()
+        => _slides = SongSlideBuilder.BuildSlides(_verses, _psalm, _fontOverride, _db.GetSettings(), _width, _height, _layout);
+
+    private void Flush()
+    {
+        bool setlist = _setlistDirty, slide = _slideDirty, projection = _projectionDirty;
+        _setlistDirty = _slideDirty = _projectionDirty = false;
+        if (setlist) SetlistStateChanged?.Invoke();
+        if (slide) SlideStateChanged?.Invoke();
+        if (projection) ProjectionChanged?.Invoke();
+    }
+}

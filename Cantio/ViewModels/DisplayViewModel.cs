@@ -1695,16 +1695,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSession
     private string ResolveTextItemTitle() => SetlistTextItem.ResolveTitle(TextItemTitle, TextItemContent);
 
     /// <summary>Pusta linia rozdziela zwrotki — dalej dzieli już SlideLayoutService (jak przy pieśni).</summary>
-    private static List<Verse> SplitTextToVerses(string? text)
-    {
-        var blocks = (text ?? string.Empty)
-            .Replace("\r\n", "\n")
-            .Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
-            .Select(b => b.Trim())
-            .Where(b => b.Length > 0)
-            .ToList();
-        return blocks.Select((b, i) => new Verse { Type = "v", Text = b, Position = i }).ToList();
-    }
+    private static List<Verse> SplitTextToVerses(string? text) => SongSlideBuilder.TextToVerses(text);
 
     [RelayCommand(CanExecute = nameof(CanSaveTextItem))]
     private void AddTextItemToSetlist()
@@ -2293,22 +2284,10 @@ public partial class DisplayViewModel : ObservableObject, IPilotSession
         // Filtr wydania lekcjonarza: psalm-pieśń niesie zwrotki OBU wydań (N/S), pokazujemy tylko
         // wybrane + wspólne (Lekcjonarz == null). Dla zwykłych pieśni (wszystkie null) bez zmian.
         var edition = LectionaryFilter.Normalize(await _db.GetSettingAsync("lectionary"));
-        var baseVerses = LectionaryFilter.Apply(song.Verses.OrderBy(v => v.Position), edition);
-        List<Verse> ordered = baseVerses;
-
-        if (!string.IsNullOrEmpty(song.PlayOrderJson))
-        {
-            try
-            {
-                var indices = JsonSerializer.Deserialize<List<int>>(song.PlayOrderJson) ?? [];
-                var expanded = indices.Where(i => i >= 0 && i < baseVerses.Count).Select(i => baseVerses[i]).ToList();
-                if (expanded.Count > 0) ordered = expanded;
-            }
-            catch { }
-        }
+        List<Verse> ordered = SongSlideBuilder.OrderVerses(song, edition);
 
         var psalmCategoryId = _db.GetSettings().PsalmCategoryId;
-        IsPsalmMode = psalmCategoryId > 0 && song.CategoryId == psalmCategoryId;
+        IsPsalmMode = SongSlideBuilder.IsPsalm(song, psalmCategoryId);
         ProjectedSlide = null;
 
         // Dopiero tu: await wyżej oddaje sterowanie, a Verses/_slides nadal są poprzedniej pieśni
@@ -2354,200 +2333,8 @@ public partial class DisplayViewModel : ObservableObject, IPilotSession
         var anchor = prevIndex >= 0 && prevIndex < _slides.Count
             ? (_slides[prevIndex].VerseIndex, _slides[prevIndex].PartIndex)
             : (VerseIndex: -1, PartIndex: 0);
-        var dbSettings = _db.GetSettings();
-        var settings = BuildLayoutSettings(dbSettings);
-        bool hardFont = _loadedFontSizeOverride.HasValue;
-        if (hardFont)
-            settings.FontSize = _loadedFontSizeOverride!.Value;
-        double Fit(string t, SlideLayoutSettings s) =>
-            hardFont ? settings.FontSize : SlideLayoutService.ComputeFitFontSize(t, s);
-        var previewOnlyTagNames = dbSettings.TextTags
-            .Where(t => t.PreviewOnly && !string.IsNullOrEmpty(t.Name))
-            .Select(t => t.Name.ToLower())
-            .ToList();
-        if (IsPsalmMode)
-        {
-            // Zwrotki psalmu: ForceSingleSlide + auto-fit (cały tekst na jednym slajdzie)
-            // Refren/aklamacja psalmu (Type "c"): POWIĘKSZONY — FontSize × psalm_refrain_scale/100
-            // jako sufit, a gdy tak duży nie wchodzi na JEDEN slajd, czcionka maleje (nigdy nie
-            // dzielimy refrenu — wierni widzą na ekranie tylko jego). Zob. PsalmRefrain.
-            // Pieśń ze sztywną czcionką (FontSizeOverride) zostaje przy dawnym zachowaniu: refren
-            // w rozmiarze sztywnym, bez skali i bez dopasowania — operator świadomie wyłączył
-            // dopasowanie dla tej pieśni.
-            var verseSettings = new SlideLayoutSettings
-            {
-                FontFamily = settings.FontFamily, FontBold = settings.FontBold,
-                FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
-                SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
-                ForceSingleSlide = true, AutoFit = settings.AutoFit
-            };
-            var chorusSettings = new SlideLayoutSettings
-            {
-                FontFamily = settings.FontFamily, FontBold = settings.FontBold,
-                FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
-                SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
-                ForceSingleSlide = !hardFont, AutoFit = false
-            };
-            double chorusCeiling = PsalmRefrain.CeilingFontSize(settings.FontSize, dbSettings.PsalmRefrainScale);
-            double ChorusFit(string t) => hardFont
-                ? settings.FontSize
-                : SlideLayoutService.ComputeCappedFitFontSize(t, chorusSettings, chorusCeiling);
-            var psalmSlides = new List<Slide>();
-            for (int vi = 0; vi < Verses.Count; vi++)
-            {
-                if (Verses[vi].Type == "img")
-                {
-                    psalmSlides.Add(new Slide { VerseIndex = vi, PartIndex = 0, ImagePath = Verses[vi].ImagePath });
-                    continue;
-                }
-                bool isChorus = Verses[vi].Type == "c";
-                var s = isChorus ? chorusSettings : verseSettings;
-                var parts = SlideLayoutService.SplitVerse(Verses[vi].Text, s);
-                for (int pi = 0; pi < parts.Count; pi++)
-                    psalmSlides.Add(new Slide
-                    {
-                        Text = parts[pi],
-                        FontSize = isChorus ? ChorusFit(parts[pi]) : Fit(parts[pi], s),
-                        VerseIndex = vi,
-                        PartIndex = pi
-                    });
-            }
-            // Wyrównaj czcionkę zwrotek psalmu (refreny mają własny rozmiar — PsalmRefrain)
-            var psalmVerseSlides = psalmSlides
-                .Where(s => !s.IsImageSlide && Verses[s.VerseIndex].Type != "c")
-                .ToList();
-            SlideFontFit.Unify(psalmVerseSlides, settings.FitScope);
-
-            _slides = psalmSlides;
-        }
-        else
-        {
-            // Buduj per-verse: typ "p" (prywatna) dostaje ForceSingleSlide=true
-            var privateSettings = new SlideLayoutSettings
-            {
-                FontFamily = settings.FontFamily, FontBold = settings.FontBold,
-                FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
-                SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
-                ForceSingleSlide = true, AutoFit = settings.AutoFit
-            };
-            var allSlides = new List<Slide>();
-            var normalSlides = new List<Slide>();
-            var privateSlides = new List<Slide>();
-            for (int vi = 0; vi < Verses.Count; vi++)
-            {
-                if (Verses[vi].Type == "img")
-                {
-                    allSlides.Add(new Slide { VerseIndex = vi, PartIndex = 0, ImagePath = Verses[vi].ImagePath });
-                    continue;
-                }
-                var isPrivate = Verses[vi].Type == "p";
-                var s = isPrivate ? privateSettings : settings;
-                var originalText = Verses[vi].Text;
-                var strippedText = previewOnlyTagNames.Count > 0
-                    ? SlideLayoutService.StripPreviewOnlyTags(originalText, previewOnlyTagNames)
-                    : originalText;
-                bool hasPreviewOnly = strippedText != originalText;
-
-                if (hasPreviewOnly && string.IsNullOrWhiteSpace(strippedText))
-                {
-                    // Cała zwrotka jest preview-only: jeden slajd z treścią (bez markerów),
-                    // wycieniony w liście, projektor trzyma poprzedni slajd (jak psalm)
-                    var content = SlideLayoutService.ExtractPreviewOnlyContent(originalText, previewOnlyTagNames);
-                    var opSettings = new SlideLayoutSettings
-                    {
-                        FontFamily = s.FontFamily, FontBold = s.FontBold,
-                        FontSize = s.FontSize, LineHeightMultiplier = s.LineHeightMultiplier,
-                        SlideWidth = s.SlideWidth, SlideHeight = s.SlideHeight,
-                        MarginH = s.MarginH, MarginV = s.MarginV,
-                        ForceSingleSlide = true, AutoFit = s.AutoFit
-                    };
-                    allSlides.Add(new Slide
-                    {
-                        Text = content,
-                        FontSize = Fit(content, opSettings),
-                        VerseIndex = vi, PartIndex = 0,
-                        OperatorText = content,
-                        IsPreviewOnlySlide = true
-                    });
-                }
-                else if (hasPreviewOnly)
-                {
-                    // Częściowa preview-only: projektor widzi stripped, operator dostaje wyekstrahowany hint
-                    var hint = SlideLayoutService.ExtractPreviewOnlyContent(originalText, previewOnlyTagNames);
-                    var opSettings = new SlideLayoutSettings
-                    {
-                        FontFamily = s.FontFamily, FontBold = s.FontBold,
-                        FontSize = s.FontSize, LineHeightMultiplier = s.LineHeightMultiplier,
-                        SlideWidth = s.SlideWidth, SlideHeight = s.SlideHeight,
-                        MarginH = s.MarginH, MarginV = s.MarginV,
-                        ForceSingleSlide = true, AutoFit = s.AutoFit
-                    };
-                    var hintFontSize = Fit(hint, opSettings);
-                    var parts = SlideLayoutService.SplitVerse(strippedText, s);
-                    for (int pi = 0; pi < parts.Count; pi++)
-                    {
-                        var slide = new Slide
-                        {
-                            Text = parts[pi],
-                            FontSize = Fit(parts[pi], s),
-                            VerseIndex = vi, PartIndex = pi,
-                            OperatorText = hint, OperatorFontSize = hintFontSize
-                        };
-                        allSlides.Add(slide);
-                        if (isPrivate) privateSlides.Add(slide);
-                        else normalSlides.Add(slide);
-                    }
-                }
-                else
-                {
-                    var parts = SlideLayoutService.SplitVerse(originalText, s);
-                    for (int pi = 0; pi < parts.Count; pi++)
-                    {
-                        var slide = new Slide
-                        {
-                            Text = parts[pi],
-                            FontSize = Fit(parts[pi], s),
-                            VerseIndex = vi, PartIndex = pi
-                        };
-                        allSlides.Add(slide);
-                        if (isPrivate) privateSlides.Add(slide);
-                        else normalSlides.Add(slide);
-                    }
-                }
-            }
-            // Normalizuj czcionkę w każdej grupie osobno (pomijaj obrazki i slajdy preview-only)
-            var normalSlidesForFont = normalSlides.Where(s => !s.IsImageSlide && !s.IsPreviewOnlySlide).ToList();
-            SlideFontFit.Unify(normalSlidesForFont, settings.FitScope);
-            SlideFontFit.Unify(privateSlides, settings.FitScope);
-            _slides = allSlides;
-        }
-
-        var typeCounts = new Dictionary<string, int>();
-        var verseLabels = Verses.Select(v =>
-        {
-            typeCounts[v.Type] = typeCounts.GetValueOrDefault(v.Type) + 1;
-            return v.Type switch
-            {
-                "c" => typeCounts[v.Type] == 1 ? "R" : $"R{typeCounts[v.Type]}",
-                "b" => typeCounts[v.Type] == 1 ? "B" : $"B{typeCounts[v.Type]}",
-                "p" => typeCounts[v.Type] == 1 ? "P" : $"P{typeCounts[v.Type]}",
-                "img" => "🖼",
-                _ => typeCounts[v.Type].ToString()
-            };
-        }).ToArray();
-        foreach (var slide in _slides)
-        {
-            if (slide.VerseIndex >= 0 && slide.VerseIndex < verseLabels.Length)
-                slide.Label = verseLabels[slide.VerseIndex];
-            if (slide.VerseIndex >= 0 && slide.VerseIndex < Verses.Count)
-            {
-                slide.VerseType = Verses[slide.VerseIndex].Type;
-                slide.BackgroundImagePath = Verses[slide.VerseIndex].BackgroundImagePath;
-            }
-        }
+        _slides = SongSlideBuilder.BuildSlides(Verses, IsPsalmMode, _loadedFontSizeOverride,
+            _db.GetSettings(), ProjectionScreenWidth, ProjectionScreenHeight, SlideLayoutService.Layout);
 
         SlideList = new ObservableCollection<Slide>(_slides);
         OnPropertyChanged(nameof(CanLoop));
@@ -2813,27 +2600,6 @@ public partial class DisplayViewModel : ObservableObject, IPilotSession
         PinnedWeekly = new ObservableCollection<Setlist>(list.Where(s => s.IsWeekly));
         PinnedPermanent = new ObservableCollection<Setlist>(list.Where(s => !s.IsWeekly).OrderBy(s => s.Name, PlComparer));
         PinnedListRefreshed?.Invoke();
-    }
-
-    private SlideLayoutSettings BuildLayoutSettings(DisplaySettings? s = null)
-    {
-        s ??= _db.GetSettings();
-        return new SlideLayoutSettings
-        {
-            FontFamily = s.FontFamily,
-            FontBold = s.FontBold,
-            FontSize = s.FontSize,
-            LineHeightMultiplier = s.LineHeightMultiplier,
-            SlideWidth = ProjectionScreenWidth,
-            SlideHeight = ProjectionScreenHeight,
-            MarginH = s.TextMarginH,
-            MarginV = s.TextMarginV,
-            AutoFit = s.FontAutoFit,
-            // Zakres wyrównania liczy się tylko przy włączonym auto-dopasowaniu — przy stałej
-            // wielkości każdy slajd i tak dostaje rozmiar z ustawień, więc wymuszamy Song
-            // (zachowanie sprzed wprowadzenia klucza `font_fit_scope`).
-            FitScope = s.FontAutoFit ? s.FontFitScope : FontFitScope.Song
-        };
     }
 }
 
