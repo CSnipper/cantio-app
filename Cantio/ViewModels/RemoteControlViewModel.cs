@@ -13,6 +13,7 @@ namespace Cantio.ViewModels;
 public partial class RemoteControlViewModel : ObservableObject, IDisposable
 {
     private readonly RemoteControlServer _server = new();
+    public RemoteControlServer Server => _server;
     private readonly DatabaseService? _db;
     private bool _initializing;
 
