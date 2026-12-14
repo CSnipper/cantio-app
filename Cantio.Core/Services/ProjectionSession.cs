@@ -27,7 +27,7 @@ public sealed record ProjectorFrame(string Text, double FontSize, string? Backgr
 /// Nawigacja jak w WPF (<c>NextSlide</c>/<c>PrevSlide</c>): koniec pieśni → następna pozycja zestawu od slajdu 0,
 /// początek → poprzednia pozycja od OSTATNIEGO slajdu, na skrajach zestawu bez zmian. Ta sama pieśń wpisana
 /// drugi raz jest INNĄ pozycją (porównanie po referencji) i startuje od 0; ponowny wybór TEJ SAMEJ pozycji
-/// zostaje na bieżącym slajdzie. Start: ekran WYGASZONY, pierwsza pozycja zestawu wczytana.
+/// tekstowej wraca na slajd 0 (jak WPF). Start: ekran WYGASZONY, pierwsza pozycja zestawu wczytana.
 ///
 /// WĄTKI: wszystkie polecenia, zmiany rozmiaru i odczyty stanu na JEDNYM wątku (UI) — miernik (Avalonia) też
 /// jest wołany tylko tam; klasa niczego nie synchronizuje. <see cref="LoadSetlistAsync"/> wołaj z wątku UI

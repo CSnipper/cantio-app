@@ -1135,6 +1135,10 @@ public class DatabaseService
     /// <summary>
     /// Ładuje wszystkie ustawienia wyświetlania z bazy jako DisplaySettings DTO.
     /// </summary>
+    // Baza z WPF ma liczby w kulturze Windowsa ("1,3" lub "1.3"); czytamy oba zapisy niezależnie od kultury systemu.
+    private static double ParseDouble(string v, double def)
+        => double.TryParse(v.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : def;
+
     public DisplaySettings GetSettings()
     {
         using var db = new CantioDbContext();
@@ -1146,26 +1150,26 @@ public class DatabaseService
         return new DisplaySettings
         {
             FontFamily = Get("font_family", "Segoe UI", v => v),
-            FontSize = Get("font_size", 60.0, v => double.TryParse(v, out var d) ? d : 60),
+            FontSize = Get("font_size", 60.0, v => ParseDouble(v, 60)),
             FontBold = Get("font_bold", false, v => v == "true"),
             TextColor = Get("text_color", "#FFFFFF", v => v),
             TextAlign = Get("text_align", "center", v => v),
-            LineHeightMultiplier = Get("line_height", 1.35, v => double.TryParse(v, out var d) ? d : 1.35),
+            LineHeightMultiplier = Get("line_height", 1.35, v => ParseDouble(v, 1.35)),
             ShadowEnabled = Get("shadow_enabled", true, v => v == "true"),
-            ShadowBlur = Get("shadow_blur", 8.0, v => double.TryParse(v, out var d) ? d : 8),
-            ShadowDepth = Get("shadow_depth", 2.0, v => double.TryParse(v, out var d) ? d : 2),
-            ShadowOpacity = Get("shadow_opacity", 0.8, v => double.TryParse(v, out var d) ? d : 0.8),
+            ShadowBlur = Get("shadow_blur", 8.0, v => ParseDouble(v, 8)),
+            ShadowDepth = Get("shadow_depth", 2.0, v => ParseDouble(v, 2)),
+            ShadowOpacity = Get("shadow_opacity", 0.8, v => ParseDouble(v, 0.8)),
             BackgroundColor = Get("bg_color", "#000000", v => v),
             BackgroundImagePath = Get("bg_image", (string?)null, v => string.IsNullOrEmpty(v) ? null : v),
-            BackgroundImageOpacity = Get("bg_image_opacity", 1.0, v => double.TryParse(v, out var d) ? d : 1.0),
+            BackgroundImageOpacity = Get("bg_image_opacity", 1.0, v => ParseDouble(v, 1.0)),
             TextPosition = Get("text_position", "center", v => v),
-            TextMarginH = Get("text_margin_h", 40.0, v => double.TryParse(v, out var d) ? d : 40),
-            TextMarginV = Get("text_margin_v", 20.0, v => double.TryParse(v, out var d) ? d : 20),
+            TextMarginH = Get("text_margin_h", 40.0, v => ParseDouble(v, 40)),
+            TextMarginV = Get("text_margin_v", 20.0, v => ParseDouble(v, 20)),
             GradientEnabled = Get("bg_gradient_enabled", false, v => v == "true"),
             GradientType = Get("bg_gradient_type", "linear", v => v),
             GradientColor1 = Get("bg_gradient_color1", "#000000", v => v),
             GradientColor2 = Get("bg_gradient_color2", "#1a1a2e", v => v),
-            GradientAngle = Get("bg_gradient_angle", 180.0, v => double.TryParse(v, out var d) ? d : 180),
+            GradientAngle = Get("bg_gradient_angle", 180.0, v => ParseDouble(v, 180)),
             TextTags = GetTextTags(),
             FontAutoFit = Get("font_auto_fit", true, v => v == "true"),
             FontFitScope = Get(SlideFontFit.SettingKey, FontFitScope.Song, SlideFontFit.Parse),

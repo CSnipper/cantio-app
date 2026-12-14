@@ -22,14 +22,6 @@ internal static class Program
                 return 2;
             }
         }
-        // Baza pisana przez WPF zawiera liczby w kulturze Windowsa (np. line_height "1,3"); parser Core używa kultury
-        // bieżącej, a na Linuxie bywa ona niezmienna ("1,3" = 13). Ustawiamy polski zapis liczb niezależnie od systemu.
-        var culture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
-        culture.NumberFormat.NumberDecimalSeparator = ",";
-        culture.NumberFormat.NumberGroupSeparator = " ";
-        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;
-        System.Globalization.CultureInfo.CurrentCulture = culture;
-
         // Zawsze jawna ścieżka: CantioDbContext bez niej robi CreateDirectory i podałby SQLite do utworzenia pliku.
         CantioDbContext.DbPathOverride = Path.GetFullPath(db ?? Helpers.AppPaths.DbPath);
 

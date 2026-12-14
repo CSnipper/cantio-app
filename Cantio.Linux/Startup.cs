@@ -38,9 +38,16 @@ internal static class Startup
         }
     }
 
+    private static void AddNotice(string text)
+    {
+        _notice = _notice.Length > 0 ? _notice + "\n" + text : text;
+        AppLog.Write("Linux", text);
+    }
+
     private static void Fail(string message)
     {
         AppLog.Write("Linux", message.Replace("\n", " "));
+        Running = false; // Esc zamyka program także w pełnym ekranie
         _canvas.SetOverlay(message + "\n\nEsc lub Alt+F4 zamyka program.");
     }
 
@@ -79,7 +86,12 @@ internal static class Startup
         if (pending.Count > 0)
         {
             var backup = DbBackup.CreateBeforeMigration(dbPath, pending);
-            AppLog.Write("Linux", $"Migracja starszej bazy ({pending.Count}); kopia: {backup ?? "brak"}");
+            if (backup == null)
+            {
+                Fail($"Nie udało się zrobić kopii bazy przed aktualizacją - program nie zmieni bazy:\n{dbPath}");
+                return;
+            }
+            AppLog.Write("Linux", $"Migracja starszej bazy ({pending.Count}); kopia: {backup}");
             await using var ctx = new CantioDbContext();
             await ctx.Database.MigrateAsync();
         }
@@ -102,13 +114,11 @@ internal static class Startup
         var idText = await db.GetSettingAsync("last_setlist_id");
         if (!int.TryParse(idText, out var setlistId) || setlistId <= 0)
         {
-            _notice = "Brak zestawu do wczytania (last_setlist_id puste).";
-            AppLog.Write("Linux", _notice);
+            AddNotice("Brak zestawu do wczytania (last_setlist_id puste).");
         }
         else if (!await session.LoadSetlistAsync(setlistId))
         {
-            _notice = $"Nie ma zestawu o id {setlistId} (last_setlist_id).";
-            AppLog.Write("Linux", _notice);
+            AddNotice($"Nie ma zestawu o id {setlistId} (last_setlist_id).");
         }
         else AppLog.Write("Linux", $"Zestaw {setlistId} \"{session.LoadedSetlistName}\": {session.SetlistItems.Count} pozycji, {session.Slides.Count} slajdów pierwszej");
         RefreshOverlay();
@@ -165,11 +175,10 @@ internal static class Startup
         try { server.Start(port); }
         catch (Exception ex)
         {
-            _notice = $"Serwer Pilota nie wystartował na porcie {port}: {ex.Message}";
-            AppLog.Write("Linux", _notice);
+            AddNotice($"Serwer Pilota nie wystartował na porcie {port}: {ex.Message}");
             return;
         }
-        AppLog.Write("Linux", $"Serwer Pilota: port {port}, PIN {(server.RequirePin ? _pin : "(wyłączony)")}, adresy {string.Join(", ", LocalIps())}, tokenów {server.Tokens.Count}");
+        AppLog.Write("Linux", $"Serwer Pilota: port {port}, {(server.RequirePin ? "PIN wymagany" : "PIN wyłączony")}, adresy {string.Join(", ", LocalIps())}, tokenów {server.Tokens.Count}");
     }
 
     /// <summary>Komunikat na wygaszonym ekranie: uwaga startowa + adres Pilota, dopóki nikt nie jest połączony (PIN przy zerze tokenów, reguła WPF).</summary>
