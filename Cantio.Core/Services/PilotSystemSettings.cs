@@ -139,7 +139,14 @@ public static class PilotSystemSettings
     /// <c>PilotImages.Scaler</c>). Zapis MUSI iść tą samą ścieżką co checkbox w oknie
     /// (<c>SzablonViewModel.RunOnStartup</c>), inaczej interfejs kłamałby o stanie rejestru.
     /// </summary>
-    public sealed record RunOnStartupPort(Func<bool> Read, Action<bool> Write);
+    /// <param name="Writable">false = gospodarz ma stałą wartość (Linux: autostart robi instalator) — zapis kończy się <c>unavailable</c>.</param>
+    public sealed record RunOnStartupPort(Func<bool> Read, Action<bool> Write, bool Writable = true);
+
+    /// <summary>
+    /// Tryb, który gospodarz narzuca (Linux: zawsze serwer). Czytany i raportowany zamiast wartości z bazy,
+    /// a zapis innego trybu kończy się <c>unavailable</c>. null = bez narzucania (WPF).
+    /// </summary>
+    public static AppModeKind? ForcedMode { get; set; }
 
     /// <summary>
     /// Wstrzyknięty przez gospodarza dostęp do autostartu. Brak portu (host bez rejestru)
@@ -276,7 +283,7 @@ public static class PilotSystemSettings
     private static bool RestartRequired(AppModeKind saved) => saved != AppMode.Current;
 
     private static AppModeKind ReadMode(DatabaseService db) =>
-        AppMode.Parse(db.GetSettingSync(KeyMode));
+        ForcedMode ?? AppMode.Parse(db.GetSettingSync(KeyMode));
 
     /// <summary>
     /// Indeks ekranu PRZYCIĘTY do zakresu — dokładnie tak zachowuje się otwieranie projekcji
@@ -378,6 +385,8 @@ public static class PilotSystemSettings
                 case KeyMode:
                     if (!TryText(prop.Value, out var mode) || mode is not ("dual" or "server"))
                         return Deny(ReasonInvalidValue, prop.Name);
+                    if (ForcedMode is { } forced && mode != AppMode.ToSettingValue(forced))
+                        return Deny(ReasonUnavailable, prop.Name);
                     pending.Add((KeyMode, mode));
                     break;
 
@@ -438,6 +447,7 @@ public static class PilotSystemSettings
                     if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
                         RunOnStartup is null)
                         return Deny(ReasonInvalidValue, prop.Name);
+                    if (!RunOnStartup.Writable) return Deny(ReasonUnavailable, prop.Name);
                     pending.Add((KeyRunOnStartup, prop.Value.GetBoolean() ? "1" : "0"));
                     break;
 

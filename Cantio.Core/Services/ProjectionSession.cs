@@ -103,6 +103,19 @@ public sealed class ProjectionSession : IPilotSetlistHost
         Flush();
     }
 
+    /// <summary>
+    /// Wygląd albo wydanie lekcjonarza zmienione z Pilota (D10): slajdy przebudowane z zachowaniem pozycji, ekran
+    /// odświeżony od razu. Pieśń na ekranie czytana z bazy ponownie (psalm, lekcjonarz, rozmiar sztywny).
+    /// </summary>
+    public async Task RefreshAsync()
+    {
+        _lectionary = LectionaryFilter.Normalize(await _db.GetSettingAsync("lectionary"));
+        var fresh = _loadedSongId is int id ? await _db.GetSongWithVersesAsync(id) : null;
+        if (_hasSlideSource) RebuildKeepingAnchor(fresh != null ? () => SetSongSource(fresh) : null);
+        _projectionDirty = true;
+        Flush();
+    }
+
     /// <summary>Wczytuje zestaw i pokazuje jego pierwszą pozycję (ekran zostaje w obecnym stanie wygaszenia). false = brak zestawu.</summary>
     public async Task<bool> LoadSetlistAsync(int setlistId)
     {

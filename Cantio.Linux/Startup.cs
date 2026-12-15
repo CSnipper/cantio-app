@@ -1,7 +1,9 @@
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Cantio.Helpers;
 using Cantio.Services;
@@ -24,6 +26,7 @@ internal static class Startup
     private static RemoteControlServer? _server;
     private static string _notice = "";
     private static string _pin = "";
+    private static string? _serverFailure;
     private static readonly HashSet<System.Net.WebSockets.WebSocket> Connected = [];
 
     public static async Task RunAsync(Window window, ProjectionCanvas canvas)
@@ -101,6 +104,10 @@ internal static class Startup
         var db = new DatabaseService();
         var mode = await db.GetSettingAsync(AppMode.SettingKey);
         AppLog.Write("Linux", $"app_mode w bazie = \"{mode}\" - zignorowane (Linux: zawsze projekcja + serwer Pilota)");
+        AppMode.Initialize(AppModeKind.Server);
+        PilotSystemSettings.ForcedMode = AppModeKind.Server;
+        // Autostart robi instalator (autostart Openboxa) - wartość stała true, zapis = unavailable.
+        PilotSystemSettings.RunOnStartup = new PilotSystemSettings.RunOnStartupPort(() => true, _ => { }, Writable: false);
 
         // Obszar pomiaru = obszar rysowania; dopasuje go Resized, gdy system zmieni rozmiar okna.
         var size = canvas.Bounds.Size;
@@ -110,6 +117,10 @@ internal static class Startup
         canvas.Attach(session, db);
         canvas.Resized += s => { if (s.Width >= 1 && s.Height >= 1) session.Resize(s.Width, s.Height); };
         Running = true;
+
+        // Ekran projekcji z bazy (jak WPF: indeks poza zakresem = ostatni ekran); bez ustawienia okno zostaje, gdzie je system dał.
+        if (!Program.Windowed && int.TryParse(await db.GetSettingAsync("projection_screen"), out var startScreen))
+            await MoveToScreenAsync(startScreen);
 
         await StartServerAsync(db, session);
 
@@ -129,6 +140,13 @@ internal static class Startup
     private static async Task StartServerAsync(DatabaseService db, ProjectionSession session)
     {
         var server = _server = new RemoteControlServer();
+        // Próba portu niepotwierdzona przed zamknięciem programu (D3): wraca poprzedni port, klucz znika.
+        if (PilotPortTrial.RestoreOnStart(await db.GetSettingAsync(PilotPortTrial.Key)) is int restoredPort)
+        {
+            await db.SaveSettingAsync("pilot_port", restoredPort.ToString());
+            AddNotice($"Zmiana portu nie została potwierdzona - przywrócono port {restoredPort}.");
+        }
+        await db.DeleteSettingAsync(PilotPortTrial.Key);
         int port = int.TryParse(await db.GetSettingAsync("pilot_port"), out var p) && p is > 0 and < 65536 ? p : 8765;
         server.RequirePin = await db.GetSettingAsync("pilot_require_pin") != "0";
         _pin = await db.GetSettingAsync("pilot_pin") ?? "";
@@ -174,7 +192,7 @@ internal static class Startup
                 Version:          PilotStatus.AppVersion(),
                 Mode:             AppMode.ToSettingValue(AppModeKind.Server),
                 ProjectionOpen:   !session.ScreenBlanked,
-                ProjectionScreen: session.ScreenBlanked ? -1 : 0,
+                ProjectionScreen: session.ScreenBlanked ? -1 : CurrentScreenIndex(),
                 ScreenCount:      Math.Max(1, _window?.Screens?.ScreenCount ?? 1),
                 PairedDevices:    server.Tokens.Count,
                 UptimeSeconds:    PilotStatus.UptimeSeconds()),
@@ -195,6 +213,54 @@ internal static class Startup
             Dispatcher.UIThread.Post(RefreshOverlay);
         }
 
+        // Ustawienia, konserwacja, urządzenia, restart (W4): klasy Core, host dostarcza tylko okno, proces i serwer.
+        void ApplyPort(int p)
+        {
+            server.Stop();
+            Connected.Clear();
+            try { server.Start(p); _serverFailure = null; AppLog.Write("Linux", $"Serwer Pilota: port {p}"); }
+            catch (Exception ex)
+            {
+                _serverFailure = $"Serwer Pilota nie działa na porcie {p}: {ex.Message}";
+                AppLog.Write("Linux", _serverFailure);
+            }
+            RefreshOverlay();
+        }
+        PilotSystemSettings.PilotServer = new PilotSystemSettings.PilotServerPort(
+            IsRunning:        () => server.IsRunning,
+            PairedDevices:    () => server.Tokens.Count,
+            SetPin:           p => { _pin = p; server.Pin = p; RefreshOverlay(); },
+            EnableRequirePin: () =>
+            {
+                if (!server.RequirePin) { server.RequirePin = true; server.DisconnectAllClients(); }
+                RefreshOverlay();
+            },
+            ApplyPort:        ApplyPort,
+            ForgetDevices:    p =>
+            {
+                _pin = p;
+                server.ClearTokens();
+                server.Pin = p;
+                server.DisconnectAllClients();
+                _ = SaveTokensAsync();
+            });
+        var devices = new DevicesHost(new DeviceControlService(db));
+        var admin = new PilotAdminCommands(server, db, f => Dispatcher.UIThread.InvokeAsync(f), devices, new PilotAdminCallbacks
+        {
+            Screens       = BuildScreenList,
+            ApplyScreen   = MoveToScreenAsync,
+            DisplayChanged = session.RefreshAsync,
+            SystemChanged = async r =>
+            {
+                if (r.DioceseChanged) await ReloadPinnedAsync(broadcast: true);
+                if (r.LectionaryChanged) await session.RefreshAsync();
+            },
+            // Restart = zamknięcie programu kodem 3; pętla cantio-run.sh podniesie go po 2 s (bez Process.Start).
+            Restart       = () => Dispatcher.UIThread.Post(() =>
+                (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(RestartExitCode)),
+        });
+        _ = devices.InitAsync();
+
         server.ClientConnected += async ws =>
         {
             Dispatcher.UIThread.Post(() => { Connected.Add(ws); RefreshOverlay(); });
@@ -206,6 +272,7 @@ internal static class Startup
                 await Dispatcher.UIThread.InvokeAsync(() => pilot.SendStateToAsync(ws));
                 await ReloadPinnedAsync(broadcast: false);
                 await server.SendToClientAsync(ws, PilotPinWeek.BuildCelebrationsJson(captions));
+                await admin.SendDevicesStateAsync(ws);
             }
             catch (Exception ex) { AppLog.Write("Linux", $"client_connected: {ex.Message}"); }
         };
@@ -221,11 +288,50 @@ internal static class Startup
         AppLog.Write("Linux", $"Serwer Pilota: port {port}, {(server.RequirePin ? "PIN wymagany" : "PIN wyłączony")}, adresy {string.Join(", ", LocalIps())}, tokenów {server.Tokens.Count}");
     }
 
+    /// <summary>Kod wyjścia „restart": pętla <c>cantio-run.sh</c> uruchamia program ponownie (każdy kod poza 10).</summary>
+    public const int RestartExitCode = 3;
+
+    /// <summary>Lista ekranów dla Pilota (etykieta po polsku, wymiary w pikselach fizycznych).</summary>
+    private static IReadOnlyList<PilotSystemSettings.ScreenInfo> BuildScreenList() =>
+        Dispatcher.UIThread.Invoke(() =>
+        {
+            var all = _window?.Screens?.All;
+            if (all == null) return (IReadOnlyList<PilotSystemSettings.ScreenInfo>)[];
+            return all.Select((s, i) => new PilotSystemSettings.ScreenInfo(i,
+                $"Ekran {i + 1}{(s.IsPrimary ? " (główny)" : "")}  {s.Bounds.Width}×{s.Bounds.Height}",
+                s.Bounds.Width, s.Bounds.Height, s.IsPrimary)).ToList();
+        });
+
+    private static int CurrentScreenIndex()
+    {
+        var all = _window?.Screens?.All;
+        var cur = _window?.Screens?.ScreenFromWindow(_window);
+        if (all == null || cur == null) return 0;
+        for (int i = 0; i < all.Count; i++) if (all[i].Bounds == cur.Bounds) return i;
+        return 0;
+    }
+
+    /// <summary>Przenosi okno na ekran o indeksie (poza zakresem = ostatni, jak WPF); pełny ekran wraca na nowym ekranie.</summary>
+    private static Task MoveToScreenAsync(int index)
+    {
+        var w = _window;
+        var all = w?.Screens?.All;
+        if (w == null || all == null || all.Count == 0) return Task.CompletedTask;
+        var target = all[Math.Clamp(index, 0, all.Count - 1)];
+        bool full = w.WindowState == WindowState.FullScreen;
+        if (full) w.WindowState = WindowState.Normal;
+        w.Position = target.WorkingArea.Position;
+        if (full) w.WindowState = WindowState.FullScreen;
+        AppLog.Write("Linux", $"Okno na ekranie {Math.Clamp(index, 0, all.Count - 1)} ({target.Bounds.Width}x{target.Bounds.Height})");
+        return Task.CompletedTask;
+    }
+
     /// <summary>Komunikat na wygaszonym ekranie: uwaga startowa + adres Pilota, dopóki nikt nie jest połączony (z PIN-em, gdy wymagany).</summary>
     private static void RefreshOverlay()
     {
         var lines = new List<string>();
         if (_notice.Length > 0) lines.Add(_notice);
+        if (_serverFailure != null) lines.Add(_serverFailure);
         if (_server is { IsRunning: true } s && Connected.Count == 0)
         {
             if (lines.Count > 0) lines.Add("");

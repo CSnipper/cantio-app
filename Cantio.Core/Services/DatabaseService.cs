@@ -1107,6 +1107,15 @@ public class DatabaseService
         await db.SaveChangesAsync();
     }
 
+    public async Task DeleteSettingAsync(string key)
+    {
+        await using var db = new CantioDbContext();
+        var setting = await db.Settings.FirstOrDefaultAsync(a => a.Key == key);
+        if (setting is null) return;
+        db.Settings.Remove(setting);
+        await db.SaveChangesAsync();
+    }
+
     // Tagi formatowania
 
     private static List<TextFormatTag> GetDefaultTags() =>
