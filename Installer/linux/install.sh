@@ -14,11 +14,12 @@
 #   CANTIO_HOME         katalog domowy uzytkownika (tylko tryb testowy)
 #   CANTIO_TEST=1       bez roota i runuser; polecenia systemowe tylko zapisywane do $CANTIO_CMDLOG
 #   CANTIO_FAIL         (test) nazwa polecenia systemowego, ktore ma zwrocic blad
+#   CANTIO_WIFI_IFACES  (test) lista kart Wi-Fi zamiast `iw dev`; CANTIO_WIFI_PS (on/off) i CANTIO_NTP (yes/no) - udawany stan
 set -eu
 
 # tryb testowy dziala tylko poza rootem: jako root ignorujemy zmienne z otoczenia (podstawienie sciezek/uzytkownika)
 if [ "$(id -u)" -eq 0 ]; then
-  unset CANTIO_TEST CANTIO_ROOT_PREFIX CANTIO_USER CANTIO_HOME CANTIO_FAIL CANTIO_CMDLOG CANTIO_USERLOG CANTIO_TEST_THEME BASH_ENV ENV
+  unset CANTIO_TEST CANTIO_ROOT_PREFIX CANTIO_USER CANTIO_HOME CANTIO_FAIL CANTIO_CMDLOG CANTIO_USERLOG CANTIO_TEST_THEME CANTIO_WIFI_IFACES CANTIO_WIFI_PS CANTIO_NTP BASH_ENV ENV
 fi
 
 USR=${CANTIO_USER:-cantio}
@@ -90,9 +91,9 @@ if [ -z "$TEST" ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y libfontconfig1 libx11-6 libice6 libsm6 fonts-lato \
-    unclutter x11-xserver-utils plymouth plymouth-themes
+    unclutter x11-xserver-utils plymouth plymouth-themes iw systemd-timesyncd
 else
-  echo "apt-get install libs unclutter x11-xserver-utils plymouth" >> "$CMDLOG"
+  echo "apt-get install libs unclutter x11-xserver-utils plymouth iw systemd-timesyncd" >> "$CMDLOG"
 fi
 echo "pakiety apt: sprawdzone/zainstalowane"
 
@@ -185,7 +186,37 @@ if [ "$THEME" != "bgrt" ]; then
   else MANUAL+=("Plymouth: sudo plymouth-set-default-theme -R bgrt nie powiodlo sie - powtorz recznie"); fi
 fi
 
-# --- 6. autologin LightDM (tylko nasz plik, tylko gdy go brak) ---
+# --- 6. Wi-Fi bez oszczednosci energii (ping 80 ms i Pilot nie widzial komputera) i zegar przez NTP ---
+# Regula udev: KERNEL=="wl*" (nazwa jadra wlan0 przed zmiana nazwy; $name to nazwa koncowa) - prosty, powszechnie uzywany
+# wzorzec; nie lapie kart o nietypowych nazwach (wtedy zostaje reczne `iw dev <karta> set power_save off`).
+put_file() { # sciezka tresc opis - zapis tylko przy roznicy
+  if [ "$(cat "$1" 2>/dev/null)" != "$2" ]; then
+    mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; note "$3"
+  fi
+}
+put_file "$R/etc/udev/rules.d/70-cantio-wifi-powersave.rules" \
+  'ACTION=="add", SUBSYSTEM=="net", KERNEL=="wl*", RUN+="/usr/sbin/iw dev $name set power_save off"' \
+  "Wi-Fi: regula udev wylaczajaca oszczedzanie energii"
+# NetworkManager: wifi.powersave 2 = wylaczone
+if [ -d "$R/etc/NetworkManager/conf.d" ]; then
+  put_file "$R/etc/NetworkManager/conf.d/70-cantio-wifi-powersave.conf" $'[connection]\nwifi.powersave = 2' \
+    "Wi-Fi: NetworkManager wifi.powersave = 2"
+fi
+# od razu na obecnych kartach (tylko gdy oszczedzanie wlaczone, wiec drugi przebieg nic nie zmienia)
+if [ -n "$TEST" ]; then WIFI=${CANTIO_WIFI_IFACES:-}; else WIFI=$(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}' || true); fi
+for w in $WIFI; do
+  if [ -n "$TEST" ]; then PS=${CANTIO_WIFI_PS:-on}; else PS=$(iw dev "$w" get power_save 2>/dev/null | awk '{print $NF}' || true); fi
+  [ "$PS" != off ] || continue
+  if sys /usr/sbin/iw dev "$w" set power_save off; then note "Wi-Fi $w: power_save off (do restartu; potem regula udev)"
+  else MANUAL+=("Wi-Fi $w: sudo iw dev $w set power_save off nie powiodlo sie - powtorz recznie"); fi
+done
+if [ -n "$TEST" ]; then NTP=${CANTIO_NTP:-no}; else NTP=$(timedatectl show -p NTP --value 2>/dev/null || true); fi
+if [ "$NTP" != yes ]; then
+  if sys timedatectl set-ntp true; then note "zegar: NTP wlaczone (timedatectl set-ntp true)"
+  else MANUAL+=("NTP: sudo timedatectl set-ntp true nie powiodlo sie - sprawdz timedatectl i pakiet systemd-timesyncd"); fi
+fi
+
+# --- 7. autologin LightDM (tylko nasz plik, tylko gdy go brak) ---
 if [ -d "$R/etc/lightdm" ]; then
   if [ ! -e "$LIGHTDM" ]; then
     mkdir -p "$(dirname "$LIGHTDM")"
