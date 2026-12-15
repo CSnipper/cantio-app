@@ -18,7 +18,7 @@ set -eu
 
 # tryb testowy dziala tylko poza rootem: jako root ignorujemy zmienne z otoczenia (podstawienie sciezek/uzytkownika)
 if [ "$(id -u)" -eq 0 ]; then
-  unset CANTIO_TEST CANTIO_ROOT_PREFIX CANTIO_USER CANTIO_HOME CANTIO_FAIL CANTIO_CMDLOG CANTIO_USERLOG CANTIO_TEST_THEME
+  unset CANTIO_TEST CANTIO_ROOT_PREFIX CANTIO_USER CANTIO_HOME CANTIO_FAIL CANTIO_CMDLOG CANTIO_USERLOG CANTIO_TEST_THEME BASH_ENV ENV
 fi
 
 USR=${CANTIO_USER:-cantio}
@@ -55,6 +55,8 @@ as_user() {
 # katalog z paczka musi lezec pod /root (domyslnie nieosiagalny dla innych kont, wiec nadrzedne katalogi sa zaufane)
 if [ -z "$TEST" ]; then
   [ "${SRC#/root/}" != "$SRC" ] || die "install.sh musi lezec pod /root ($SRC). Rozpakuj paczke jako root do /root/cantio-install i uruchom stamtad."
+  RS=$(stat -c '%u %a' /root) || die "nie mozna odczytac /root"
+  [ "${RS%% *}" = 0 ] && [ $(( 0${RS#* } & 022 )) -eq 0 ] || die "/root nie nalezy do roota albo jest zapisywalny przez grupe/innych ($RS)."
 fi
 if [ -z "$TEST" ]; then
   id "$USR" >/dev/null 2>&1 || die "brak uzytkownika $USR (utworz go przy instalacji Debiana)"
