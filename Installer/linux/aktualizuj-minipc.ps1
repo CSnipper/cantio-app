@@ -9,7 +9,8 @@
     albo haslo wpisuje czlowiek. Blad = stop; ~/cantio zostaje nietkniete, dopoki nowa wersja nie
     rozpakowala sie w calosci i suma kontrolna sie zgadza.
     PIERWSZA INSTALACJA: powstaje tez Cantio.Linux-instalacja.tar.gz (z install.sh). Rozpakuj ja
-    JAKO ROOT do /root/cantio-install i uruchom stamtad: sudo ./install.sh. Paczka aktualizacyjna
+    JAKO ROOT do /root/cantio-install (tar --no-same-permissions: tar z Windows zapisuje tryby 666/777)
+    i uruchom stamtad: bash ./install.sh. Paczka aktualizacyjna
     install.sh NIE zawiera (skrypt uruchamiany jako root nie moze lezec w katalogu uzytkownika).
 .PARAMETER Adres      Adres IP lub nazwa minipc.
 .PARAMETER Baza       Opcjonalnie: plik cantio.db do wgrania (program zatrzymany, kopia dotychczasowej bazy obok).
@@ -78,7 +79,7 @@ if ($LASTEXITCODE -ne 0) { throw 'tar (instalacyjna) nie powiodl sie' }
 Remove-Item -LiteralPath (Join-Path $pub 'install.sh')
 $hash = (Get-FileHash -LiteralPath $paczka -Algorithm SHA256).Hash.ToLower()
 Write-Host ("Paczka aktualizacyjna: {0} ({1:N1} MB, sha256 {2})" -f $paczka, ((Get-Item $paczka).Length / 1MB), $hash)
-Write-Host "Paczka 1. instalacji:  $paczkaInst  (rozpakuj JAKO ROOT do /root/cantio-install, uruchom stamtad: sudo ./install.sh)"
+Write-Host "Paczka 1. instalacji:  $paczkaInst  (jako root: tar --no-same-owner --no-same-permissions -xzf <paczka> -C /root/cantio-install; cd tam; bash ./install.sh)"
 
 # 2. wgranie
 Write-Host "== scp na $cel =="
