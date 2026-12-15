@@ -16,6 +16,11 @@
 #   CANTIO_FAIL         (test) nazwa polecenia systemowego, ktore ma zwrocic blad
 set -eu
 
+# tryb testowy dziala tylko poza rootem: jako root ignorujemy zmienne z otoczenia (podstawienie sciezek/uzytkownika)
+if [ "$(id -u)" -eq 0 ]; then
+  unset CANTIO_TEST CANTIO_ROOT_PREFIX CANTIO_USER CANTIO_HOME CANTIO_FAIL CANTIO_CMDLOG CANTIO_USERLOG CANTIO_TEST_THEME
+fi
+
 USR=${CANTIO_USER:-cantio}
 R=${CANTIO_ROOT_PREFIX:-}
 TEST=${CANTIO_TEST:-}
@@ -38,11 +43,19 @@ sys() {
   return 0
 }
 # polecenie jako uzytkownik kiosku
-as_user() { if [ -n "$TEST" ]; then "$@"; else runuser -u "$USR" -- "$@"; fi; }
+# WSZYSTKIE odczyty i zapisy w katalogu uzytkownika ida przez as_user (root nie czyta jego plikow:
+# dowiazanie symboliczne podstawione przez uzytkownika nie ujawni plikow roota)
+as_user() {
+  if [ -n "$TEST" ]; then echo "$*" >> "${CANTIO_USERLOG:-/dev/null}"; "$@"; else runuser -u "$USR" -- "$@"; fi
+}
 
 [ -n "$TEST" ] || [ "$(id -u)" -eq 0 ] || die "uruchom jako root: sudo ./install.sh"
 [ -f "$SRC/Cantio.Linux" ] || die "w $SRC brak pliku Cantio.Linux (uruchom z rozpakowanej paczki)"
 [ -f "$SRC/cantio-run.sh" ] || die "w $SRC brak pliku cantio-run.sh"
+# katalog z paczka musi lezec pod /root (domyslnie nieosiagalny dla innych kont, wiec nadrzedne katalogi sa zaufane)
+if [ -z "$TEST" ]; then
+  [ "${SRC#/root/}" != "$SRC" ] || die "install.sh musi lezec pod /root ($SRC). Rozpakuj paczke jako root do /root/cantio-install i uruchom stamtad."
+fi
 if [ -z "$TEST" ]; then
   id "$USR" >/dev/null 2>&1 || die "brak uzytkownika $USR (utworz go przy instalacji Debiana)"
   HOME_DIR=$(getent passwd "$USR" | cut -d: -f6)
@@ -63,9 +76,12 @@ fi
 
 DEST="$HOME_DIR/cantio"
 AUTO="$HOME_DIR/.config/openbox/autostart"
-for p in "$HOME_DIR/.config" "$HOME_DIR/.config/openbox" "$AUTO" "$DEST"; do
-  [ ! -L "$p" ] || die "$p jest dowiazaniem symbolicznym - przerywam bez zmian"
-done
+check_links() {
+  for p in "$HOME_DIR/.config" "$HOME_DIR/.config/openbox" "$AUTO" "$DEST"; do
+    [ ! -L "$p" ] || die "$p jest dowiazaniem symbolicznym - przerywam bez zmian"
+  done
+}
+check_links
 
 # --- 1. pakiety ---
 if [ -z "$TEST" ]; then
@@ -80,7 +96,9 @@ echo "pakiety apt: sprawdzone/zainstalowane"
 
 # --- 2. program w ~cantio/cantio (bez install.sh; kopia tylko przy roznicy) ---
 as_user mkdir -p "$DEST"
-if ! diff -rq -x install.sh "$SRC" "$DEST" >/dev/null 2>&1; then
+# porownanie sum kontrolnych: katalog uzytkownika czytany jako uzytkownik
+SUMS='cd "$1" && find . -type f ! -path ./install.sh -print0 | sort -z | xargs -0 -r sha256sum'
+if [ "$(bash -c "$SUMS" _ "$SRC")" != "$(as_user bash -c "$SUMS" _ "$DEST" 2>/dev/null)" ]; then
   # tar kasuje plik przed zapisem, wiec dziala takze przy uruchomionym programie ("Text file busy")
   tar -C "$SRC" --exclude=./install.sh -cf - . | as_user tar -C "$DEST" -xf -
   note "program skopiowany do $DEST"
@@ -89,18 +107,19 @@ as_user chmod +x "$DEST/Cantio.Linux" "$DEST/cantio-run.sh"
 as_user chmod -R go-w "$DEST"
 
 # --- 3. autostart Openbox (kazdy wpis tylko, jesli go brak) ---
+check_links   # powtornie tuz przed dotknieciem autostartu (od pierwszego sprawdzenia minelo apt-get)
 as_user mkdir -p "$HOME_DIR/.config/openbox"
 [ -f "$AUTO" ] || as_user touch "$AUTO"
 # migracja: stary wpis ze sciezka /opt/cantio (instalacja reczna z etapu 2) zastepujemy nowym
-if grep -Eq '^[^#]*/opt/cantio' "$AUTO"; then
-  KEEP=$(grep -Ev '^[^#]*/opt/cantio' "$AUTO" || true)
+if as_user grep -Eq '^[^#]*/opt/cantio' "$AUTO"; then
+  KEEP=$(as_user grep -Ev '^[^#]*/opt/cantio' "$AUTO" || true)
   printf '%s' "$KEEP${KEEP:+$'\n'}" | as_user tee "$AUTO" >/dev/null
   note "autostart: usunieto stary wpis z /opt/cantio"
 fi
 # shortcut: wzorzec dopasowuje obecnosc wpisu; recznie zmieniona wersja jest respektowana
 add_line() { # wzorzec-ERE linia
-  if ! grep -Eq "$1" "$AUTO"; then
-    [ ! -s "$AUTO" ] || [ -z "$(tail -c1 "$AUTO")" ] || echo | as_user tee -a "$AUTO" >/dev/null
+  if ! as_user grep -Eq "$1" "$AUTO"; then
+    ! as_user test -s "$AUTO" || [ -z "$(as_user tail -c1 "$AUTO")" ] || echo | as_user tee -a "$AUTO" >/dev/null
     printf '%s\n' "$2" | as_user tee -a "$AUTO" >/dev/null
     note "autostart: $2"
   fi

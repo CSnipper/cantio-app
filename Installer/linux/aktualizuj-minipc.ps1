@@ -83,7 +83,11 @@ Write-Host "Paczka 1. instalacji:  $paczkaInst  (rozpakuj JAKO ROOT do /root/can
 # 2. wgranie
 Write-Host "== scp na $cel =="
 Uruchom 'scp' @('-q', '--', $paczka, "${cel}:cantio-paczka.tar.gz")
-if ($Baza) { Uruchom 'scp' @('-q', '--', $Baza, "${cel}:cantio-baza.db") }
+if ($Baza) {
+    # katalog 700 PRZED wgraniem: baza nie jest nigdy czytelna dla innych (scp zapisuje ja z trybem zrodla/644)
+    Uruchom 'ssh' @($cel, 'umask 077; mkdir -p ~/.cantio-wgraj; chmod 700 ~/.cantio-wgraj')
+    Uruchom 'scp' @('-q', '--', $Baza, "${cel}:.cantio-wgraj/cantio-baza.db")
+}
 
 # 3. skrypt zdalny (ASCII, przez stdin: bez problemow z cytowaniem)
 $zdalny = @'
@@ -96,12 +100,24 @@ PAT="^(/usr/bin/|/bin/)?bash $APP/cantio-run\.sh"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/Cantio"
 STOPPED=0; STARTED=0
 start_loop() {
+  [ -x "$APP/cantio-run.sh" ] || return 1
   export DISPLAY=:0 XAUTHORITY="$HOME/.Xauthority" CANTIO_BIN="$APP/Cantio.Linux"
   nohup setsid "$APP/cantio-run.sh" >/dev/null 2>&1 </dev/null &
   STARTED=1
 }
-# po bledzie w trakcie, gdy zatrzymalismy petle, uruchom ja ponownie
-trap 'rc=$?; if [ "$rc" -ne 0 ] && [ "$STOPPED" = 1 ] && [ "$STARTED" = 0 ]; then start_loop; echo "Petla uruchomiona ponownie po bledzie."; fi' EXIT
+# na wyjsciu: sprzatanie wgranych plikow (takze przy bledzie); po bledzie, gdy zatrzymalismy petle, uruchom ja ponownie
+na_wyjscie() {
+  rc=$?
+  rm -rf "$HOME/.cantio-wgraj" "$HOME/cantio-paczka.tar.gz"
+  if [ "$rc" -ne 0 ]; then
+    rm -rf "$APP.new"
+    if [ "$STOPPED" = 1 ] && [ "$STARTED" = 0 ]; then
+      if start_loop; then echo "Petla uruchomiona ponownie po bledzie."
+      else echo "UWAGA: petla NIE uruchomiona (brak $APP/cantio-run.sh) - uruchom ponownie minipc."; fi
+    fi
+  fi
+}
+trap na_wyjscie EXIT
 echo "__HASH__  cantio-paczka.tar.gz" | sha256sum -c - >/dev/null || { echo 'BLAD: suma kontrolna paczki sie nie zgadza'; exit 1; }
 for p in "$APP" "$APP.new" "$APP.old" "$HOME/.local/share/Cantio"; do
   [ ! -L "$p" ] || { echo "BLAD: $p jest dowiazaniem symbolicznym"; exit 1; }
@@ -129,17 +145,16 @@ if [ "$BAZA" = 1 ]; then
   for s in "" -wal -shm -journal; do [ ! -f "$DATA/cantio.db$s" ] || cp "$DATA/cantio.db$s" "$K/"; done
   ls -1d "$DATA"/kopie-przed-aktualizacja/*/ | sort | head -n -3 | xargs -r rm -rf
   rm -f "$DATA/cantio.db-wal" "$DATA/cantio.db-shm" "$DATA/cantio.db-journal"
-  mv -f cantio-baza.db "$DATA/cantio.db"
+  mv -f "$HOME/.cantio-wgraj/cantio-baza.db" "$DATA/cantio.db"
   chmod 600 "$DATA/cantio.db"
 fi
 rm -rf "$APP.old"
 [ ! -d "$APP" ] || mv "$APP" "$APP.old"
 mv "$APP.new" "$APP" || { [ ! -d "$APP.old" ] || mv "$APP.old" "$APP"; echo 'BLAD: zamiana nie powiodla sie, przywrocono poprzednia wersje'; exit 1; }
-rm -f cantio-paczka.tar.gz
 echo "Zamieniono $APP (poprzednia wersja: $APP.old)"
 cat "$APP/wersja.txt" 2>/dev/null || true
 if [ "$BAZA" = 1 ]; then
-  if [ "$PETLA" = 1 ]; then start_loop; fi
+  if [ "$PETLA" = 1 ]; then start_loop || { echo "BLAD: brak $APP/cantio-run.sh"; exit 1; }; fi
 else
   pkill -TERM -x Cantio.Linux || true
 fi
