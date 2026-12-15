@@ -224,6 +224,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         var item = _items[index];
         _items.RemoveAt(index);
         if (ReferenceEquals(_active, item)) _active = null;
+        Renumber();
         _setlistDirty = true;
         Flush();
     }
@@ -234,6 +235,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         var item = _items[from];
         _items.RemoveAt(from);
         _items.Insert(to, item);
+        Renumber();
         _setlistDirty = true;
         Flush();
     }

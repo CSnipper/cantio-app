@@ -368,7 +368,6 @@ public partial class MainWindow : Window
         var pilot = new PilotSessionController(_remoteControl.Server, _vm, a => Dispatcher.Invoke(a));
         var hostCallbacks = new PilotHostCallbacks
         {
-            PinnedCaptions       = BuildPinnedCaptions,
             RefreshCategories    = () => _vm.RefreshCategoriesExternallyAsync(),
             RefreshSetlistGroups = () => _vm.RefreshSetlistGroupsExternallyAsync(),
             ApplyExternalPin     = (id, pinned) => _vm.ApplyExternalPinAsync(id, pinned),
@@ -390,7 +389,7 @@ public partial class MainWindow : Window
             },
         };
         // Zestawy, śpiewnik, kategorie, edycja pieśni, teksty, obrazki, status, projekcja, synchronizacja — Core.
-        _ = new PilotHostCommands(_remoteControl.Server, db, _vm, f => Dispatcher.InvokeAsync(f).Task.Unwrap(),
+        _ = new PilotHostCommands(_remoteControl.Server, db, _vm, f => Dispatcher.InvokeAsync(f).Task.Unwrap(), a => Dispatcher.Invoke(a),
             pilot, _pilotUploads, PilotImageScaler.Scale, hostCallbacks);
 
         // ─── Ratunek dla mini PC bez klawiatury (status / restart / projekcja) ───

@@ -10,8 +10,6 @@ namespace Cantio.Services;
 /// </summary>
 public sealed class PilotHostCallbacks
 {
-    /// <summary>Podpisy obchodów pod przypiętymi zestawami (id → podpis); null = pusta lista.</summary>
-    public Func<IEnumerable<KeyValuePair<int, string>>>? PinnedCaptions { get; set; }
     public Func<Task>? RefreshCategories { get; set; }
     public Func<Task>? RefreshSetlistGroups { get; set; }
     /// <summary>Przypięcie zmienione z Pilota (id zestawu, przypięty).</summary>
@@ -38,41 +36,42 @@ public sealed class PilotHostCommands
     private readonly DatabaseService _db;
     private readonly IPilotSetlistHost _host;
     private readonly Func<Func<Task>, Task> _marshal;
+    private readonly Action<Action> _invokeOnUi;
     private readonly PilotSessionController _pilot;
     private readonly PilotImages.UploadStore _uploads;
     private readonly PilotImages.Scaler? _scaler;
     private readonly PilotHostCallbacks _cb;
 
     public PilotHostCommands(RemoteControlServer server, DatabaseService db, IPilotSetlistHost host,
-        Func<Func<Task>, Task> marshal, PilotSessionController pilot, PilotImages.UploadStore uploads,
+        Func<Func<Task>, Task> marshal, Action<Action> invokeOnUi, PilotSessionController pilot, PilotImages.UploadStore uploads,
         PilotImages.Scaler? scaler, PilotHostCallbacks callbacks)
     {
-        _server = server; _db = db; _host = host; _marshal = marshal; _pilot = pilot;
+        _server = server; _db = db; _host = host; _marshal = marshal; _invokeOnUi = invokeOnUi; _pilot = pilot;
         _uploads = uploads; _scaler = scaler; _cb = callbacks;
 
         // Zmiany bieżącego zestawu
-        server.SetlistRemoveRequested += idx => RunQueued(() =>
+        server.SetlistRemoveRequested += idx => RunOnUi(() =>
         {
             if (idx >= 0 && idx < host.SetlistItems.Count) host.RemoveAt(idx);
         });
-        server.SetlistMoveRequested += (from, to) => RunQueued(() =>
+        server.SetlistMoveRequested += (from, to) => RunOnUi(() =>
         {
             var n = host.SetlistItems.Count;
             if (from >= 0 && to >= 0 && from < n && to < n && from != to) host.Move(from, to);
         });
-        server.SetlistAddRequested += songId => _ = marshal(async () =>
+        server.SetlistAddRequested += songId => Fire(async () =>
         {
             var song = await db.GetSongWithVersesAsync(songId);
             if (song != null) host.AddSong(song);
         });
         // Gest „w lewo" na liście PIEŚNI w Pilocie = oko 👁 w oknie: pieśń NA EKRANIE, ale NIE w zestawie.
-        server.ShowSongRequested += songId => _ = marshal(async () =>
+        server.ShowSongRequested += songId => Fire(async () =>
         {
             var song = await db.GetSongWithVersesAsync(songId);
             if (song != null) host.ShowSong(song);
         });
-        server.SetlistClearRequested += () => _ = marshal(() => { host.Clear(); return Task.CompletedTask; });
-        server.SetlistRestoreRequested += (items, activeIndex) => _ = marshal(() => RestoreAsync(items, activeIndex));
+        server.SetlistClearRequested += () => Fire(() => { host.Clear(); return Task.CompletedTask; });
+        server.SetlistRestoreRequested += (items, activeIndex) => Fire(() => RestoreAsync(items, activeIndex));
 
         // Zestawy zapisane w bazie
         server.GetSetlistsRequested += async ws =>
@@ -110,7 +109,7 @@ public sealed class PilotHostCommands
             {
                 var (json, existed) = await PilotSetlistSync.HandleDeleteAsync(db, setlistId);
                 if (existed && _cb.SetlistDeleted != null)
-                    _ = marshal(async () => await _cb.SetlistDeleted(setlistId));
+                    Fire(async () => await _cb.SetlistDeleted(setlistId));
                 await server.SendToClientAsync(ws, json);
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"setlist_delete: {ex.Message}"); }
@@ -308,18 +307,21 @@ public sealed class PilotHostCommands
         };
     }
 
-    /// <summary>Komunikat `pinned_celebrations` z bieżących podpisów gospodarza (broadcast i wysyłka przy połączeniu).</summary>
-    public string BuildCelebrationsJson() =>
-        PilotPinWeek.BuildCelebrationsJson(_cb.PinnedCaptions?.Invoke() ?? []);
-
-    // Kolejność względem następnych komend zapewnia kolejka marshallera (FIFO), więc wątek serwera nie czeka na wykonanie.
-    // (Blokujące czekanie na wątek UI Avalonii zawieszało serwer Linuxa; WPF dawniej czekał przez Dispatcher.Invoke.)
-    private void RunQueued(Action action) =>
-        _ = _marshal(() =>
+    // Remove/Move: synchronicznie jak PilotSessionController (odbiór serwera działa na wątku UI, więc Invoke idzie inline;
+    // NIE czekać .Wait/GetResult na InvokeAsync z wątku UI — to zawieszało serwer Linuxa).
+    private void RunOnUi(Action action) =>
+        _invokeOnUi(() =>
         {
             try { action(); }
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda zestawu: {ex.Message}"); }
-            return Task.CompletedTask;
+        });
+
+    // Zadanie w tle bez awaitu: wyjątek trafia do logu zamiast do niezaobserwowanego Task.
+    private void Fire(Func<Task> action) =>
+        _ = _marshal(async () =>
+        {
+            try { await action(); }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda z Pilota: {ex.Message}"); }
         });
 
     private async Task RestoreAsync(PilotSetlistItems.Entry[] items, int activeIndex)

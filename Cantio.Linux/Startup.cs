@@ -159,7 +159,6 @@ internal static class Startup
         }
         var callbacks = new PilotHostCallbacks
         {
-            PinnedCaptions   = () => captions,
             ApplyExternalPin = (_, _) => ReloadPinnedAsync(broadcast: true),
             SetlistDeleted   = id => { session.DetachSetlist(id); return ReloadPinnedAsync(broadcast: true); },
             PinNextWeek      = async () =>
@@ -181,7 +180,7 @@ internal static class Startup
                 UptimeSeconds:    PilotStatus.UptimeSeconds()),
             Projection       = open => { session.SetBlanked(!open); return Task.CompletedTask; },
         };
-        _ = new PilotHostCommands(server, db, session, f => Dispatcher.UIThread.InvokeAsync(f), pilot,
+        _ = new PilotHostCommands(server, db, session, f => Dispatcher.UIThread.InvokeAsync(f), a => Dispatcher.UIThread.Invoke(a), pilot,
             new PilotImages.UploadStore(), PilotImageScaler.Scale, callbacks);
 
         // Zapis tokenów: zawsze aktualna lista serwera (FIFO, max 20), zapisy jeden po drugim.
