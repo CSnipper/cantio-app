@@ -187,15 +187,14 @@ if [ "$THEME" != "bgrt" ]; then
 fi
 
 # --- 6. Wi-Fi bez oszczednosci energii (ping 80 ms i Pilot nie widzial komputera) i zegar przez NTP ---
-# Regula udev: KERNEL=="wl*" (nazwa jadra wlan0 przed zmiana nazwy; $name to nazwa koncowa) - prosty, powszechnie uzywany
-# wzorzec; nie lapie kart o nietypowych nazwach (wtedy zostaje reczne `iw dev <karta> set power_save off`).
+# Regula udev: ENV{DEVTYPE}=="wlan" - jadro oznacza tak karty bezprzewodowe niezaleznie od nazwy (wlan0, wlp3s0, wlx...).
 put_file() { # sciezka tresc opis - zapis tylko przy roznicy
   if [ "$(cat "$1" 2>/dev/null)" != "$2" ]; then
     mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; note "$3"
   fi
 }
 put_file "$R/etc/udev/rules.d/70-cantio-wifi-powersave.rules" \
-  'ACTION=="add", SUBSYSTEM=="net", KERNEL=="wl*", RUN+="/usr/sbin/iw dev $name set power_save off"' \
+  'ACTION=="add", SUBSYSTEM=="net", ENV{DEVTYPE}=="wlan", RUN+="/usr/sbin/iw dev $name set power_save off"' \
   "Wi-Fi: regula udev wylaczajaca oszczedzanie energii"
 # NetworkManager: wifi.powersave 2 = wylaczone
 if [ -d "$R/etc/NetworkManager/conf.d" ]; then
@@ -204,12 +203,14 @@ if [ -d "$R/etc/NetworkManager/conf.d" ]; then
 fi
 # od razu na obecnych kartach (tylko gdy oszczedzanie wlaczone, wiec drugi przebieg nic nie zmienia)
 if [ -n "$TEST" ]; then WIFI=${CANTIO_WIFI_IFACES:-}; else WIFI=$(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}' || true); fi
-for w in $WIFI; do
+while read -r w; do
+  # p2p-dev-* (wirtualny interfejs P2P wpa_supplicant) jest w `iw dev`, ale nie ma power_save - get zawodzi
+  case "$w" in ""|p2p-dev-*) continue ;; esac
   if [ -n "$TEST" ]; then PS=${CANTIO_WIFI_PS:-on}; else PS=$(iw dev "$w" get power_save 2>/dev/null | awk '{print $NF}' || true); fi
   [ "$PS" != off ] || continue
-  if sys /usr/sbin/iw dev "$w" set power_save off; then note "Wi-Fi $w: power_save off (do restartu; potem regula udev)"
+  if sys /usr/sbin/iw dev "$w" set power_save off; then note "Wi-Fi $w: oszczedzanie energii wylaczone teraz; po restarcie wylacza je regula udev"
   else MANUAL+=("Wi-Fi $w: sudo iw dev $w set power_save off nie powiodlo sie - powtorz recznie"); fi
-done
+done <<< "$(echo "$WIFI" | tr ' ' '\n')"
 if [ -n "$TEST" ]; then NTP=${CANTIO_NTP:-no}; else NTP=$(timedatectl show -p NTP --value 2>/dev/null || true); fi
 if [ "$NTP" != yes ]; then
   if sys timedatectl set-ntp true; then note "zegar: NTP wlaczone (timedatectl set-ntp true)"
