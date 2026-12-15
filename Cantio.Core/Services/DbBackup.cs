@@ -67,9 +67,11 @@ public static partial class DbBackup
     }
 
     /// <summary>Klucz porządkowy kopii: data + licznik w obrębie dnia. Null = nie nasza kopia.</summary>
-    private static (DateTime Day, int Index)? OrderKey(string fileName)
+    private static (DateTime Day, int Index)? OrderKey(string fileName) => OrderKey(NamePattern(), fileName);
+
+    private static (DateTime Day, int Index)? OrderKey(Regex pattern, string fileName)
     {
-        var m = NamePattern().Match(fileName);
+        var m = pattern.Match(fileName);
         if (!m.Success) return null;
         if (!DateTime.TryParseExact($"{m.Groups[1].Value}-{m.Groups[2].Value}-{m.Groups[3].Value}",
                 "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
@@ -84,11 +86,14 @@ public static partial class DbBackup
     /// nigdy nie trafiają do wyniku.
     /// </summary>
     public static IReadOnlyList<string> SelectObsolete(IEnumerable<string> fileNames, int keep = KeepCount)
+        => SelectObsoleteWith(NamePattern(), fileNames, keep);
+
+    private static IReadOnlyList<string> SelectObsoleteWith(Regex pattern, IEnumerable<string> fileNames, int keep)
     {
         if (keep < 0) keep = 0;
         var ours = fileNames
             .Where(n => n is not null)
-            .Select(n => (Name: n, Key: OrderKey(n)))
+            .Select(n => (Name: n, Key: OrderKey(pattern, n)))
             .Where(x => x.Key is not null)
             .OrderByDescending(x => x.Key!.Value.Day)
             .ThenByDescending(x => x.Key!.Value.Index)
@@ -148,6 +153,61 @@ public static partial class DbBackup
         }
     }
 
+    /// <summary>Prefiks kopii robionych przy KAŻDYM starcie programu (Linux, W1 etapu 3); osobny od kopii migracyjnych.</summary>
+    public const string StartPrefix = "cantio.backup-start-";
+
+    /// <summary>Ile kopii startowych zostaje (5 ostatnich startów/dni; kopie migracyjne i ręczne nietknięte).</summary>
+    public const int StartKeepCount = 5;
+
+    [GeneratedRegex(@"^cantio\.backup-start-(\d{4})-(\d{2})-(\d{2})(?:-(\d+))?\.db$",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StartNamePattern();
+
+    /// <summary>
+    /// Nazwa kopii startowej. Licznik = największy dzisiejszy + 1 (a nie "pierwszy wolny"): po rotacji pierwsze
+    /// numery znikają i "pierwszy wolny" dałby nazwę NAJSTARSZĄ, którą rotacja od razu skasowałaby wraz z nową kopią.
+    /// </summary>
+    public static string BuildStartName(DateTime now, IEnumerable<string>? existingNames = null)
+    {
+        var day = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var max = (existingNames ?? []).Select(n => OrderKey(StartNamePattern(), n))
+            .Where(k => k is not null && k.Value.Day.Date == now.Date).Select(k => k!.Value.Index).DefaultIfEmpty(0).Max();
+        return max == 0 ? $"{StartPrefix}{day}.db" : $"{StartPrefix}{day}-{max + 1}.db";
+    }
+
+    public static bool IsStartBackup(string fileName)
+        => fileName is not null && OrderKey(StartNamePattern(), fileName) is not null;
+
+    public static IReadOnlyList<string> SelectObsoleteStart(IEnumerable<string> fileNames, int keep = StartKeepCount)
+        => SelectObsoleteWith(StartNamePattern(), fileNames, keep);
+
+    /// <summary>
+    /// Kopia bazy przy starcie programu i rotacja do <see cref="StartKeepCount"/>. Zwraca ścieżkę kopii
+    /// albo null (brak pliku bazy LUB nieudane kopiowanie - nigdy nie rzuca, start trwa dalej).
+    /// </summary>
+    public static string? CreateAtStart(string dbPath, DateTime? now = null)
+    {
+        try
+        {
+            if (!File.Exists(dbPath)) return null;
+            var dir = Path.GetDirectoryName(Path.GetFullPath(dbPath))!;
+            Checkpoint(dbPath);
+            var name = BuildStartName(now ?? DateTime.Now, Directory.EnumerateFiles(dir, "*.db").Select(Path.GetFileName)!);
+            var target = Path.Combine(dir, name);
+            File.Copy(dbPath, target, overwrite: false);
+            foreach (var s in Sidecars)
+                if (File.Exists(dbPath + s)) File.Copy(dbPath + s, target + s, overwrite: true);
+            AppLog.Write("DbBackup", $"Kopia przy starcie -> {target}");
+            Rotate(dir, names => SelectObsoleteStart(names));
+            return target;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("DbBackup", $"NIE UDAŁO SIĘ zrobić kopii przy starcie: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>
     /// <c>PRAGMA wal_checkpoint(TRUNCATE)</c> — przepisuje zawartość dziennika WAL do pliku bazy.
     /// Robimy to, bo przywracanie w UI (<c>SzablonViewModel.RestoreDatabase</c>) kopiuje JEDEN plik
@@ -178,18 +238,20 @@ public static partial class DbBackup
     }
 
     /// <summary>Kasuje nadmiarowe kopie automatyczne wraz z ich plikami towarzyszącymi.</summary>
-    private static void Rotate(string dir)
+    private static void Rotate(string dir) => Rotate(dir, names => SelectObsolete(names));
+
+    private static void Rotate(string dir, Func<IEnumerable<string>, IReadOnlyList<string>> select)
     {
         try
         {
             var names = Directory.EnumerateFiles(dir, "*.db").Select(Path.GetFileName).OfType<string>();
-            foreach (var old in SelectObsolete(names))
+            foreach (var old in select(names))
             {
                 var full = Path.Combine(dir, old);
                 File.Delete(full);
                 foreach (var s in Sidecars)
                     if (File.Exists(full + s)) File.Delete(full + s);
-                AppLog.Write("DbBackup", $"Usunięto starą kopię migracyjną: {old}");
+                AppLog.Write("DbBackup", $"Usunięto starą kopię: {old}");
             }
         }
         catch (Exception ex)

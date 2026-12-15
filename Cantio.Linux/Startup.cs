@@ -75,6 +75,10 @@ internal static class Startup
         }
         if (new FileInfo(dbPath).Length == 0) { Fail($"Plik bazy jest pusty: {dbPath}"); return; }
 
+        // D5: kopia przy każdym starcie, przed migracjami; nieudana nie blokuje startu.
+        if (DbBackup.CreateAtStart(dbPath) == null)
+            AddNotice("Nie udało się zrobić kopii bazy przy starcie (szczegóły w logu).");
+
         List<string> applied, known, pending;
         await using (var ctx = new CantioDbContext())
         {
@@ -279,17 +283,23 @@ internal static class Startup
         server.ClientDisconnected += ws => Dispatcher.UIThread.Post(() => { Connected.Remove(ws); RefreshOverlay(); });
         server.ClientRejected += info => AppLog.Write("Linux", $"Pilot odrzucony: {info}");
 
-        try { server.Start(port); }
-        catch (Exception ex)
+        // D3a: zajęty port z bazy = zapasowy 8765 tylko na tę sesję; zajęty też = bez serwera, projekcja działa.
+        var choice = PilotPortFallback.Resolve(port, pt =>
         {
-            AddNotice($"Serwer Pilota nie wystartował na porcie {port}: {ex.Message}");
-            return;
-        }
+            try { server.Start(pt); return true; }
+            catch (Exception ex) { AppLog.Write("Linux", $"Port {pt}: {ex.Message}"); return false; }
+        });
+        if (choice.Message != null) AddNotice(choice.Message);
+        if (choice.Port is not int port2) return;
+        port = port2;
         AppLog.Write("Linux", $"Serwer Pilota: port {port}, {(server.RequirePin ? "PIN wymagany" : "PIN wyłączony")}, adresy {string.Join(", ", LocalIps())}, tokenów {server.Tokens.Count}");
     }
 
     /// <summary>Kod wyjścia „restart": pętla <c>cantio-run.sh</c> uruchamia program ponownie (każdy kod poza 10).</summary>
     public const int RestartExitCode = 3;
+
+    /// <summary>Kod wyjścia „stop" (Ctrl+Q): pętla <c>cantio-run.sh</c> kończy pracę.</summary>
+    public const int StopExitCode = 10;
 
     /// <summary>Lista ekranów dla Pilota (etykieta po polsku, wymiary w pikselach fizycznych).</summary>
     private static IReadOnlyList<PilotSystemSettings.ScreenInfo> BuildScreenList() =>
