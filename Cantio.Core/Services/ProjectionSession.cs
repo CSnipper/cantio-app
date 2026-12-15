@@ -39,7 +39,7 @@ public sealed record ProjectorFrame(string Text, double FontSize, string? Backgr
 /// każdym wyborze), wydanie lekcjonarza czytane przy wczytaniu zestawu; ustawienia wyglądu (<c>GetSettings</c>)
 /// przy każdej budowie slajdów, jak w WPF.
 /// </summary>
-public sealed class ProjectionSession : IPilotSession
+public sealed class ProjectionSession : IPilotSetlistHost
 {
     private readonly DatabaseService _db;
     private readonly SlideLayout _layout;
@@ -99,19 +99,20 @@ public sealed class ProjectionSession : IPilotSession
         if (slideWidth == _width && slideHeight == _height) return;
         _width = slideWidth;
         _height = slideHeight;
-        if (_hasSlideSource)
-        {
-            int prev = _index;
-            var anchor = prev >= 0 && prev < _slides.Count
-                ? (_slides[prev].VerseIndex, _slides[prev].PartIndex)
-                : (VerseIndex: -1, PartIndex: 0);
-            BuildSlidesNow();
-            int restored = SlideAnchor.Resolve(anchor.Item1, anchor.Item2, prev,
-                _slides.Select(s => (s.VerseIndex, s.PartIndex)).ToList());
-            _index = -1; // wymuś wypchnięcie (nowe obiekty Slide)
-            if (restored >= 0) SetIndex(restored);
-            _slideDirty = true;
-        }
+        if (_hasSlideSource) RebuildKeepingAnchor();
+        Flush();
+    }
+
+    /// <summary>
+    /// Wygląd albo wydanie lekcjonarza zmienione z Pilota (D10): slajdy przebudowane z zachowaniem pozycji, ekran
+    /// odświeżony od razu. Pieśń na ekranie czytana z bazy ponownie (psalm, lekcjonarz, rozmiar sztywny).
+    /// </summary>
+    public async Task RefreshAsync()
+    {
+        _lectionary = LectionaryFilter.Normalize(await _db.GetSettingAsync("lectionary"));
+        var fresh = _loadedSongId is int id ? await _db.GetSongWithVersesAsync(id) : null;
+        if (_hasSlideSource) RebuildKeepingAnchor(fresh != null ? () => SetSongSource(fresh) : null);
+        _projectionDirty = true;
         Flush();
     }
 
@@ -202,7 +203,175 @@ public sealed class ProjectionSession : IPilotSession
         Flush();
     }
 
+    // ─── IPilotSetlistHost: zmiany bieżącego zestawu z Pilota (semantyka jak komendy okna WPF) ──────────────
+
+    /// <summary>Wyłącza/włącza wygaszenie wprost (`close_projection`/`open_projection` na Linuxie), bez przełączania.</summary>
+    public void SetBlanked(bool blanked)
+    {
+        if (_blanked != blanked) ToggleBlank();
+    }
+
+    /// <summary>Pieśń ZA bieżącą pozycją; w trakcie projekcji tylko zaznaczona (ekran bez zmian), przy braku aktywnej — na ekran.</summary>
+    public void AddSong(Song song)
+    {
+        bool projectionActive = _active != null;
+        var item = new SetlistItem { Song = song, SongId = song.Id, Type = "song" };
+        InsertItem(item, afterActive: true);
+        if (projectionActive) Activate(item); else ShowItem(item, goToLast: false);
+        Flush();
+    }
+
+    /// <summary>Pieśń na ekran, bez dodawania do zestawu i bez ruszania zaznaczenia (oko 👁).</summary>
+    public void ShowSong(Song song)
+    {
+        int restore = _loadedSongId == song.Id ? _index : -1;
+        _displayed = null; // pieśń spoza zestawu nie jest żadną jego pozycją
+        SetSongSource(song);
+        LoadSlides(goToLast: false, restore);
+        Flush();
+    }
+
+    public void RemoveAt(int index)
+    {
+        if (index < 0 || index >= _items.Count) return;
+        var item = _items[index];
+        _items.RemoveAt(index);
+        if (ReferenceEquals(_active, item)) _active = null;
+        Renumber();
+        _setlistDirty = true;
+        Flush();
+    }
+
+    public void Move(int from, int to)
+    {
+        if (from < 0 || to < 0 || from >= _items.Count || to >= _items.Count || from == to) return;
+        var item = _items[from];
+        _items.RemoveAt(from);
+        _items.Insert(to, item);
+        Renumber();
+        _setlistDirty = true;
+        Flush();
+    }
+
+    /// <summary>Czyści zestaw i odpina go od rekordu; zawartość ekranu zostaje (jak WPF).</summary>
+    public void Clear()
+    {
+        _setlistId = 0;
+        _setlistName = "";
+        _items.Clear();
+        _active = null;
+        _setlistDirty = true;
+        Flush();
+    }
+
+    /// <summary>Zestaw skasowany z Pilota: treść na ekranie zostaje, znika tylko powiązanie z rekordem (jak WPF).</summary>
+    public void DetachSetlist(int setlistId)
+    {
+        if (_setlistId != setlistId) return;
+        _setlistId = 0;
+        _setlistName = "";
+        _setlistDirty = true;
+        Flush();
+    }
+
+    public void ApplyText(SetlistItem? edited, string? title, string? text)
+    {
+        var resolvedTitle = SetlistTextItem.ResolveTitle(title, text);
+        var content = (text ?? string.Empty).Trim();
+        if (edited != null)
+        {
+            edited.CustomTitle = resolvedTitle;
+            edited.CustomText = content;
+            if (ReferenceEquals(_active, edited)) ShowItem(edited, goToLast: false);
+            Flush();
+            return;
+        }
+        bool projectionActive = _active != null;
+        var item = SetlistTextItem.Create(resolvedTitle, content);
+        InsertItem(item, afterActive: false);
+        if (projectionActive) Activate(item); else ShowItem(item, goToLast: false);
+        Flush();
+    }
+
+    public void AddImage(string imageRef, bool insertAfterSelected)
+    {
+        var item = new SetlistItem { ImagePath = imageRef, Type = "image" };
+        InsertItem(item, afterActive: insertAfterSelected);
+        if (!insertAfterSelected && _active != null) Activate(item); else ShowItem(item, goToLast: false);
+        Flush();
+    }
+
+    /// <summary>Wczytuje zestaw i zapamiętuje go jako ostatni (<c>last_setlist_id</c>), jak okno WPF.</summary>
+    public async Task OpenSetlistAsync(Setlist setlist)
+    {
+        if (await LoadSetlistAsync(setlist.Id))
+            await _db.SaveSettingAsync("last_setlist_id", setlist.Id.ToString());
+    }
+
+    /// <summary>
+    /// Pieśń zmieniona z Pilota: pozycje zestawu dostają świeży rekord, a gdy pieśń jest na ekranie, slajdy są
+    /// przebudowane z zachowaniem pozycji (kotwica zwrotka/część). Skasowana: znika z zestawu, ekran zostaje.
+    /// </summary>
+    public async Task OnSongEditedAsync(int songId, bool deleted)
+    {
+        if (deleted)
+        {
+            var removed = _items.Where(i => i.SongId == songId).ToList();
+            foreach (var item in removed)
+            {
+                _items.Remove(item);
+                if (ReferenceEquals(_active, item)) _active = null;
+            }
+            if (removed.Count > 0) { Renumber(); _setlistDirty = true; Flush(); }
+            return;
+        }
+        var fresh = await _db.GetSongWithVersesAsync(songId);
+        if (fresh == null) return;
+        foreach (var item in _items.Where(i => i.SongId == songId)) item.Song = fresh;
+        if (_loadedSongId == songId) { RebuildKeepingAnchor(() => SetSongSource(fresh)); Flush(); }
+    }
+
     // ─── Wnętrze ──────────────────────────────────────────────────────────────
+
+    private void InsertItem(SetlistItem item, bool afterActive)
+    {
+        int idx = afterActive && _active != null ? _items.IndexOf(_active) : -1;
+        if (idx >= 0) _items.Insert(idx + 1, item); else _items.Add(item);
+        Renumber();
+        _setlistDirty = true;
+    }
+
+    private void Renumber()
+    {
+        for (int i = 0; i < _items.Count; i++) _items[i].Position = i + 1;
+    }
+
+    /// <summary>Źródło slajdów = pieśń: tytuł, zwrotki w kolejności grania, psalm, rozmiar sztywny.</summary>
+    private void SetSongSource(Song song)
+    {
+        var display = _db.GetSettings();
+        _loadedSongId = song.Id;
+        _fontOverride = song.FontSizeOverride;
+        _title = song.Title;
+        _verses = SongSlideBuilder.OrderVerses(song, _lectionary);
+        _psalm = SongSlideBuilder.IsPsalm(song, display.PsalmCategoryId);
+    }
+
+    /// <summary>Przebudowa slajdów z tą samą pozycją (kotwica zwrotka/część); <paramref name="reload"/> zmienia źródło przed budową.</summary>
+    private void RebuildKeepingAnchor(Action? reload = null)
+    {
+        int prev = _index;
+        var anchor = prev >= 0 && prev < _slides.Count
+            ? (_slides[prev].VerseIndex, _slides[prev].PartIndex)
+            : (VerseIndex: -1, PartIndex: 0);
+        reload?.Invoke();
+        BuildSlidesNow();
+        int restored = SlideAnchor.Resolve(anchor.Item1, anchor.Item2, prev,
+            _slides.Select(s => (s.VerseIndex, s.PartIndex)).ToList());
+        _index = -1; // wymuś wypchnięcie (nowe obiekty Slide)
+        if (restored >= 0) SetIndex(restored);
+        _slideDirty = true;
+    }
 
     private void GoTo(int index)
     {
@@ -283,12 +452,7 @@ public sealed class ProjectionSession : IPilotSession
         var song = item.Song;
         if (song == null) return; // pieśń usunięta z bazy: jak WPF — zostaje poprzednia zawartość
 
-        var display = _db.GetSettings();
-        _loadedSongId = song.Id;
-        _fontOverride = song.FontSizeOverride;
-        _title = song.Title;
-        _verses = SongSlideBuilder.OrderVerses(song, _lectionary);
-        _psalm = SongSlideBuilder.IsPsalm(song, display.PsalmCategoryId);
+        SetSongSource(song);
         LoadSlides(goToLast, restore);
     }
 

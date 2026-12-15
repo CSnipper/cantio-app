@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
@@ -67,14 +68,18 @@ public static partial class DbBackup
     }
 
     /// <summary>Klucz porządkowy kopii: data + licznik w obrębie dnia. Null = nie nasza kopia.</summary>
-    private static (DateTime Day, int Index)? OrderKey(string fileName)
+    private static (DateTime Day, int Index)? OrderKey(string fileName) => OrderKey(NamePattern(), fileName);
+
+    private static (DateTime Day, int Index)? OrderKey(Regex pattern, string fileName)
     {
-        var m = NamePattern().Match(fileName);
+        var m = pattern.Match(fileName);
         if (!m.Success) return null;
         if (!DateTime.TryParseExact($"{m.Groups[1].Value}-{m.Groups[2].Value}-{m.Groups[3].Value}",
                 "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
             return null; // np. „2026-13-40" — wzorzec przepuści, kalendarz nie
-        var idx = m.Groups[4].Success ? int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture) : 1;
+        var idx = 1;
+        if (m.Groups[4].Success && !int.TryParse(m.Groups[4].Value, NumberStyles.None, CultureInfo.InvariantCulture, out idx))
+            return null; // licznik poza zakresem int - nie nasza kopia, rotacja jej nie tyka
         return (day, idx);
     }
 
@@ -84,13 +89,18 @@ public static partial class DbBackup
     /// nigdy nie trafiają do wyniku.
     /// </summary>
     public static IReadOnlyList<string> SelectObsolete(IEnumerable<string> fileNames, int keep = KeepCount)
+        => SelectObsoleteWith(NamePattern(), fileNames, keep);
+
+    /// <param name="byCounter">true = kolejność po liczniku z nazwy (kopie startowe: data zależy od zegara, który na minipc bez baterii RTC bywa cofnięty); false = po dacie, potem liczniku.</param>
+    private static IReadOnlyList<string> SelectObsoleteWith(Regex pattern, IEnumerable<string> fileNames, int keep, bool byCounter = false)
     {
         if (keep < 0) keep = 0;
         var ours = fileNames
             .Where(n => n is not null)
-            .Select(n => (Name: n, Key: OrderKey(n)))
+            .Select(n => (Name: n, Key: OrderKey(pattern, n)))
             .Where(x => x.Key is not null)
-            .OrderByDescending(x => x.Key!.Value.Day)
+            .OrderByDescending(x => byCounter ? x.Key!.Value.Index : 0)
+            .ThenByDescending(x => x.Key!.Value.Day)
             .ThenByDescending(x => x.Key!.Value.Index)
             .ThenByDescending(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -99,7 +109,7 @@ public static partial class DbBackup
     }
 
     /// <summary>Pliki towarzyszące bazie SQLite. Sama <c>.db</c> bez nich bywa NIEPEŁNA (WAL).</summary>
-    private static readonly string[] Sidecars = ["-wal", "-shm"];
+    private static readonly string[] Sidecars = ["-wal", "-shm", "-journal"];
 
     /// <summary>
     /// Robi kopię bazy, jeśli <paramref name="pendingMigrations"/> nie jest puste, i przycina
@@ -126,17 +136,15 @@ public static partial class DbBackup
                 Directory.EnumerateFiles(dir, "*.db").Select(Path.GetFileName)!);
             var target = Path.Combine(dir, name);
 
-            File.Copy(dbPath, target, overwrite: false);
             // Gdyby checkpoint się nie udał (inne połączenie trzyma WAL), kopiujemy też pliki
             // towarzyszące — bez nich kopia .db może nie zawierać ostatnich transakcji.
-            foreach (var s in Sidecars)
-                if (File.Exists(dbPath + s))
-                    File.Copy(dbPath + s, target + s, overwrite: true);
+            CopyAtomic(dbPath, target);
 
             AppLog.Write("DbBackup",
                 $"Kopia przed migracją ({pending.Count} do zastosowania: {string.Join(", ", pending)}) → {target}");
 
-            Rotate(dir);
+            // Świeżej kopii nie wolno skasować, nawet gdy zegar cofnął się i jej data jest najstarsza.
+            Rotate(dir, names => SelectObsolete(names.Where(n => !n.Equals(name, StringComparison.OrdinalIgnoreCase)), KeepCount - 1));
             return target;
         }
         catch (Exception ex)
@@ -146,6 +154,120 @@ public static partial class DbBackup
             AppLog.Write("DbBackup", $"NIE UDAŁO SIĘ zrobić kopii przed migracją: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>Prefiks kopii robionych przy KAŻDYM starcie programu (Linux, W1 etapu 3); osobny od kopii migracyjnych.</summary>
+    public const string StartPrefix = "cantio.backup-start-";
+
+    /// <summary>Ile kopii startowych zostaje (5 ostatnich startów/dni; kopie migracyjne i ręczne nietknięte).</summary>
+    public const int StartKeepCount = 5;
+
+    [GeneratedRegex(@"^cantio\.backup-start-(\d{4})-(\d{2})-(\d{2})(?:-(\d+))?\.db$",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StartNamePattern();
+
+    /// <summary>
+    /// Nazwa kopii startowej. Licznik jest GLOBALNY: największy wśród wszystkich kopii startowych + 1, niezależnie od daty
+    /// (a nie "pierwszy wolny"; po rotacji pierwsze numery znikają). Rotacja i "najnowsza" idą po liczniku, bo data z zegara
+    /// bywa cofnięta; data w nazwie jest tylko dla człowieka.
+    /// </summary>
+    public static string BuildStartName(DateTime now, IEnumerable<string>? existingNames = null)
+    {
+        var day = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var max = (existingNames ?? []).Select(n => OrderKey(StartNamePattern(), n))
+            .Where(k => k is not null).Select(k => k!.Value.Index).DefaultIfEmpty(0).Max();
+        return max == 0 ? $"{StartPrefix}{day}.db" : $"{StartPrefix}{day}-{max + 1}.db";
+    }
+
+    public static bool IsStartBackup(string fileName)
+        => fileName is not null && OrderKey(StartNamePattern(), fileName) is not null;
+
+    public static IReadOnlyList<string> SelectObsoleteStart(IEnumerable<string> fileNames, int keep = StartKeepCount)
+        => SelectObsoleteWith(StartNamePattern(), fileNames, keep, byCounter: true);
+
+    /// <summary>
+    /// Kopia bazy przy starcie programu i rotacja do <see cref="StartKeepCount"/>. Zwraca ścieżkę kopii
+    /// albo null (brak pliku bazy LUB nieudane kopiowanie - nigdy nie rzuca, start trwa dalej).
+    /// </summary>
+    public static string? CreateAtStart(string dbPath, DateTime? now = null)
+    {
+        try
+        {
+            if (!File.Exists(dbPath)) return null;
+            var dir = Path.GetDirectoryName(Path.GetFullPath(dbPath))!;
+            Checkpoint(dbPath);
+            foreach (var orphan in Directory.EnumerateFiles(dir, "cantio.backup-*.db.tmp*"))   // pozostałość po przerwanej kopii
+                try { File.Delete(orphan); } catch { }
+
+            // Baza bez zmian od ostatniej kopii startowej = nie robimy kolejnej: seria restartów (pętla cantio-run.sh)
+            // wypchnęłaby inaczej z 5 kopii tę sprzed ewentualnej pomyłki. "Ostatnia" = największy
+            // licznik w nazwie (nie data - ta zależy od zegara, który bywa cofnięty).
+            var newest = Directory.EnumerateFiles(dir, "*.db").Where(f => IsStartBackup(Path.GetFileName(f)))
+                .OrderByDescending(f => OrderKey(StartNamePattern(), Path.GetFileName(f))!.Value.Index)
+                .ThenByDescending(f => OrderKey(StartNamePattern(), Path.GetFileName(f))!.Value.Day)
+                .FirstOrDefault();
+            if (newest != null && !Sidecars.Any(s => File.Exists(dbPath + s)) && SameContent(dbPath, newest))
+            {
+                AppLog.Write("DbBackup", $"Baza bez zmian od ostatniej kopii startowej - bez nowej kopii ({Path.GetFileName(newest)})");
+                return newest;
+            }
+
+            var name = BuildStartName(now ?? DateTime.Now, Directory.EnumerateFiles(dir, "*.db").Select(Path.GetFileName)!);
+            var target = Path.Combine(dir, name);
+            CopyAtomic(dbPath, target);
+            AppLog.Write("DbBackup", $"Kopia przy starcie -> {target}");
+            // Świeża kopia zostaje, nawet gdy zegar cofnął się i jej data jest najstarsza (rotujemy pozostałe do keep-1).
+            Rotate(dir, names => SelectObsoleteStart(names.Where(n => !n.Equals(name, StringComparison.OrdinalIgnoreCase)), StartKeepCount - 1));
+            return target;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("DbBackup", $"NIE UDAŁO SIĘ zrobić kopii przy starcie: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Kopia nieatomowa jest gorsza niż jej brak (ucięty plik wygląda jak kopia): kopiujemy do <c>.tmp</c> w tym samym
+    /// katalogu, wymuszamy zapis na dysk i dopiero przemianowujemy. Pliki towarzyszące są kopiowane do <c>.tmp</c> przed
+    /// przemianowaniem <c>.db</c>, ale przemianowywane na miejsce docelowe dopiero po nim; błąd po przemianowaniu <c>.db</c>
+    /// zostawia kopię bez części towarzyszących (rotacja widzi <c>*.db</c> dopiero w pełni zapisany). Przy błędzie nie zostaje nic.
+    /// </summary>
+    private static void CopyAtomic(string source, string target)
+    {
+        var tmp = target + ".tmp";
+        try
+        {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var output = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(true);
+            }
+            // pliki towarzyszące też przez tmp i przenoszone po .db
+            foreach (var s in Sidecars)
+                if (File.Exists(source + s)) File.Copy(source + s, tmp + s, overwrite: true);
+            File.Move(tmp, target, overwrite: false);
+            foreach (var s in Sidecars)
+            {
+                if (File.Exists(tmp + s)) File.Move(tmp + s, target + s, overwrite: true);
+                else if (File.Exists(target + s)) File.Delete(target + s);   // nie ma przy źródle = nie ma przy kopii
+            }
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch { }
+            foreach (var s in Sidecars) try { File.Delete(tmp + s); } catch { }
+            throw;
+        }
+    }
+
+    private static bool SameContent(string a, string b)
+    {
+        if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+        using var fa = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var fb = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return SHA256.HashData(fa).AsSpan().SequenceEqual(SHA256.HashData(fb));
     }
 
     /// <summary>
@@ -178,18 +300,20 @@ public static partial class DbBackup
     }
 
     /// <summary>Kasuje nadmiarowe kopie automatyczne wraz z ich plikami towarzyszącymi.</summary>
-    private static void Rotate(string dir)
+    private static void Rotate(string dir) => Rotate(dir, names => SelectObsolete(names));
+
+    private static void Rotate(string dir, Func<IEnumerable<string>, IReadOnlyList<string>> select)
     {
         try
         {
             var names = Directory.EnumerateFiles(dir, "*.db").Select(Path.GetFileName).OfType<string>();
-            foreach (var old in SelectObsolete(names))
+            foreach (var old in select(names))
             {
                 var full = Path.Combine(dir, old);
                 File.Delete(full);
                 foreach (var s in Sidecars)
                     if (File.Exists(full + s)) File.Delete(full + s);
-                AppLog.Write("DbBackup", $"Usunięto starą kopię migracyjną: {old}");
+                AppLog.Write("DbBackup", $"Usunięto starą kopię: {old}");
             }
         }
         catch (Exception ex)

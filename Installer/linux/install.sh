@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# Instalacja Cantio na minipc (Debian 13 + Openbox). Uruchom raz jako root:
+# rozpakuj paczke instalacyjna jako root do /root/cantio-install i uruchom stamtad:
+#   cd /root/cantio-install && sudo ./install.sh
+# Skrypt odmawia startu, gdy jego katalog lezy w katalogu uzytkownika kiosku albo jest zapisywalny
+# przez kogos innego niz root (konto cantio nie moze podmienic skryptu uruchamianego jako root).
+# Program trafia do ~cantio/cantio (aktualizacje z Windowsa dzialaja bez sudo); wszystko w katalogu
+# domowym uzytkownika tworzone jest jako on sam (runuser), nie przez root.
+# Idempotentny: kolejne uruchomienia nic nie zmieniaja i nie dubluja wpisow.
+#
+# Zmienne (domyslnie puste = prawdziwy system; uzywane przez test-install.sh):
+#   CANTIO_USER         uzytkownik kiosku (domyslnie cantio)
+#   CANTIO_ROOT_PREFIX  prefiks dla /etc i /opt
+#   CANTIO_HOME         katalog domowy uzytkownika (tylko tryb testowy)
+#   CANTIO_TEST=1       bez roota i runuser; polecenia systemowe tylko zapisywane do $CANTIO_CMDLOG
+#   CANTIO_FAIL         (test) nazwa polecenia systemowego, ktore ma zwrocic blad
+#   CANTIO_WIFI_IFACES  (test) lista kart Wi-Fi zamiast `iw dev`; CANTIO_WIFI_PS (on/off) i CANTIO_NTP (yes/no) - udawany stan
+set -eu
+
+# tryb testowy dziala tylko poza rootem: jako root ignorujemy zmienne z otoczenia (podstawienie sciezek/uzytkownika)
+if [ "$(id -u)" -eq 0 ]; then
+  unset CANTIO_TEST CANTIO_ROOT_PREFIX CANTIO_USER CANTIO_HOME CANTIO_FAIL CANTIO_CMDLOG CANTIO_USERLOG CANTIO_TEST_THEME CANTIO_WIFI_IFACES CANTIO_WIFI_PS CANTIO_NTP BASH_ENV ENV
+fi
+
+USR=${CANTIO_USER:-cantio}
+R=${CANTIO_ROOT_PREFIX:-}
+TEST=${CANTIO_TEST:-}
+CMDLOG=${CANTIO_CMDLOG:-/dev/null}
+SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+GRUB="$R/etc/default/grub"
+SYSCTL="$R/etc/sysctl.d/20-cichy-start.conf"
+LIGHTDM="$R/etc/lightdm/lightdm.conf.d/50-cantio.conf"
+
+DONE=()
+MANUAL=()
+
+die() { echo "BLAD: $*" >&2; exit 1; }
+note() { DONE+=("$*"); }
+# polecenia systemowe (w tescie tylko zapis do logu; CANTIO_FAIL=nazwa wymusza blad)
+sys() {
+  if [ -z "$TEST" ]; then "$@"; return; fi
+  echo "$*" >> "$CMDLOG"
+  if [ "${CANTIO_FAIL:-}" = "$1" ]; then return 1; fi
+  return 0
+}
+# polecenie jako uzytkownik kiosku
+# WSZYSTKIE odczyty i zapisy w katalogu uzytkownika ida przez as_user (root nie czyta jego plikow:
+# dowiazanie symboliczne podstawione przez uzytkownika nie ujawni plikow roota)
+as_user() {
+  if [ -n "$TEST" ]; then echo "$*" >> "${CANTIO_USERLOG:-/dev/null}"; "$@"; else runuser -u "$USR" -- "$@"; fi
+}
+
+[ -n "$TEST" ] || [ "$(id -u)" -eq 0 ] || die "uruchom jako root: sudo ./install.sh"
+[ -f "$SRC/Cantio.Linux" ] || die "w $SRC brak pliku Cantio.Linux (uruchom z rozpakowanej paczki)"
+[ -f "$SRC/cantio-run.sh" ] || die "w $SRC brak pliku cantio-run.sh"
+# katalog z paczka musi lezec pod /root (domyslnie nieosiagalny dla innych kont, wiec nadrzedne katalogi sa zaufane)
+if [ -z "$TEST" ]; then
+  [ "${SRC#/root/}" != "$SRC" ] || die "install.sh musi lezec pod /root ($SRC). Rozpakuj paczke jako root do /root/cantio-install i uruchom stamtad."
+  RS=$(stat -c '%u %a' /root) || die "nie mozna odczytac /root"
+  [ "${RS%% *}" = 0 ] && [ $(( 0${RS#* } & 022 )) -eq 0 ] || die "/root nie nalezy do roota albo jest zapisywalny przez grupe/innych ($RS)."
+fi
+if [ -z "$TEST" ]; then
+  id "$USR" >/dev/null 2>&1 || die "brak uzytkownika $USR (utworz go przy instalacji Debiana)"
+  HOME_DIR=$(getent passwd "$USR" | cut -d: -f6)
+else
+  HOME_DIR=${CANTIO_HOME:?w trybie testowym podaj CANTIO_HOME}
+fi
+[ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] || die "brak katalogu domowego uzytkownika $USR"
+HOME_DIR=$(cd "$HOME_DIR" && pwd -P)
+
+# --- 0. zaufanie do wlasnego katalogu (konto $USR nie moze podmienic skryptu uruchamianego jako root) ---
+case "$SRC/" in "$HOME_DIR"/*) die "install.sh lezy w katalogu uzytkownika $USR ($SRC). Rozpakuj paczke jako root do /root/cantio-install i uruchom stamtad." ;; esac
+if [ -z "$TEST" ]; then
+  for p in "$SRC" "$SRC/install.sh"; do
+    [ "$(stat -c %u "$p")" = 0 ] && [ -z "$(find "$p" -maxdepth 0 -perm /022)" ] \
+      || die "$p nie nalezy do roota albo jest zapisywalny przez innych. Rozpakuj paczke jako root do /root/cantio-install i uruchom stamtad."
+  done
+fi
+
+DEST="$HOME_DIR/cantio"
+AUTO="$HOME_DIR/.config/openbox/autostart"
+check_links() {
+  for p in "$HOME_DIR/.config" "$HOME_DIR/.config/openbox" "$AUTO" "$DEST"; do
+    [ ! -L "$p" ] || die "$p jest dowiazaniem symbolicznym - przerywam bez zmian"
+  done
+}
+check_links
+
+# --- 1. pakiety ---
+if [ -z "$TEST" ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y libfontconfig1 libx11-6 libice6 libsm6 fonts-lato \
+    unclutter x11-xserver-utils plymouth plymouth-themes iw systemd-timesyncd
+else
+  echo "apt-get install libs unclutter x11-xserver-utils plymouth iw systemd-timesyncd" >> "$CMDLOG"
+fi
+echo "pakiety apt: sprawdzone/zainstalowane"
+
+# --- 2. program w ~cantio/cantio (bez install.sh; kopia tylko przy roznicy) ---
+as_user mkdir -p "$DEST"
+# porownanie sum kontrolnych: katalog uzytkownika czytany jako uzytkownik
+SUMS='cd "$1" && find . -type f ! -path ./install.sh -print0 | sort -z | xargs -0 -r sha256sum'
+if [ "$(bash -c "$SUMS" _ "$SRC")" != "$(as_user bash -c "$SUMS" _ "$DEST" 2>/dev/null)" ]; then
+  # tar kasuje plik przed zapisem, wiec dziala takze przy uruchomionym programie ("Text file busy")
+  tar -C "$SRC" --exclude=./install.sh -cf - . | as_user tar -C "$DEST" -xf -
+  note "program skopiowany do $DEST"
+fi
+as_user chmod +x "$DEST/Cantio.Linux" "$DEST/cantio-run.sh"
+as_user chmod -R go-w "$DEST"
+
+# --- 3. autostart Openbox (kazdy wpis tylko, jesli go brak) ---
+check_links   # powtornie tuz przed dotknieciem autostartu (od pierwszego sprawdzenia minelo apt-get)
+as_user mkdir -p "$HOME_DIR/.config/openbox"
+[ -f "$AUTO" ] || as_user touch "$AUTO"
+# migracja: stary wpis ze sciezka /opt/cantio (instalacja reczna z etapu 2) zastepujemy nowym
+if as_user grep -Eq '^[^#]*/opt/cantio' "$AUTO"; then
+  KEEP=$(as_user grep -Ev '^[^#]*/opt/cantio' "$AUTO" || true)
+  printf '%s' "$KEEP${KEEP:+$'\n'}" | as_user tee "$AUTO" >/dev/null
+  note "autostart: usunieto stary wpis z /opt/cantio"
+fi
+# shortcut: wzorzec dopasowuje obecnosc wpisu; recznie zmieniona wersja jest respektowana
+add_line() { # wzorzec-ERE linia
+  if ! as_user grep -Eq "$1" "$AUTO"; then
+    ! as_user test -s "$AUTO" || [ -z "$(as_user tail -c1 "$AUTO")" ] || echo | as_user tee -a "$AUTO" >/dev/null
+    printf '%s\n' "$2" | as_user tee -a "$AUTO" >/dev/null
+    note "autostart: $2"
+  fi
+}
+add_line '^xset s off( |$)'          'xset s off -dpms'
+add_line '^xset s noblank'           'xset s noblank'
+add_line '^xsetroot '                'xsetroot -solid black'
+add_line '^unclutter'                'unclutter -idle 1 &'
+add_line '^[^#]*cantio-run\.sh'      'CANTIO_BIN="$HOME/cantio/Cantio.Linux" "$HOME/cantio/cantio-run.sh" &'
+[ ! -e "$R/opt/cantio" ] || MANUAL+=("mozna usunac stara instalacje: sudo rm -rf /opt/cantio (po restarcie minipc; dziala juz kopia w ~$USR/cantio)")
+
+# --- 4. cichy start: GRUB (zapis atomowy, walidacja skladni) ---
+if [ -f "$GRUB" ]; then
+  GTMP=$(mktemp "$GRUB.XXXXXX")
+  WANT="quiet splash loglevel=0 systemd.show_status=false rd.udev.log_level=0 vt.global_cursor_default=0" \
+  awk '
+    BEGIN { n = split(ENVIRON["WANT"], w, " ") }
+    /^GRUB_TIMEOUT=/       { print "GRUB_TIMEOUT=0"; t = 1; next }
+    /^GRUB_TIMEOUT_STYLE=/ { print "GRUB_TIMEOUT_STYLE=hidden"; s = 1; next }
+    /^GRUB_CMDLINE_LINUX_DEFAULT=/ {
+      c = 1; v = substr($0, 28); q = ""; rest = ""
+      if (match(v, /^"[^"]*"/) || match(v, /^\047[^\047]*\047/)) { q = substr(v, 2, RLENGTH - 2); rest = substr(v, RLENGTH + 1) }
+      else { match(v, /^[^ \t#]*/); q = substr(v, 1, RLENGTH); rest = substr(v, RLENGTH + 1) }
+      m = split(q, a, " "); add = ""
+      for (i = 1; i <= n; i++) { f = 0; for (j = 1; j <= m; j++) if (a[j] == w[i]) f = 1; if (!f) add = add " " w[i] }
+      if (add == "") print; else { sub(/^ /, "", add); print "GRUB_CMDLINE_LINUX_DEFAULT=\"" (q == "" ? "" : q " ") add "\"" rest }
+      next }
+    { print }
+    END {
+      if (!t) print "GRUB_TIMEOUT=0"
+      if (!s) print "GRUB_TIMEOUT_STYLE=hidden"
+      if (!c) print "GRUB_CMDLINE_LINUX_DEFAULT=\"" ENVIRON["WANT"] "\""
+    }' "$GRUB" > "$GTMP"
+  if ! cmp -s "$GRUB" "$GTMP"; then
+    sh -n "$GTMP" || { rm -f "$GTMP"; die "zmieniony plik GRUB nie przeszedl kontroli skladni - /etc/default/grub bez zmian"; }
+    [ -e "$GRUB.cantio-backup" ] || cp -p "$GRUB" "$GRUB.cantio-backup"
+    chmod --reference="$GRUB" "$GTMP"
+    mv -f "$GTMP" "$GRUB"
+    note "GRUB: cichy start (kopia: /etc/default/grub.cantio-backup)"
+    sys update-grub || MANUAL+=("update-grub nie powiodl sie - uruchom recznie: sudo update-grub")
+  else
+    rm -f "$GTMP"
+  fi
+else
+  MANUAL+=("brak /etc/default/grub - cichy start GRUB pominiety")
+fi
+
+# --- 5. cichy start: sysctl i Plymouth (blad = wpis w MANUAL, nie przerwanie) ---
+SYSCTL_WANT='kernel.printk = 3 3 3 3'
+if [ "$(cat "$SYSCTL" 2>/dev/null)" != "$SYSCTL_WANT" ]; then
+  mkdir -p "$(dirname "$SYSCTL")"
+  echo "$SYSCTL_WANT" > "$SYSCTL"
+  note "sysctl: kernel.printk = 3 3 3 3"
+  sys sysctl -q -p "$SYSCTL" || MANUAL+=("sysctl nie zastosowal $SYSCTL od razu - zadziala po restarcie")
+fi
+
+if [ -n "$TEST" ]; then THEME=${CANTIO_TEST_THEME:-}; else THEME=$(plymouth-set-default-theme 2>/dev/null || true); fi
+if [ "$THEME" != "bgrt" ]; then
+  # -R przebudowuje tez initramfs
+  if sys plymouth-set-default-theme -R bgrt; then note "Plymouth: motyw bgrt (initramfs przebudowany)"
+  else MANUAL+=("Plymouth: sudo plymouth-set-default-theme -R bgrt nie powiodlo sie - powtorz recznie"); fi
+fi
+
+# --- 6. Wi-Fi bez oszczednosci energii (ping 80 ms i Pilot nie widzial komputera) i zegar przez NTP ---
+# Regula udev: ENV{DEVTYPE}=="wlan" - jadro oznacza tak karty bezprzewodowe niezaleznie od nazwy (wlan0, wlp3s0, wlx...).
+put_file() { # sciezka tresc opis - zapis tylko przy roznicy
+  if [ "$(cat "$1" 2>/dev/null)" != "$2" ]; then
+    mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; note "$3"
+  fi
+}
+put_file "$R/etc/udev/rules.d/70-cantio-wifi-powersave.rules" \
+  'ACTION=="add", SUBSYSTEM=="net", ENV{DEVTYPE}=="wlan", RUN+="/usr/sbin/iw dev $name set power_save off"' \
+  "Wi-Fi: regula udev wylaczajaca oszczedzanie energii"
+# NetworkManager: wifi.powersave 2 = wylaczone
+if [ -d "$R/etc/NetworkManager/conf.d" ]; then
+  put_file "$R/etc/NetworkManager/conf.d/70-cantio-wifi-powersave.conf" $'[connection]\nwifi.powersave = 2' \
+    "Wi-Fi: NetworkManager wifi.powersave = 2"
+fi
+# od razu na obecnych kartach (tylko gdy oszczedzanie wlaczone, wiec drugi przebieg nic nie zmienia)
+if [ -n "$TEST" ]; then WIFI=${CANTIO_WIFI_IFACES:-}; else WIFI=$(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}' || true); fi
+while read -r w; do
+  # p2p-dev-* (wirtualny interfejs P2P wpa_supplicant) jest w `iw dev`, ale nie ma power_save - get zawodzi
+  case "$w" in ""|p2p-dev-*) continue ;; esac
+  if [ -n "$TEST" ]; then PS=${CANTIO_WIFI_PS:-on}; else PS=$(iw dev "$w" get power_save 2>/dev/null | awk '{print $NF}' || true); fi
+  [ "$PS" != off ] || continue
+  if sys /usr/sbin/iw dev "$w" set power_save off; then note "Wi-Fi $w: oszczedzanie energii wylaczone teraz; po restarcie wylacza je regula udev"
+  else MANUAL+=("Wi-Fi $w: sudo iw dev $w set power_save off nie powiodlo sie - powtorz recznie"); fi
+done <<< "$(echo "$WIFI" | tr ' ' '\n')"
+if [ -n "$TEST" ]; then NTP=${CANTIO_NTP:-no}; else NTP=$(timedatectl show -p NTP --value 2>/dev/null || true); fi
+if [ "$NTP" != yes ]; then
+  if sys timedatectl set-ntp true; then note "zegar: NTP wlaczone (timedatectl set-ntp true)"
+  else MANUAL+=("NTP: sudo timedatectl set-ntp true nie powiodlo sie - sprawdz timedatectl i pakiet systemd-timesyncd"); fi
+fi
+
+# --- 7. autologin LightDM (tylko nasz plik, tylko gdy go brak) ---
+if [ -d "$R/etc/lightdm" ]; then
+  if [ ! -e "$LIGHTDM" ]; then
+    mkdir -p "$(dirname "$LIGHTDM")"
+    printf '[Seat:*]\nautologin-user=%s\nautologin-session=openbox\n' "$USR" > "$LIGHTDM"
+    note "autologin LightDM: $USR (sesja openbox)"
+  fi
+  if grep -Eqs '^[[:space:]]*autologin-user=' "$R/etc/lightdm/lightdm.conf"; then
+    MANUAL+=("/etc/lightdm/lightdm.conf ma wlasne autologin-user - sprawdz, czy to $USR (ma pierwszenstwo przed naszym plikiem)")
+  fi
+else
+  MANUAL+=("brak LightDM: sudo apt install xorg openbox lightdm, potem uruchom ten skrypt ponownie")
+fi
+[ -n "$TEST" ] || command -v openbox >/dev/null 2>&1 || MANUAL+=("brak Openboxa: sudo apt install xorg openbox lightdm, potem ponownie ten skrypt")
+
+MANUAL+=("wgraj baze: ~/.local/share/Cantio/cantio.db (i katalog images) jako $USR albo przez aktualizuj-minipc.ps1 -Baza")
+MANUAL+=("uruchom ponownie (sudo reboot); BIOS: opcja AC Back / Power On after Power Failure = Always On")
+MANUAL+=("awaryjnie: GRUB jest ukryty (czas 0). Esc/Shift zaraz po logo bywa zawodny na UEFI - miej pod reka pendrive ratunkowy (live Debian) albo przy sprawnym systemie zmien GRUB_TIMEOUT w /etc/default/grub")
+
+echo
+echo "=== Zrobione ==="
+if [ "${#DONE[@]}" -eq 0 ]; then echo "(nic - wszystko bylo juz ustawione)"; else printf ' - %s\n' "${DONE[@]}"; fi
+echo "=== Zostalo recznie ==="
+printf ' - %s\n' "${MANUAL[@]}"

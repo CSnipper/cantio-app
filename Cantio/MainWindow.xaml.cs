@@ -366,286 +366,41 @@ public partial class MainWindow : Window
 
         // Musi powstać PRZED handlerami okna na _vm (niżej) — rozgłoszenie startuje przed przewinięciem listy.
         var pilot = new PilotSessionController(_remoteControl.Server, _vm, a => Dispatcher.Invoke(a));
-        _remoteControl.SetlistRemoveRequested += idx =>
-            Dispatcher.Invoke(() =>
-            {
-                if (idx >= 0 && idx < _vm.SetlistItems.Count)
-                    _vm.RemoveFromSetlistCommand.Execute(_vm.SetlistItems[idx]);
-            });
-        _remoteControl.SetlistMoveRequested += (from, to) =>
-            Dispatcher.Invoke(() =>
-            {
-                if (from >= 0 && to >= 0 &&
-                    from < _vm.SetlistItems.Count && to < _vm.SetlistItems.Count &&
-                    from != to)
-                    _vm.SetlistItems.Move(from, to);
-            });
-        _remoteControl.SetlistAddRequested += songId =>
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                var song = await db.GetSongWithVersesAsync(songId);
-                if (song != null) _vm.AddToSetlistCommand.Execute(song);
-            });
-        // Gest „w lewo" na liście PIEŚNI w Pilocie tabletowym = odpowiednik oka 👁 w oknie Cantio:
-        // pieśń ląduje NA EKRANIE, ale NIE w zestawie (i nie rusza podświetlenia pozycji zestawu).
-        _remoteControl.ShowSongRequested += songId =>
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                var song = await db.GetSongWithVersesAsync(songId);
-                if (song != null) _vm.DisplaySongCommand.Execute(song);
-            });
-        _remoteControl.SetlistClearRequested += () =>
-            _ = Dispatcher.InvokeAsync(() => _vm.ClearSetlistCommand.Execute(null));
-
-        _remoteControl.SetlistRestoreRequested += (items, activeIndex) =>
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                _vm.ClearSetlistCommand.Execute(null);
-                foreach (var entry in items)
-                {
-                    // Tekst jednorazowy wraca z pełną treścią (tą samą ścieżką co przycisk 📝),
-                    // pieśń po ID.
-                    if (entry.IsText)
-                    {
-                        _vm.ApplyTextItem(null, entry.CustomTitle, entry.CustomText);
-                        continue;
-                    }
-                    // Obrazek (v1.69) wraca, o ile desktop MA jego plik — telefon przysyła sam ref.
-                    // Brak pliku = pozycja pomijana bez błędu (zestaw mógł powstać na innym PC).
-                    if (entry.IsImage)
-                    {
-                        if (PilotImages.RefExists(entry.ImageRef))
-                            _vm.ApplyImageItem(entry.ImageRef!, insertAfterSelected: false);
-                        else
-                            AppLog.Write("Pilot",
-                                $"Wczytanie zestawu: pozycja-obrazek pominięta, brak pliku „{entry.ImageRef}”");
-                        continue;
-                    }
-                    var song = await db.GetSongWithVersesAsync(entry.Id);
-                    if (song != null) _vm.AddToSetlistCommand.Execute(song);
-                }
-                // AddToSetlist zostawia aktywną OSTATNIĄ dodaną pieśń (funkcja z v1.49);
-                // aktywna ma być ta podświetlona na telefonie, a bez activeIndex — pierwsza.
-                var idx = SetlistRestore.ResolveActiveIndex(activeIndex, _vm.SetlistItems.Count);
-                if (idx >= 0) _vm.DisplaySetlistItemCommand.Execute(_vm.SetlistItems[idx]);
-            });
-
-        _remoteControl.GetSetlistsRequested += async ws =>
+        var hostCallbacks = new PilotHostCallbacks
         {
-            try
+            RefreshCategories    = () => _vm.RefreshCategoriesExternallyAsync(),
+            RefreshSetlistGroups = () => _vm.RefreshSetlistGroupsExternallyAsync(),
+            ApplyExternalPin     = (id, pinned) => _vm.ApplyExternalPinAsync(id, pinned),
+            SetlistDeleted       = id => _vm.OnSetlistDeletedExternallyAsync(id),
+            // „Przypnij tydzień" z Pilota: dialogu podsumowania NIE pokazujemy — komenda dostaje go ackiem.
+            PinNextWeek          = () => _vm.PinNextWeekAsync(announce: false),
+            Status               = () => new PilotStatusInfo(
+                Version:          PilotStatus.AppVersion(),
+                Mode:             AppMode.ToSettingValue(AppMode.Current),
+                ProjectionOpen:   _vm.IsProjectionOpen,
+                ProjectionScreen: _vm.ProjectionScreenIndex,
+                ScreenCount:      DisplayViewModel.ScreenCount,
+                PairedDevices:    _remoteControl.PairedDeviceCount,
+                UptimeSeconds:    PilotStatus.UptimeSeconds()),
+            Projection           = async open =>
             {
-                await _remoteControl.SendToClientAsync(ws, await PilotSetlistSync.BuildSetlistsJsonAsync(db));
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"get_setlists: {ex.Message}"); }
+                if (open) await _vm.OpenProjectionFromRemoteAsync();
+                else _vm.CloseProjectionFromRemote();
+            },
         };
+        // Zestawy, śpiewnik, kategorie, edycja pieśni, teksty, obrazki, status, projekcja, synchronizacja — Core.
+        _ = new PilotHostCommands(_remoteControl.Server, db, _vm, f => Dispatcher.InvokeAsync(f).Task.Unwrap(), a => Dispatcher.Invoke(a),
+            pilot, _pilotUploads, PilotImageScaler.Scale, hostCallbacks);
 
-        _remoteControl.GetSetlistDetailRequested += async (ws, setlistId) =>
-        {
-            try
-            {
-                var detail = await db.GetSetlistDetailAsync(setlistId);
-                if (detail == null) return;
-                var json = System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    type      = "setlist_detail",
-                    id        = detail.Value.Id,
-                    name      = detail.Value.Name,
-                    group     = detail.Value.Group ?? "",
-                    updatedAt = detail.Value.UpdatedAt,
-                    songs     = PilotSetlistItems.ToJsonArray(detail.Value.Songs)
-                });
-                await _remoteControl.SendToClientAsync(ws, json);
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"get_setlist_detail: {ex.Message}"); }
-        };
-
-        _remoteControl.SetlistSyncPushRequested += async (ws, rawJson) =>
-        {
-            try
-            {
-                // Konflikt (zmiana po obu stronach) → PilotSetlistSync zwraca setlist_sync_conflict zamiast acka
-                var json = await PilotSetlistSync.HandlePushAsync(db, rawJson);
-                if (json != null) await _remoteControl.SendToClientAsync(ws, json);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Write("Pilot", $"setlist_sync_push: {ex.GetType().Name}: {ex.Message}" +
-                                      (ex.InnerException != null ? $" | wewnętrzny: {ex.InnerException.Message}" : ""));
-            }
-        };
-
-        _remoteControl.SetlistDeleteRequested += async (ws, setlistId) =>
-        {
-            try
-            {
-                var (json, existed) = await PilotSetlistSync.HandleDeleteAsync(db, setlistId);
-                if (existed)
-                    _ = Dispatcher.InvokeAsync(async () =>
-                        await _vm.OnSetlistDeletedExternallyAsync(setlistId));
-                await _remoteControl.SendToClientAsync(ws, json);
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"setlist_delete: {ex.Message}"); }
-        };
-
-        _remoteControl.OpenSetlistRequested += (ws, setlistId) =>
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                try
-                {
-                    var setlist = await db.GetSetlistWithItemsAsync(setlistId);
-                    if (setlist == null) return;
-                    await _vm.LoadPinnedSetlistCommand.ExecuteAsync(setlist);
-                }
-                catch (Exception ex) { AppLog.Write("Pilot", $"open_setlist: {ex.Message}"); }
-            });
-
-        _remoteControl.SyncPushRequested += async (ws, rawJson) =>
-        {
-            try
-            {
-                var mapping = await db.SyncPushSongsAsync(rawJson);
-                AppLog.Write("Pilot", $"sync_push: przyjęto pieśni: {mapping.Count}");
-                var ackJson = JsonSerializer.Serialize(new
-                {
-                    type    = "sync_push_ack",
-                    mapping = mapping.Select(m => new { localId = m.localId, assignedId = m.assignedId })
-                });
-                await _remoteControl.SendToClientAsync(ws, ackJson);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Write("Pilot", $"sync_push: {ex.GetType().Name}: {ex.Message}" +
-                                      (ex.InnerException != null ? $" | wewnętrzny: {ex.InnerException.Message}" : ""));
-            }
-        };
-        _remoteControl.GetSongsRequested += async (ws, offset, limit) =>
-        {
-            // Priorytet: Pilot MUSI dostać odpowiedź na KAŻDE get_songs. Cisza jest najgorsza —
-            // stary połknięty catch{} przy dowolnym wyjątku nie wysyłał nic, a Pilot wisiał na
-            // stronie 0 → pusta biblioteka (regresja produkcyjna). Serializacja jest już odporna
-            // per pieśń (PilotSongSync); ten catch broni przed wyjątkiem z ODCZYTU z DB — wtedy
-            // leci strona BEZ pola total (BuildSongsReadErrorJson), żeby Pilot nie wisiał
-            // i nie skasował pieśni na podstawie pustej strony.
-            try
-            {
-                var (total, items) = await db.GetSongsForSyncAsync(offset, limit);
-                // Kształt komunikatu (w tym CategoryId == NULL → 0) składa PilotSongSync
-                await _remoteControl.SendToClientAsync(ws,
-                    PilotSongSync.BuildSongsDataJson(offset, total, items));
-            }
-            catch (Exception ex)
-            {
-                AppLog.Write("Pilot", $"get_songs (offset={offset}, limit={limit}) nieudany — " +
-                                      $"wysyłam stronę bez pola total: {ex.GetType().Name}: {ex.Message}");
-                try
-                {
-                    await _remoteControl.SendToClientAsync(ws,
-                        PilotSongSync.BuildSongsReadErrorJson(offset));
-                }
-                catch (Exception sendEx)
-                {
-                    AppLog.Write("Pilot", $"get_songs: nie udało się wysłać nawet pustej strony: {sendEx.Message}");
-                }
-            }
-        };
         // ─── Ratunek dla mini PC bez klawiatury (status / restart / projekcja) ───
         // Ack na restart/open/close wysyła sam RemoteControlServer, ZANIM tu dotrze —
         // inaczej przy restarcie Pilot nigdy by się nie dowiedział, że komenda doszła.
-        _remoteControl.StatusRequested += async ws =>
-        {
-            try
-            {
-                var info = await Dispatcher.InvokeAsync(() => new PilotStatusInfo(
-                    Version:          PilotStatus.AppVersion(),
-                    Mode:             AppMode.ToSettingValue(AppMode.Current),
-                    ProjectionOpen:   _vm.IsProjectionOpen,
-                    ProjectionScreen: _vm.ProjectionScreenIndex,
-                    ScreenCount:      DisplayViewModel.ScreenCount,
-                    PairedDevices:    _remoteControl.PairedDeviceCount,
-                    UptimeSeconds:    PilotStatus.UptimeSeconds()));
-                await _remoteControl.SendToClientAsync(ws, PilotStatus.BuildStatusJson(info));
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"status: {ex.Message}"); }
-        };
-
         _remoteControl.RestartAppRequested += ws =>
             Dispatcher.InvokeAsync(() => RestartApplication("na żądanie Pilota"));
-
-        _remoteControl.ProjectionRequested += (ws, open) =>
-            Dispatcher.InvokeAsync(async () =>
-            {
-                try
-                {
-                    if (open) await _vm.OpenProjectionFromRemoteAsync();
-                    else _vm.CloseProjectionFromRemote();
-                }
-                catch (Exception ex) { AppLog.Write("Pilot", $"Projekcja z Pilota: {ex.Message}"); }
-            });
-
-        // ─── Kategorie i grupy zestawów z Pilota ───
-        // Cała logika (parse → operacja → odpowiedź + broadcast) siedzi w PilotCategorySync;
-        // tu zostaje wyłącznie wysyłka i odświeżenie UI TĄ SAMĄ ścieżką co po edycji lokalnej.
-        _remoteControl.CategoryCommandRequested += async (ws, raw) =>
-        {
-            try
-            {
-                var result = await PilotCategorySync.HandleAsync(db, raw);
-                if (result.Response  != null) await _remoteControl.SendToClientAsync(ws, result.Response);
-                if (result.Broadcast != null) await _remoteControl.BroadcastJsonAsync(result.Broadcast);
-                if (result.Scope != PilotCategorySync.RefreshScope.None)
-                    _ = Dispatcher.InvokeAsync(async () =>
-                    {
-                        try
-                        {
-                            if (result.Scope == PilotCategorySync.RefreshScope.Categories)
-                                await _vm.RefreshCategoriesExternallyAsync();
-                            else
-                                await _vm.RefreshSetlistGroupsExternallyAsync();
-                        }
-                        catch (Exception ex) { AppLog.Write("Pilot", $"Odświeżenie list: {ex.Message}"); }
-                    });
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda kategorii/grup: {ex.Message}"); }
-        };
-
-        // ─── Przypinanie zestawów (panel PRZYPIĘTE) ───
-        // Stan jest wspólny: komenda z Pilota zmienia bazę i wraca do WSZYSTKICH klientów jako
-        // `setlist_pinned`, a okno Cantio odświeża panel tą samą metodą co po kliknięciu pinezki.
-        _remoteControl.SetlistPinCommandRequested += async (ws, raw) =>
-        {
-            try
-            {
-                var result = await PilotSetlistPin.HandleAsync(db, raw);
-                if (result.Response  != null) await _remoteControl.SendToClientAsync(ws, result.Response);
-                if (result.Broadcast != null) await _remoteControl.BroadcastJsonAsync(result.Broadcast);
-                if (result.Changed)
-                    _ = Dispatcher.InvokeAsync(async () =>
-                    {
-                        try { await _vm.ApplyExternalPinAsync(result.DesktopId, result.Pinned); }
-                        catch (Exception ex) { AppLog.Write("Pilot", $"Odświeżenie PRZYPIĘTYCH: {ex.Message}"); }
-                    });
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda przypięcia: {ex.Message}"); }
-        };
 
         // Pinezka kliknięta w oknie Cantio → ten sam komunikat do Pilotów (jeden builder, dwie ścieżki).
         _vm.SetlistPinChanged += (setlistId, pinned, weekly) =>
             _ = _remoteControl.BroadcastJsonAsync(PilotSetlistPin.BuildPinnedJson(setlistId, pinned, weekly));
-
-        // ─── „Przypnij tydzień" z Pilota ───
-        // Ta sama metoda co przycisk w oknie (PilotPinWeek.RunAsync pod spodem), więc UI desktopu
-        // odświeża się po drodze, a piny lecą istniejącymi broadcastami `setlist_pinned`.
-        // Dialogu podsumowania NIE pokazujemy — komenda dostaje go ackiem.
-        _remoteControl.PinNextWeekRequested += async ws =>
-        {
-            try
-            {
-                var result = await Dispatcher.InvokeAsync(() => _vm.PinNextWeekAsync(announce: false))
-                                             .Task.Unwrap();
-                await _remoteControl.SendToClientAsync(ws, PilotPinWeek.BuildAckJson(result));
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda przypnij tydzień: {ex.Message}"); }
-        };
 
         // Podpisy obchodów pod przypiętymi zestawami — JEDEN komunikat po każdym przeładowaniu
         // listy PRZYPIĘTE (pin, unpin, przypnij tydzień, zmiana diecezji, import).
@@ -825,96 +580,6 @@ public partial class MainWindow : Window
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda urządzeń: {ex.Message}"); }
         };
-
-        // ─── Edytor pieśni z Pilota ───
-        // Logika siedzi w PilotSongEdit; tu zostaje wysyłka, broadcast `song_changed` i odświeżenie
-        // okna Cantio TĄ SAMĄ ścieżką co zapis w edytorze pieśni (listy + przeładowanie pieśni,
-        // która jest na ekranie, z kotwicą pozycji slajdu).
-        _remoteControl.SongEditCommandRequested += async (ws, raw) =>
-        {
-            try
-            {
-                var result = await PilotSongEdit.HandleAsync(db, raw);
-                if (result.Response  != null) await _remoteControl.SendToClientAsync(ws, result.Response);
-                if (result.Broadcast != null) await _remoteControl.BroadcastJsonAsync(result.Broadcast);
-                if (result.Change != PilotSongEdit.SongChange.None)
-                    _ = Dispatcher.InvokeAsync(async () =>
-                    {
-                        try
-                        {
-                            await _vm.OnSongEditedExternallyAsync(result.SongId,
-                                deleted: result.Change == PilotSongEdit.SongChange.Deleted);
-                        }
-                        catch (Exception ex) { AppLog.Write("Pilot", $"Odświeżenie pieśni: {ex.Message}"); }
-                    });
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda edytora pieśni: {ex.Message}"); }
-        };
-
-        // ─── Tekst jednorazowy z Pilota ───
-        // Mutacja dotyczy KOLEKCJI W PAMIĘCI (bieżący zestaw), nie bazy — dlatego logika siedzi
-        // w czystym PilotTextItem, a wykonanie idzie przez DisplayViewModel.ApplyTextItem, czyli
-        // tę samą ścieżkę co przycisk 📝 w oknie. Dodanie rozgłasza się samo (CollectionChanged),
-        // EDYCJA W MIEJSCU nie — stąd jawny broadcast.
-        _remoteControl.TextItemCommandRequested += async (ws, raw) =>
-        {
-            try
-            {
-                var request = PilotTextItem.Parse(raw);
-                if (request.Operation == PilotTextItem.Kind.None) return;
-
-                if (request.Denied)
-                {
-                    await _remoteControl.SendToClientAsync(ws, PilotTextItem.BuildDenial(request, request.Reason!));
-                    return;
-                }
-
-                var reason = await Dispatcher.InvokeAsync(() =>
-                {
-                    if (request.IsAdd)
-                    {
-                        _vm.ApplyTextItem(null, request.Title, request.Text);
-                        return null;
-                    }
-
-                    var item = request.Index >= 0 && request.Index < _vm.SetlistItems.Count
-                        ? _vm.SetlistItems[request.Index] : null;
-                    var denial = PilotTextItem.ValidateTarget(
-                        request.Index, _vm.SetlistItems.Count, item?.IsTextItem ?? false);
-                    if (denial != null) return denial;
-
-                    _vm.ApplyTextItem(item, request.Title, request.Text);
-                    return null;
-                }).Task;
-
-                await _remoteControl.SendToClientAsync(ws,
-                    reason == null
-                        ? PilotTextItem.BuildAck(request.Operation, true)
-                        : PilotTextItem.BuildDenial(request, reason));
-
-                // Edycja w miejscu nie rusza kolekcji, więc nikt inny tego nie rozgłosi.
-                if (reason == null && request.IsUpdate) await pilot.BroadcastSetlistStateAsync();
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda tekstu jednorazowego: {ex.Message}"); }
-        };
-
-        // ─── Obrazki z Pilota ───
-        // Logika i stan uploadów siedzą w PilotImages; tu zostaje wpięcie skalowania (koder żyje
-        // tylko w WPF) i mutacja BIEŻĄCEGO zestawu przez DisplayViewModel.ApplyImageItem — tę samą
-        // ścieżkę, co przycisk 🖼 w oknie. Broadcast `setlist` poleci sam z CollectionChanged.
-        _remoteControl.ImageCommandRequested += async (ws, raw) =>
-        {
-            try
-            {
-                var result = PilotImages.Handle(raw, ws, _pilotUploads, PilotImageScaler.Scale);
-                if (result.AddedImageRef != null)
-                    await Dispatcher.InvokeAsync(() =>
-                        _vm.ApplyImageItem(result.AddedImageRef, insertAfterSelected: true)).Task;
-                if (result.Response != null) await _remoteControl.SendToClientAsync(ws, result.Response);
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda obrazka: {ex.Message}"); }
-        };
-        _remoteControl.ClientDisconnected += ws => _pilotUploads.DropOwner(ws);
 
         // Ekran parowania na projektorze — gaśnie po pierwszym sparowanym urządzeniu,
         // wraca po „nowym PIN-ie" (który kasuje tokeny). Bez restartu aplikacji.

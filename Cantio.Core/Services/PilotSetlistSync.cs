@@ -34,6 +34,19 @@ public static class PilotSetlistSync
         });
     }
 
+    /// <summary>`get_setlist_detail` → `setlist_detail`. Jedyne miejsce składania tego komunikatu (WPF i Linux).</summary>
+    public static string BuildSetlistDetailJson(
+        (int Id, string Name, string? Group, long UpdatedAt, List<PilotSetlistItems.Entry> Songs) detail) =>
+        JsonSerializer.Serialize(new
+        {
+            type      = "setlist_detail",
+            id        = detail.Id,
+            name      = detail.Name,
+            group     = detail.Group ?? "",
+            updatedAt = detail.UpdatedAt,
+            songs     = PilotSetlistItems.ToJsonArray(detail.Songs)
+        });
+
     /// <summary>
     /// `setlist_sync_push` → `setlist_sync_ack` albo `setlist_sync_conflict` (JSON do odesłania).
     /// Zwraca null, gdy komunikat jest niepoprawny.

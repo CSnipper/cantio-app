@@ -139,7 +139,14 @@ public static class PilotSystemSettings
     /// <c>PilotImages.Scaler</c>). Zapis MUSI iść tą samą ścieżką co checkbox w oknie
     /// (<c>SzablonViewModel.RunOnStartup</c>), inaczej interfejs kłamałby o stanie rejestru.
     /// </summary>
-    public sealed record RunOnStartupPort(Func<bool> Read, Action<bool> Write);
+    /// <param name="Writable">false = gospodarz ma stałą wartość (Linux: autostart robi instalator) — zapis kończy się <c>unavailable</c>.</param>
+    public sealed record RunOnStartupPort(Func<bool> Read, Action<bool> Write, bool Writable = true);
+
+    /// <summary>
+    /// Tryb, który gospodarz narzuca (Linux: zawsze serwer). Czytany i raportowany zamiast wartości z bazy,
+    /// a zapis innego trybu kończy się <c>unavailable</c>. null = bez narzucania (WPF).
+    /// </summary>
+    public static AppModeKind? ForcedMode { get; set; }
 
     /// <summary>
     /// Wstrzyknięty przez gospodarza dostęp do autostartu. Brak portu (host bez rejestru)
@@ -179,6 +186,12 @@ public static class PilotSystemSettings
     /// udawać, że skasował tokeny.
     /// </summary>
     public static PilotServerPort? PilotServer { get; set; }
+
+    /// <summary>
+    /// Gospodarz z trwałym śladem próby portu (Linux): wołane z poprzednim portem PRZED zapisem nowego <c>pilot_port</c>,
+    /// żeby padnięcie procesu między zapisami nie zostawiło niepotwierdzonego portu bez śladu do cofnięcia. WPF: null.
+    /// </summary>
+    public static Func<int, Task>? PortTrialArm { get; set; }
 
     /// <summary>Ekran w postaci, w jakiej rozumie go rdzeń (bez WPF-owego <c>Screen</c>).</summary>
     /// <param name="Label">Gotowy do pokazania na tablecie, np. „Ekran 1 (główny) 1920×1080".</param>
@@ -276,7 +289,7 @@ public static class PilotSystemSettings
     private static bool RestartRequired(AppModeKind saved) => saved != AppMode.Current;
 
     private static AppModeKind ReadMode(DatabaseService db) =>
-        AppMode.Parse(db.GetSettingSync(KeyMode));
+        ForcedMode ?? AppMode.Parse(db.GetSettingSync(KeyMode));
 
     /// <summary>
     /// Indeks ekranu PRZYCIĘTY do zakresu — dokładnie tak zachowuje się otwieranie projekcji
@@ -310,7 +323,10 @@ public static class PilotSystemSettings
 
     /// <summary>Wymaganie PIN-u — domyślnie WŁĄCZONE, dokładnie jak czyta to <c>RemoteControlViewModel.InitAsync</c>.</summary>
     private static bool ReadRequirePin(DatabaseService db) =>
-        db.GetSettingSync(KeyPilotRequirePin) != "0";
+        ForceRequirePin || db.GetSettingSync(KeyPilotRequirePin) != "0";
+
+    /// <summary>Gospodarz, który wymusza PIN niezależnie od bazy (Linux): Pilot ma widzieć to, co robi serwer. WPF: false.</summary>
+    public static bool ForceRequirePin { get; set; }
 
     private static int ReadPilotPort(DatabaseService db) =>
         int.TryParse(db.GetSettingSync(KeyPilotPort), NumberStyles.Integer,
@@ -378,6 +394,8 @@ public static class PilotSystemSettings
                 case KeyMode:
                     if (!TryText(prop.Value, out var mode) || mode is not ("dual" or "server"))
                         return Deny(ReasonInvalidValue, prop.Name);
+                    if (ForcedMode is { } forced && mode != AppMode.ToSettingValue(forced))
+                        return Deny(ReasonUnavailable, prop.Name);
                     pending.Add((KeyMode, mode));
                     break;
 
@@ -438,6 +456,7 @@ public static class PilotSystemSettings
                     if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
                         RunOnStartup is null)
                         return Deny(ReasonInvalidValue, prop.Name);
+                    if (!RunOnStartup.Writable) return Deny(ReasonUnavailable, prop.Name);
                     pending.Add((KeyRunOnStartup, prop.Value.GetBoolean() ? "1" : "0"));
                     break;
 
@@ -502,6 +521,9 @@ public static class PilotSystemSettings
                 KeyLectionary => LectionaryFilter.Normalize(db.GetSettingSync(key)),
                 _             => null
             };
+            if (key == KeyPilotPort && PortTrialArm is { } arm && PilotServer?.IsRunning() == true &&
+                int.Parse(value, CultureInfo.InvariantCulture) != portBefore)
+                await arm(trial.PreviousPort ?? portBefore);   // druga zmiana w trakcie próby: ślad = port sprzed PIERWSZEJ
             await db.SaveSettingAsync(key, value);
 
             if (key == KeyDiocese)         dioceseChanged    = before != value;
