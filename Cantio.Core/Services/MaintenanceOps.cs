@@ -157,7 +157,17 @@ public static class MaintenanceOps
     public static void RestoreDatabase(string sourcePath)
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        File.Copy(sourcePath, AppPaths.DbPath, overwrite: true);
+        // Najpierw plik tymczasowy obok bazy i dopiero podmiana: nieudane kopiowanie nie zostawia ściętej bazy.
+        // Dzienniki starej bazy (-wal/-shm/-journal) kasujemy PRZED podmianą: SQLite odtworzyłby je na nowej bazie.
+        var db = AppPaths.DbPath;
+        var tmp = db + ".restore.tmp";
+        try
+        {
+            File.Copy(sourcePath, tmp, overwrite: true);
+            foreach (var s in new[] { "-wal", "-shm", "-journal" }) File.Delete(db + s);
+            File.Move(tmp, db, overwrite: true);
+        }
+        finally { try { File.Delete(tmp); } catch { } }
     }
 
     /// <summary>Wpis archiwum, który wychodzi poza katalog docelowy — import jest wtedy ODRZUCANY w całości.</summary>

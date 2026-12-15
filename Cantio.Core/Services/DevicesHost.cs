@@ -26,7 +26,9 @@ public sealed class DevicesHost : IDisposable
     private readonly List<Item> _items = [];
     private readonly System.Threading.Lock _lock = new();
     private Timer? _timer;
-    private int _refreshInFlight;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);   // jedno odpytanie naraz; tło pomija, jawne czeka
+    private readonly SemaphoreSlim _persistGate = new(1, 1);   // zapisy listy jeden po drugim
+    private bool _disposed;
 
     /// <summary>Zmiana listy lub stanu zasilania — sygnał do rozgłoszenia pilotom.</summary>
     public event Action? DevicesChanged;
@@ -49,9 +51,12 @@ public sealed class DevicesHost : IDisposable
     // Nie ma czego odpytywać, dopóki nie ma urządzeń.
     private void UpdateTimer()
     {
-        bool any; lock (_lock) any = _items.Count > 0;
-        if (any && _timer == null) _timer = new Timer(_ => _ = PollTickAsync(), null, _interval, _interval);
-        else if (!any && _timer != null) { _timer.Dispose(); _timer = null; }
+        lock (_lock)
+        {
+            bool any = _items.Count > 0 && !_disposed;
+            if (any && _timer == null) _timer = new Timer(_ => _ = PollTickAsync(), null, _interval, _interval);
+            else if (!any && _timer != null) { _timer.Dispose(); _timer = null; }
+        }
     }
 
     private async Task PollTickAsync()
@@ -84,14 +89,15 @@ public sealed class DevicesHost : IDisposable
     /// <summary>Odpytuje wszystkie; w tle rozgłasza tylko realne zmiany, jawnie — zawsze.</summary>
     private async Task RefreshAsync(bool explicitPoll)
     {
-        if (Interlocked.Exchange(ref _refreshInFlight, 1) == 1 && !explicitPoll) return;
+        if (explicitPoll) await _refreshGate.WaitAsync();
+        else if (!await _refreshGate.WaitAsync(0)) return;
         try
         {
             List<Item> snapshot; lock (_lock) snapshot = [.. _items];
             var changes = await Task.WhenAll(snapshot.Select(i => PollAsync(i, explicitPoll)));
             if (explicitPoll || changes.Any(c => c)) Notify();
         }
-        finally { Volatile.Write(ref _refreshInFlight, 0); }
+        finally { _refreshGate.Release(); }
     }
 
     private async Task<bool> PollAsync(Item item, bool explicitPoll)
@@ -116,8 +122,13 @@ public sealed class DevicesHost : IDisposable
 
     private async Task PersistAsync()
     {
-        List<ProjectionDevice> list; lock (_lock) list = [.. _items.Select(i => i.Device)];
-        await _control.SaveDevicesAsync(list);
+        await _persistGate.WaitAsync();
+        try
+        {
+            List<ProjectionDevice> list; lock (_lock) list = [.. _items.Select(i => i.Device)];
+            await _control.SaveDevicesAsync(list);
+        }
+        finally { _persistGate.Release(); }
         UpdateTimer();
         Notify();
     }
@@ -179,6 +190,11 @@ public sealed class DevicesHost : IDisposable
             var state = await _control.GetStateAsync(item.Device);
             lock (_lock) { item.State = state; item.Failures = 0; }
             return (true, state != DevicePowerState.Unknown, PilotDevices.StateName(state));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Devices", $"Test urządzenia: {ex.Message}");
+            return (true, false, "błąd testu");   // ack ok:false zamiast braku odpowiedzi
         }
         finally { lock (_lock) item.Busy = false; Notify(); }
     }
@@ -251,5 +267,5 @@ public sealed class DevicesHost : IDisposable
         Pair:     PairAsync,
         Add:      AddAsync);
 
-    public void Dispose() { _timer?.Dispose(); _timer = null; }
+    public void Dispose() { lock (_lock) { _disposed = true; _timer?.Dispose(); _timer = null; } }
 }

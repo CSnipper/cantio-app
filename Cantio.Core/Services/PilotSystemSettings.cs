@@ -187,6 +187,12 @@ public static class PilotSystemSettings
     /// </summary>
     public static PilotServerPort? PilotServer { get; set; }
 
+    /// <summary>
+    /// Gospodarz z trwałym śladem próby portu (Linux): wołane z poprzednim portem PRZED zapisem nowego <c>pilot_port</c>,
+    /// żeby padnięcie procesu między zapisami nie zostawiło niepotwierdzonego portu bez śladu do cofnięcia. WPF: null.
+    /// </summary>
+    public static Func<int, Task>? PortTrialArm { get; set; }
+
     /// <summary>Ekran w postaci, w jakiej rozumie go rdzeń (bez WPF-owego <c>Screen</c>).</summary>
     /// <param name="Label">Gotowy do pokazania na tablecie, np. „Ekran 1 (główny) 1920×1080".</param>
     public readonly record struct ScreenInfo(int Index, string Label, int Width, int Height, bool Primary);
@@ -512,6 +518,9 @@ public static class PilotSystemSettings
                 KeyLectionary => LectionaryFilter.Normalize(db.GetSettingSync(key)),
                 _             => null
             };
+            if (key == KeyPilotPort && PortTrialArm is { } arm && PilotServer?.IsRunning() == true &&
+                int.Parse(value, CultureInfo.InvariantCulture) != portBefore)
+                await arm(portBefore);
             await db.SaveSettingAsync(key, value);
 
             if (key == KeyDiocese)         dioceseChanged    = before != value;

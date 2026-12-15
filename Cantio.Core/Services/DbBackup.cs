@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
@@ -76,7 +77,9 @@ public static partial class DbBackup
         if (!DateTime.TryParseExact($"{m.Groups[1].Value}-{m.Groups[2].Value}-{m.Groups[3].Value}",
                 "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
             return null; // np. „2026-13-40" — wzorzec przepuści, kalendarz nie
-        var idx = m.Groups[4].Success ? int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture) : 1;
+        var idx = 1;
+        if (m.Groups[4].Success && !int.TryParse(m.Groups[4].Value, NumberStyles.None, CultureInfo.InvariantCulture, out idx))
+            return null; // licznik poza zakresem int - nie nasza kopia, rotacja jej nie tyka
         return (day, idx);
     }
 
@@ -104,7 +107,7 @@ public static partial class DbBackup
     }
 
     /// <summary>Pliki towarzyszące bazie SQLite. Sama <c>.db</c> bez nich bywa NIEPEŁNA (WAL).</summary>
-    private static readonly string[] Sidecars = ["-wal", "-shm"];
+    private static readonly string[] Sidecars = ["-wal", "-shm", "-journal"];
 
     /// <summary>
     /// Robi kopię bazy, jeśli <paramref name="pendingMigrations"/> nie jest puste, i przycina
@@ -131,17 +134,15 @@ public static partial class DbBackup
                 Directory.EnumerateFiles(dir, "*.db").Select(Path.GetFileName)!);
             var target = Path.Combine(dir, name);
 
-            File.Copy(dbPath, target, overwrite: false);
             // Gdyby checkpoint się nie udał (inne połączenie trzyma WAL), kopiujemy też pliki
             // towarzyszące — bez nich kopia .db może nie zawierać ostatnich transakcji.
-            foreach (var s in Sidecars)
-                if (File.Exists(dbPath + s))
-                    File.Copy(dbPath + s, target + s, overwrite: true);
+            CopyAtomic(dbPath, target);
 
             AppLog.Write("DbBackup",
                 $"Kopia przed migracją ({pending.Count} do zastosowania: {string.Join(", ", pending)}) → {target}");
 
-            Rotate(dir);
+            // Świeżej kopii nie wolno skasować, nawet gdy zegar cofnął się i jej data jest najstarsza.
+            Rotate(dir, names => SelectObsolete(names.Where(n => !n.Equals(name, StringComparison.OrdinalIgnoreCase)), KeepCount - 1));
             return target;
         }
         catch (Exception ex)
@@ -192,13 +193,25 @@ public static partial class DbBackup
             if (!File.Exists(dbPath)) return null;
             var dir = Path.GetDirectoryName(Path.GetFullPath(dbPath))!;
             Checkpoint(dbPath);
+
+            // Baza bez zmian od ostatniej kopii startowej = nie robimy kolejnej: seria restartów (pętla cantio-run.sh)
+            // wypchnęłaby inaczej z 5 kopii tę sprzed ewentualnej pomyłki. "Ostatnia" = czas zapisu pliku
+            // (kopiujemy strumieniem, więc to chwila wykonania kopii), nie data z nazwy - ta zależy od zegara.
+            var newest = Directory.EnumerateFiles(dir, "*.db").Where(f => IsStartBackup(Path.GetFileName(f)))
+                .OrderByDescending(f => File.GetLastWriteTimeUtc(f)).ThenByDescending(f => OrderKey(StartNamePattern(), Path.GetFileName(f)))
+                .FirstOrDefault();
+            if (newest != null && !Sidecars.Any(s => File.Exists(dbPath + s)) && SameContent(dbPath, newest))
+            {
+                AppLog.Write("DbBackup", $"Baza bez zmian od ostatniej kopii startowej - bez nowej kopii ({Path.GetFileName(newest)})");
+                return newest;
+            }
+
             var name = BuildStartName(now ?? DateTime.Now, Directory.EnumerateFiles(dir, "*.db").Select(Path.GetFileName)!);
             var target = Path.Combine(dir, name);
-            File.Copy(dbPath, target, overwrite: false);
-            foreach (var s in Sidecars)
-                if (File.Exists(dbPath + s)) File.Copy(dbPath + s, target + s, overwrite: true);
+            CopyAtomic(dbPath, target);
             AppLog.Write("DbBackup", $"Kopia przy starcie -> {target}");
-            Rotate(dir, names => SelectObsoleteStart(names));
+            // Świeża kopia zostaje, nawet gdy zegar cofnął się i jej data jest najstarsza (rotujemy pozostałe do keep-1).
+            Rotate(dir, names => SelectObsoleteStart(names.Where(n => !n.Equals(name, StringComparison.OrdinalIgnoreCase)), StartKeepCount - 1));
             return target;
         }
         catch (Exception ex)
@@ -206,6 +219,43 @@ public static partial class DbBackup
             AppLog.Write("DbBackup", $"NIE UDAŁO SIĘ zrobić kopii przy starcie: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>
+    /// Kopia nieatomowa jest gorsza niż jej brak (ucięty plik wygląda jak kopia): kopiujemy do <c>.tmp</c> w tym samym
+    /// katalogu, wymuszamy zapis na dysk i dopiero przemianowujemy. Pliki towarzyszące idą przed przemianowaniem,
+    /// więc kopia widoczna dla rotacji (<c>*.db</c>) jest zawsze kompletna. Przy błędzie nie zostaje nic.
+    /// </summary>
+    private static void CopyAtomic(string source, string target)
+    {
+        var tmp = target + ".tmp";
+        try
+        {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var output = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(true);
+            }
+            foreach (var s in Sidecars)
+                if (File.Exists(source + s)) File.Copy(source + s, target + s, overwrite: true);
+            File.Move(tmp, target, overwrite: false);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch { }
+            if (!File.Exists(target))
+                foreach (var s in Sidecars) try { File.Delete(target + s); } catch { }
+            throw;
+        }
+    }
+
+    private static bool SameContent(string a, string b)
+    {
+        if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+        using var fa = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var fb = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return SHA256.HashData(fa).AsSpan().SequenceEqual(SHA256.HashData(fb));
     }
 
     /// <summary>

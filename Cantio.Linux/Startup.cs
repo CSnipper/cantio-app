@@ -53,7 +53,7 @@ internal static class Startup
     {
         AppLog.Write("Linux", message.Replace("\n", " "));
         Running = false; // Esc zamyka program także w pełnym ekranie
-        _canvas.SetOverlay(message + "\n\nEsc lub Alt+F4 zamyka program.");
+        _canvas.SetOverlay(message + "\n\nEsc zatrzymuje program (Alt+F4 zamyka go, ale pętla nadzorcza uruchomi go ponownie).");
     }
 
     private static async Task BootAsync(Window window, ProjectionCanvas canvas)
@@ -152,7 +152,9 @@ internal static class Startup
         }
         await db.DeleteSettingAsync(PilotPortTrial.Key);
         int port = int.TryParse(await db.GetSettingAsync("pilot_port"), out var p) && p is > 0 and < 65536 ? p : 8765;
-        server.RequirePin = await db.GetSettingAsync("pilot_require_pin") != "0";
+        // Linux: minipc bez klawiatury, konserwacja (restore, clear) zdalnie - PIN/token wymagany zawsze, niezależnie od pilot_require_pin.
+        if (await db.GetSettingAsync("pilot_require_pin") == "0") AppLog.Write("Linux", "pilot_require_pin=0 zignorowane (Linux zawsze wymaga PIN-u).");
+        server.RequirePin = true;
         _pin = await db.GetSettingAsync("pilot_pin") ?? "";
         if (_pin.Length != 4)
         {
@@ -227,6 +229,7 @@ internal static class Startup
             {
                 _serverFailure = $"Serwer Pilota nie działa na porcie {p}: {ex.Message}";
                 AppLog.Write("Linux", _serverFailure);
+                RequestRestart();   // martwy serwer = nikt nie sterowałby minipc; start czyta zapisany port (próba niepotwierdzona wraca na poprzedni)
             }
             RefreshOverlay();
         }
@@ -260,10 +263,14 @@ internal static class Startup
                 if (r.LectionaryChanged) await session.RefreshAsync();
             },
             // Restart = zamknięcie programu kodem 3; pętla cantio-run.sh podniesie go po 2 s (bez Process.Start).
-            Restart       = () => Dispatcher.UIThread.Post(() =>
-                (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(RestartExitCode)),
+            Restart       = RequestRestart,
         });
-        _ = devices.InitAsync();
+        _ = InitDevicesAsync();
+        async Task InitDevicesAsync()
+        {
+            try { await devices.InitAsync(); }
+            catch (Exception ex) { AppLog.Write("Linux", $"Urządzenia: {ex.Message}"); }
+        }
 
         server.ClientConnected += async ws =>
         {
@@ -289,10 +296,24 @@ internal static class Startup
             try { server.Start(pt); return true; }
             catch (Exception ex) { AppLog.Write("Linux", $"Port {pt}: {ex.Message}"); return false; }
         });
-        if (choice.Message != null) AddNotice(choice.Message);
+        if (choice.Message != null)
+        {
+            if (choice.Port == null) { _serverFailure = choice.Message; AppLog.Write("Linux", choice.Message); }   // serwera nie ma - to awaria, nie uwaga
+            else AddNotice(choice.Message);
+        }
         if (choice.Port is not int port2) return;
         port = port2;
         AppLog.Write("Linux", $"Serwer Pilota: port {port}, {(server.RequirePin ? "PIN wymagany" : "PIN wyłączony")}, adresy {string.Join(", ", LocalIps())}, tokenów {server.Tokens.Count}");
+    }
+
+    private static int _restarting;
+
+    /// <summary>Restart = zamknięcie programu kodem 3 (pętla <c>cantio-run.sh</c> podniesie go po 2 s, bez Process.Start); tylko raz.</summary>
+    private static void RequestRestart()
+    {
+        if (Interlocked.Exchange(ref _restarting, 1) == 1) return;
+        Dispatcher.UIThread.Post(() =>
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(RestartExitCode));
     }
 
     /// <summary>Kod wyjścia „restart": pętla <c>cantio-run.sh</c> uruchamia program ponownie (każdy kod poza 10).</summary>

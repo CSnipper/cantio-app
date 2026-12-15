@@ -2,7 +2,7 @@
 # Pętla nadzorcza Cantio: uruchamia program i podnosi go po wyjściu/awarii.
 set -u
 
-BIN=${CANTIO_BIN:-/opt/cantio/Cantio.Linux}
+BIN=${CANTIO_BIN:-$(dirname "$(readlink -f "$0")")/Cantio.Linux}   # domyślnie obok skryptu (~/cantio)
 DELAY=${CANTIO_RESTART_DELAY:-2}     # przerwa przed restartem [s]
 PAUSE=${CANTIO_CRASH_PAUSE:-30}      # pauza po serii awarii [s]
 WINDOW=${CANTIO_CRASH_WINDOW:-60}    # okno liczenia wyjść [s, całkowite]
@@ -17,9 +17,18 @@ log() {
   printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
   # przycinanie logu > 1 MB do ostatnich ~1000 linii
   if [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 1048576 ]; then
-    tail -n 1000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+    # w miejscu (cat >), nie mv: program ma log otwarty do dopisywania, po mv pisałby do skasowanego pliku
+    tail -n 1000 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG"; rm -f "$LOG.tmp"
   fi
 }
+
+# jeden nadzorca na użytkownika: drugi (np. autostart + ręczne uruchomienie) kończy się od razu
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$LOGDIR/cantio-run.lock"
+  flock -n 9 || { log "nadzorca już działa - koniec"; exit 0; }
+else
+  log "brak flock w systemie - bez blokady nadzorcy"
+fi
 
 stop=0
 child=0
@@ -27,22 +36,26 @@ on_signal() {
   stop=1
   [ "$child" -ne 0 ] && kill -TERM "$child" 2>/dev/null
 }
-trap on_signal TERM INT
+trap on_signal TERM INT HUP
 
-# sleep przerywalny sygnałem (trap odpala się dopiero po wait)
-nap() { sleep "$1" & wait $!; }
+# sleep przerywalny sygnałem (trap odpala się dopiero po wait); bez fd 9, żeby nie trzymał blokady nadzorcy
+nap() { sleep "$1" 9>&- & wait $!; }
 
 exits=()   # znaczniki czasu wyjść (inne niż stop) w oknie
 log "cantio-run: start nadzorcy (pid $$, bin $BIN)"
 
 while [ "$stop" -eq 0 ]; do
   start=$SECONDS
-  "$BIN" "$@" &
+  # stdout/stderr programu do logu (inaczej zniknęłyby); bez fd 9 - osierocony program nie trzyma blokady nadzorcy
+  "$BIN" "$@" >>"$LOG" 2>&1 9>&- &
   child=$!
   log "start programu (pid $child)"
+  # sygnał, który przyszedł zanim znaliśmy pid dziecka, nie mógł go zabić
+  if [ "$stop" -eq 1 ]; then kill -TERM "$child" 2>/dev/null; fi
   wait "$child"; rc=$?
   # wait przerwany sygnałem zwraca >128 przed końcem dziecka: poczekaj na prawdziwy kod
-  if [ "$stop" -eq 1 ]; then wait "$child" 2>/dev/null; rc=$?; fi
+  # (127 = dziecko już odebrane pierwszym wait - zostaje kod z pierwszego)
+  if [ "$stop" -eq 1 ]; then wait "$child" 2>/dev/null; rc2=$?; [ "$rc2" -ne 127 ] && rc=$rc2; fi
   child=0
   log "wyjście programu z kodem $rc po $((SECONDS - start)) s"
 

@@ -35,6 +35,8 @@ public sealed class PilotAdminCommands
     private readonly PilotAdminCallbacks _cb;
     private readonly SystemSettingsTrial _trial;
     private readonly PilotMaintenance.Runner _runner = new();
+    // Próba portu/ekranu: komenda z Pilota i budzik wygaśnięcia nie mogą nakładać zapisu śladu w bazie i cofania.
+    private readonly SemaphoreSlim _trialGate = new(1, 1);
 
     public PilotAdminCommands(RemoteControlServer server, DatabaseService db, Func<Func<Task>, Task> marshal,
         DevicesHost devices, PilotAdminCallbacks callbacks, SystemSettingsTrial? trial = null)
@@ -44,6 +46,7 @@ public sealed class PilotAdminCommands
 
         PilotDevices.Port = devices.AsPort();
         PilotMaintenance.Restart = () => callbacks.Restart?.Invoke();
+        PilotSystemSettings.PortTrialArm = prev => db.SaveSettingAsync(PilotPortTrial.Key, prev.ToString(System.Globalization.CultureInfo.InvariantCulture));
         devices.DevicesChanged += () => _ = BroadcastDevicesAsync();
 
         server.DisplaySettingsCommandRequested += async (ws, raw) =>
@@ -65,6 +68,7 @@ public sealed class PilotAdminCommands
 
         server.SystemSettingsCommandRequested += async (ws, raw) =>
         {
+            await _trialGate.WaitAsync();
             try
             {
                 var result = await PilotSystemSettings.HandleAsync(db, raw, Screens(), _trial);
@@ -76,6 +80,7 @@ public sealed class PilotAdminCommands
                     ScheduleExpiry(SystemSettingsTrial.PortSeconds + 1);
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda ustawień systemowych: {ex.Message}"); }
+            finally { _trialGate.Release(); }
         };
 
         server.MaintenanceCommandRequested += async (ws, raw) =>
@@ -146,14 +151,16 @@ public sealed class PilotAdminCommands
 
     private async Task ApplyResultAsync(PilotSystemSettings.Result result, WebSocket? ws = null)
     {
-        // Ślad próby portu w bazie: uzbrojona → poprzedni port, rozbrojona (potwierdzenie/cofnięcie/wygaśnięcie) → klucz znika.
-        // Przed odpowiedzią: gdy proces padnie zaraz po zmianie portu, start i tak cofnie port.
+        // Ślad próby portu w bazie: uzbrojona → poprzedni port (zapisywany PRZED odpowiedzią i, przy zmianie portu,
+        // jeszcze przed zapisem samego portu — zob. PilotSystemSettings.PortTrialArm), rozbrojona (potwierdzenie/cofnięcie/
+        // wygaśnięcie) → klucz znika DOPIERO po wysłaniu odpowiedzi.
         var armed = PilotPortTrial.KeyValue(_trial);
         if (armed != null) await _db.SaveSettingAsync(PilotPortTrial.Key, armed);
-        else if (await _db.GetSettingAsync(PilotPortTrial.Key) != null) await _db.DeleteSettingAsync(PilotPortTrial.Key);
 
         if (result.Response != null && ws != null) await _server.SendToClientAsync(ws, result.Response);
         if (result.Broadcast != null) await _server.BroadcastJsonAsync(result.Broadcast);
+
+        if (armed == null && await _db.GetSettingAsync(PilotPortTrial.Key) != null) await _db.DeleteSettingAsync(PilotPortTrial.Key);
 
         // Port i odpięcie urządzeń DOPIERO TERAZ — zrywają połączenia, a ack i broadcast muszą zdążyć wyjść wcześniej.
         if (result.ApplyPort is int newPort && PilotSystemSettings.PilotServer is { } ps)
@@ -173,7 +180,9 @@ public sealed class PilotAdminCommands
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(seconds));
+            await _trialGate.WaitAsync();
             try { await ApplyResultAsync(await PilotSystemSettings.ExpireTrialAsync(_db, Screens(), _trial)); }
             catch (Exception ex) { AppLog.Write("Pilot", $"Cofnięcie próbnej zmiany: {ex.Message}"); }
+            finally { _trialGate.Release(); }
         });
 }
