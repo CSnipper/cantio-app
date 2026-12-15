@@ -2,16 +2,20 @@
 .SYNOPSIS
     Aktualizacja Cantio na minipc (Linux) z Windowsa przez SSH.
 .DESCRIPTION
-    dotnet publish (linux-x64, self-contained) -> tar.gz -> scp -> rozpakowanie do /opt/cantio.new
-    -> zamiana /opt/cantio (stary w /opt/cantio.old) -> zamkniecie programu (petla cantio-run.sh
-    sama uruchomi nowa wersje) -> sprawdzenie, ze program wstal.
-    Bez hasel: logowanie kluczem SSH albo haslo wpisuje czlowiek. Blad = stop; /opt/cantio zostaje
-    nietkniete, dopoki nowa wersja nie rozpakowala sie w calosci i nie zgadza sie suma kontrolna.
+    dotnet publish (linux-x64, self-contained) -> tar.gz -> scp -> rozpakowanie do ~/cantio.new
+    -> zamiana ~/cantio (stary w ~/cantio.old) -> zamkniecie programu (petla cantio-run.sh
+    sama uruchomi nowa wersje) -> sprawdzenie, ze program wstal z nowego katalogu.
+    Wszystko na koncie uzytkownika (bez sudo, /opt nietkniete). Bez hasel: logowanie kluczem SSH
+    albo haslo wpisuje czlowiek. Blad = stop; ~/cantio zostaje nietkniete, dopoki nowa wersja nie
+    rozpakowala sie w calosci i suma kontrolna sie zgadza.
+    PIERWSZA INSTALACJA: powstaje tez Cantio.Linux-instalacja.tar.gz (z install.sh). Rozpakuj ja
+    JAKO ROOT do /root/cantio-install i uruchom stamtad: sudo ./install.sh. Paczka aktualizacyjna
+    install.sh NIE zawiera (skrypt uruchamiany jako root nie moze lezec w katalogu uzytkownika).
 .PARAMETER Adres      Adres IP lub nazwa minipc.
 .PARAMETER Baza       Opcjonalnie: plik cantio.db do wgrania (program zatrzymany, kopia dotychczasowej bazy obok).
 .PARAMETER Uzytkownik Konto na minipc (domyslnie cantio).
-.PARAMETER Wyjscie    Katalog na paczke i publish (domyslnie artifacts\linux w repo, poza gitem).
-.PARAMETER Sucho      Tylko buduje paczke i WYPISUJE polecenia ssh/scp zamiast je wykonac.
+.PARAMETER Wyjscie    Katalog na paczki i publish (domyslnie artifacts\linux w repo, poza gitem).
+.PARAMETER Sucho      Tylko buduje paczki i WYPISUJE polecenia ssh/scp zamiast je wykonac.
 #>
 [CmdletBinding()]
 param(
@@ -25,12 +29,16 @@ $ErrorActionPreference = 'Stop'
 
 if ($Adres -notmatch '^[A-Za-z0-9][A-Za-z0-9._:-]*$') { throw "Nieprawidlowy adres: $Adres" }
 if ($Uzytkownik -notmatch '^[a-z_][a-z0-9_-]*$') { throw "Nieprawidlowy uzytkownik: $Uzytkownik" }
-if ($Baza -and -not (Test-Path -LiteralPath $Baza -PathType Leaf)) { throw "Brak pliku bazy: $Baza" }
+if ($Baza) {
+    if (-not (Test-Path -LiteralPath $Baza -PathType Leaf)) { throw "Brak pliku bazy: $Baza" }
+    $Baza = (Resolve-Path -LiteralPath $Baza).Path
+}
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Wyjscie) { $Wyjscie = Join-Path $repo 'artifacts\linux' }
 $pub = Join-Path $Wyjscie 'publish'
 $paczka = Join-Path $Wyjscie 'Cantio.Linux-linux-x64.tar.gz'
+$paczkaInst = Join-Path $Wyjscie 'Cantio.Linux-instalacja.tar.gz'
 $cel = "$Uzytkownik@$Adres"
 
 function Uruchom([string]$Exe, [string[]]$Argumenty, [string]$Wejscie) {
@@ -41,85 +49,117 @@ function Uruchom([string]$Exe, [string[]]$Argumenty, [string]$Wejscie) {
         return
     }
     if ($Wejscie) { $Wejscie | & $Exe @Argumenty } else { & $Exe @Argumenty }
-    if ($LASTEXITCODE -ne 0) { throw "$Exe zakonczyl sie kodem $LASTEXITCODE - przerywam, /opt/cantio bez zmian (o ile nie zaszla zamiana)" }
+    if ($LASTEXITCODE -ne 0) { throw "$Exe zakonczyl sie kodem $LASTEXITCODE - przerywam (zob. komunikaty powyzej; ~/cantio zmienione tylko po komunikacie 'Zamieniono')" }
 }
 
-# 1. publish + paczka
-if (Test-Path -LiteralPath $Wyjscie) { Remove-Item -LiteralPath $pub, $paczka -Recurse -Force -ErrorAction SilentlyContinue }
+# 1. publish + paczki
+if (Test-Path -LiteralPath $Wyjscie) { Remove-Item -LiteralPath $pub, $paczka, $paczkaInst -Recurse -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force -Path $pub | Out-Null
 Write-Host '== dotnet publish (linux-x64, self-contained) =='
 & dotnet publish (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj') -c Release -r linux-x64 --self-contained true -o $pub --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish nie powiodl sie' }
 if (-not (Test-Path (Join-Path $pub 'Cantio.Linux'))) { throw 'publish nie dal pliku Cantio.Linux' }
+$utf8 = New-Object Text.UTF8Encoding $false
 # skrypty do paczki z koncami linii LF (git na Windowsie moze dac CRLF)
-foreach ($s in 'cantio-run.sh', 'install.sh') {
-    $t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $s)) -replace "`r`n", "`n"
-    [IO.File]::WriteAllText((Join-Path $pub $s), $t, (New-Object Text.UTF8Encoding $false))
-}
+$t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cantio-run.sh')) -replace "`r`n", "`n"
+[IO.File]::WriteAllText((Join-Path $pub 'cantio-run.sh'), $t, $utf8)
+$wersja = if ((Get-Content -Raw (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj')) -match '<Version>([^<]+)</Version>') { $Matches[1] } else { '?' }
+[IO.File]::WriteAllText((Join-Path $pub 'wersja.txt'), "Cantio.Linux $wersja zbudowano $(Get-Date -Format 'yyyy-MM-dd HH:mm')`n", $utf8)
 # tar z System32 (bsdtar); tar z Git Bash (GNU) bierze "H:" za nazwe hosta
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
 if (-not (Test-Path $tar)) { $tar = 'tar' }
 & $tar -czf $paczka -C $pub .
 if ($LASTEXITCODE -ne 0) { throw 'tar nie powiodl sie' }
+# paczka pierwszej instalacji = aktualizacyjna + install.sh
+$t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install.sh')) -replace "`r`n", "`n"
+[IO.File]::WriteAllText((Join-Path $pub 'install.sh'), $t, $utf8)
+& $tar -czf $paczkaInst -C $pub .
+if ($LASTEXITCODE -ne 0) { throw 'tar (instalacyjna) nie powiodl sie' }
+Remove-Item -LiteralPath (Join-Path $pub 'install.sh')
 $hash = (Get-FileHash -LiteralPath $paczka -Algorithm SHA256).Hash.ToLower()
-Write-Host ("Paczka: {0} ({1:N1} MB, sha256 {2})" -f $paczka, ((Get-Item $paczka).Length / 1MB), $hash)
+Write-Host ("Paczka aktualizacyjna: {0} ({1:N1} MB, sha256 {2})" -f $paczka, ((Get-Item $paczka).Length / 1MB), $hash)
+Write-Host "Paczka 1. instalacji:  $paczkaInst  (rozpakuj JAKO ROOT do /root/cantio-install, uruchom stamtad: sudo ./install.sh)"
 
 # 2. wgranie
 Write-Host "== scp na $cel =="
-Uruchom 'scp' @('-q', $paczka, "${cel}:cantio-paczka.tar.gz")
-if ($Baza) { Uruchom 'scp' @('-q', $Baza, "${cel}:cantio-baza.db") }
+Uruchom 'scp' @('-q', '--', $paczka, "${cel}:cantio-paczka.tar.gz")
+if ($Baza) { Uruchom 'scp' @('-q', '--', $Baza, "${cel}:cantio-baza.db") }
 
 # 3. skrypt zdalny (ASCII, przez stdin: bez problemow z cytowaniem)
-$zdalny = @"
+$zdalny = @'
 set -eu
-HASH='$hash'
-BAZA='$([int][bool]$Baza)'
-cd ~
-echo "$hash  cantio-paczka.tar.gz" | sha256sum -c - >/dev/null || { echo 'BLAD: suma kontrolna paczki sie nie zgadza'; exit 1; }
-[ -w /opt ] || { echo 'BLAD: brak prawa zapisu w /opt (uruchom raz sudo ./install.sh)'; exit 1; }
-rm -rf /opt/cantio.new
-mkdir /opt/cantio.new
-if ! tar -xzf cantio-paczka.tar.gz -C /opt/cantio.new; then rm -rf /opt/cantio.new; echo 'BLAD: rozpakowanie nie powiodlo sie, /opt/cantio bez zmian'; exit 1; fi
-if [ ! -f /opt/cantio.new/Cantio.Linux ] || [ ! -f /opt/cantio.new/cantio-run.sh ]; then rm -rf /opt/cantio.new; echo 'BLAD: paczka niekompletna, /opt/cantio bez zmian'; exit 1; fi
-chmod +x /opt/cantio.new/Cantio.Linux /opt/cantio.new/cantio-run.sh /opt/cantio.new/install.sh
-if [ -n "`$(pgrep -f 'cantio-run\.sh' || true)" ]; then PETLA=1; else PETLA=0; fi
-OLDPID=`$(pgrep -x Cantio.Linux | head -n1 || true)
-DATA="`${XDG_DATA_HOME:-`$HOME/.local/share}/Cantio"
-if [ "`$BAZA" = 1 ]; then
+umask 077
+APP="$HOME/cantio"
+BAZA=__BAZA__
+cd "$HOME"
+PAT="^(/usr/bin/|/bin/)?bash $APP/cantio-run\.sh"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/Cantio"
+STOPPED=0; STARTED=0
+start_loop() {
+  export DISPLAY=:0 XAUTHORITY="$HOME/.Xauthority" CANTIO_BIN="$APP/Cantio.Linux"
+  nohup setsid "$APP/cantio-run.sh" >/dev/null 2>&1 </dev/null &
+  STARTED=1
+}
+# po bledzie w trakcie, gdy zatrzymalismy petle, uruchom ja ponownie
+trap 'rc=$?; if [ "$rc" -ne 0 ] && [ "$STOPPED" = 1 ] && [ "$STARTED" = 0 ]; then start_loop; echo "Petla uruchomiona ponownie po bledzie."; fi' EXIT
+echo "__HASH__  cantio-paczka.tar.gz" | sha256sum -c - >/dev/null || { echo 'BLAD: suma kontrolna paczki sie nie zgadza'; exit 1; }
+for p in "$APP" "$APP.new" "$APP.old" "$HOME/.local/share/Cantio"; do
+  [ ! -L "$p" ] || { echo "BLAD: $p jest dowiazaniem symbolicznym"; exit 1; }
+done
+rm -rf "$APP.new"
+mkdir "$APP.new"
+if ! tar -xzf cantio-paczka.tar.gz -C "$APP.new"; then rm -rf "$APP.new"; echo 'BLAD: rozpakowanie nie powiodlo sie, ~/cantio bez zmian'; exit 1; fi
+if [ ! -f "$APP.new/Cantio.Linux" ] || [ ! -f "$APP.new/cantio-run.sh" ]; then rm -rf "$APP.new"; echo 'BLAD: paczka niekompletna, ~/cantio bez zmian'; exit 1; fi
+rm -f "$APP.new/install.sh"
+chmod +x "$APP.new/Cantio.Linux" "$APP.new/cantio-run.sh"
+chmod -R go-w "$APP.new"
+if [ -n "$(pgrep -f "$PAT" || true)" ]; then PETLA=1; else PETLA=0; fi
+OLDPID=$(pgrep -x Cantio.Linux | head -n1 || true)
+if [ "$BAZA" = 1 ]; then
   # zatrzymaj petle i program, zeby nikt nie pisal do bazy podczas podmiany
-  pkill -TERM -f 'cantio-run\.sh' || true
+  STOPPED=$PETLA
+  pkill -TERM -f "$PAT" || true
   pkill -TERM -x Cantio.Linux || true
   for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Cantio.Linux >/dev/null || break; sleep 1; done
   if pgrep -x Cantio.Linux >/dev/null; then echo 'BLAD: program sie nie zatrzymal, baza nie wgrana'; exit 1; fi
-  mkdir -p "`$DATA"
-  [ ! -f "`$DATA/cantio.db" ] || cp -p "`$DATA/cantio.db" "`$DATA/cantio.db.przed-aktualizacja-`$(date +%Y%m%d-%H%M%S)"
-  rm -f "`$DATA/cantio.db-wal" "`$DATA/cantio.db-shm"
-  mv -f cantio-baza.db "`$DATA/cantio.db"
+  mkdir -p "$DATA"; chmod 700 "$DATA"
+  # kopia razem z plikami towarzyszacymi (Cantio na dzis nie uzywa WAL, ale kopia jest kompletna w obu przypadkach)
+  K="$DATA/kopie-przed-aktualizacja/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$K"
+  for s in "" -wal -shm -journal; do [ ! -f "$DATA/cantio.db$s" ] || cp "$DATA/cantio.db$s" "$K/"; done
+  ls -1d "$DATA"/kopie-przed-aktualizacja/*/ | sort | head -n -3 | xargs -r rm -rf
+  rm -f "$DATA/cantio.db-wal" "$DATA/cantio.db-shm" "$DATA/cantio.db-journal"
+  mv -f cantio-baza.db "$DATA/cantio.db"
+  chmod 600 "$DATA/cantio.db"
 fi
-rm -rf /opt/cantio.old
-[ ! -d /opt/cantio ] || mv /opt/cantio /opt/cantio.old
-mv /opt/cantio.new /opt/cantio || { [ ! -d /opt/cantio.old ] || mv /opt/cantio.old /opt/cantio; echo 'BLAD: zamiana nie powiodla sie, przywrocono poprzednia wersje'; exit 1; }
+rm -rf "$APP.old"
+[ ! -d "$APP" ] || mv "$APP" "$APP.old"
+mv "$APP.new" "$APP" || { [ ! -d "$APP.old" ] || mv "$APP.old" "$APP"; echo 'BLAD: zamiana nie powiodla sie, przywrocono poprzednia wersje'; exit 1; }
 rm -f cantio-paczka.tar.gz
-echo 'Zamieniono /opt/cantio (poprzednia wersja: /opt/cantio.old)'
-if [ "`$BAZA" = 1 ]; then
-  if [ "`$PETLA" = 1 ]; then
-    export DISPLAY="`${DISPLAY:-:0}" XAUTHORITY="`${XAUTHORITY:-`$HOME/.Xauthority}"
-    nohup setsid /opt/cantio/cantio-run.sh >/dev/null 2>&1 </dev/null &
-  fi
+echo "Zamieniono $APP (poprzednia wersja: $APP.old)"
+cat "$APP/wersja.txt" 2>/dev/null || true
+if [ "$BAZA" = 1 ]; then
+  if [ "$PETLA" = 1 ]; then start_loop; fi
 else
   pkill -TERM -x Cantio.Linux || true
 fi
-# program ma wstac (po bazie: nowy proces; bez bazy: proces o innym pid niz przed aktualizacja)
-for i in `$(seq 1 20); do
-  P=`$(pgrep -x Cantio.Linux | head -n1 || true)
-  if [ -n "`$P" ] && [ "`$P" != "`$OLDPID" ]; then sleep 3; pgrep -x Cantio.Linux >/dev/null && { echo "OK: Cantio.Linux dziala (pid `$P)"; exit 0; }; fi
+# program ma wstac z NOWEGO katalogu (proces o innym pid, exe wskazuje ~/cantio/Cantio.Linux)
+for i in $(seq 1 20); do
+  P=$(pgrep -x Cantio.Linux | head -n1 || true)
+  if [ -n "$P" ] && [ "$P" != "$OLDPID" ]; then
+    sleep 3
+    if pgrep -x Cantio.Linux >/dev/null && [ "$(readlink "/proc/$P/exe" 2>/dev/null)" = "$APP/Cantio.Linux" ]; then
+      echo "OK: Cantio.Linux dziala (pid $P) z nowej wersji"; exit 0
+    fi
+  fi
   sleep 1
 done
-echo 'UWAGA: nowy program nie wstal w 20 s. Ostatnie wpisy logu:'
-tail -n 5 "`$DATA/cantio-run.log" 2>/dev/null || true
+echo 'UWAGA: nowy program nie wstal w 20 s z nowej wersji. Ostatnie wpisy logu:'
+tail -n 5 "$DATA/cantio-run.log" 2>/dev/null || true
 exit 1
-"@
-$zdalny = $zdalny -replace "`r", ''
+'@
+$zdalny = $zdalny.Replace('__HASH__', $hash).Replace('__BAZA__', [string][int][bool]$Baza)
+$zdalny = ($zdalny -replace "`r", '').TrimEnd() + "`n"
 
 Write-Host "== ssh ${cel}: rozpakowanie, zamiana, restart =="
 Uruchom 'ssh' @($cel, 'bash -s') $zdalny
