@@ -179,8 +179,6 @@ internal static class Startup
             catch { AppLog.Write("Linux", "pilot_tokens uszkodzone - parowanie od nowa."); }
         }
 
-        var pilot = new PilotSessionController(server, session, a => Dispatcher.UIThread.Invoke(a));
-
         // Podpisy obchodów pod przypiętymi zestawami: przeliczane przy zmianie przypięć i przy każdym połączeniu klienta.
         var captions = new List<KeyValuePair<int, string>>();
         async Task ReloadPinnedAsync(bool broadcast)
@@ -214,8 +212,21 @@ internal static class Startup
                 UptimeSeconds:    PilotStatus.UptimeSeconds()),
             Projection       = open => { session.SetBlanked(!open); return Task.CompletedTask; },
         };
-        _ = new PilotHostCommands(server, db, session, f => Dispatcher.UIThread.InvokeAsync(f), a => Dispatcher.UIThread.Invoke(a), pilot,
-            new PilotImages.UploadStore(), PilotImageScaler.Scale, callbacks);
+        var devices = new DevicesHost(new DeviceControlService(db));
+        var (pilot, admin) = PilotWiring.Wire(server, db, session, f => Dispatcher.UIThread.InvokeAsync(f), a => Dispatcher.UIThread.Invoke(a), devices, callbacks,
+            new PilotAdminCallbacks
+            {
+                Screens       = BuildScreenList,
+                ApplyScreen   = MoveToScreenAsync,
+                DisplayChanged = session.RefreshAsync,
+                SystemChanged = async r =>
+                {
+                    if (r.DioceseChanged) await ReloadPinnedAsync(broadcast: true);
+                    if (r.LectionaryChanged) await session.RefreshAsync();
+                },
+                // Restart = zamknięcie programu kodem 3; pętla cantio-run.sh podniesie go po 2 s (bez Process.Start).
+                Restart       = RequestRestart,
+            });
 
         // Zapis tokenów: zawsze aktualna lista serwera (FIFO, max 20), zapisy jeden po drugim.
         var saveGate = new SemaphoreSlim(1, 1);
@@ -261,20 +272,6 @@ internal static class Startup
                 server.DisconnectAllClients();
                 _ = SaveTokensAsync();
             });
-        var devices = new DevicesHost(new DeviceControlService(db));
-        var admin = new PilotAdminCommands(server, db, f => Dispatcher.UIThread.InvokeAsync(f), devices, new PilotAdminCallbacks
-        {
-            Screens       = BuildScreenList,
-            ApplyScreen   = MoveToScreenAsync,
-            DisplayChanged = session.RefreshAsync,
-            SystemChanged = async r =>
-            {
-                if (r.DioceseChanged) await ReloadPinnedAsync(broadcast: true);
-                if (r.LectionaryChanged) await session.RefreshAsync();
-            },
-            // Restart = zamknięcie programu kodem 3; pętla cantio-run.sh podniesie go po 2 s (bez Process.Start).
-            Restart       = RequestRestart,
-        });
         _ = InitDevicesAsync();
         async Task InitDevicesAsync()
         {
