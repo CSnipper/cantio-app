@@ -30,13 +30,14 @@ internal static class Startup
     private static string _notice = "";
     private static string _pin = "";
     private static string? _serverFailure;
+    private static Timer? _retryTimer;
     private static readonly HashSet<System.Net.WebSockets.WebSocket> Connected = [];
 
     public static async Task RunAsync(Window window, ProjectionCanvas canvas)
     {
         _canvas = canvas;
         _window = window;
-        window.Closed += (_, _) => { _server?.Stop(); AppLog.Write("Linux", "Zamknięto."); };
+        window.Closed += (_, _) => { _retryTimer?.Dispose(); _server?.Stop(); AppLog.Write("Linux", "Zamknięto."); };
         AppLog.WriteSessionStart();
         try { await BootAsync(window, canvas); }
         catch (Exception ex)
@@ -297,25 +298,34 @@ internal static class Startup
         server.ClientDisconnected += ws => Dispatcher.UIThread.Post(() => { Connected.Remove(ws); RefreshOverlay(); });
         server.ClientRejected += info => AppLog.Write("Linux", $"Pilot odrzucony: {info}");
 
-        // D3a: zajęty port z bazy = zapasowy 8765 tylko na tę sesję; zajęty też = bez serwera, projekcja działa.
-        var choice = PilotPortFallback.Resolve(port, pt =>
+        // D3a: zajęty port z bazy = zapasowy 8765 tylko na tę sesję; zajęty też = program działa bez serwera
+        // (komunikat na ekranie i w logu), a start serwera jest ponawiany co 15 s tym samym Resolve.
+        Func<int, bool> TryStart(bool quiet) => pt =>
         {
             try { server.Start(pt); return true; }
-            catch (Exception ex) { AppLog.Write("Linux", $"Port {pt}: {ex.Message}"); return false; }
-        });
-        if (choice.Message != null)
+            catch (Exception ex) { if (!quiet) AppLog.Write("Linux", $"Port {pt}: {ex.Message}"); return false; }
+        };
+        void Started(int p, string? message)
         {
-            if (choice.Port == null)
-            {
-                // serwera nie ma = minipc bez klawiatury nieosiągalny: wyjście kodem 3, pętla podniesie program (po serii awarii z pauzą)
-                _serverFailure = choice.Message; AppLog.Write("Linux", choice.Message + " - restart.");
-                RequestRestart();
-            }
-            else AddNotice(choice.Message);
+            if (message != null) AddNotice(message);
+            AppLog.Write("Linux", $"Serwer Pilota: port {p}, {(server.RequirePin ? "PIN wymagany" : "PIN wyłączony")}, adresy {string.Join(", ", LocalIps())}, tokenów {server.Tokens.Count}");
         }
-        if (choice.Port is not int port2) return;
-        port = port2;
-        AppLog.Write("Linux", $"Serwer Pilota: port {port}, {(server.RequirePin ? "PIN wymagany" : "PIN wyłączony")}, adresy {string.Join(", ", LocalIps())}, tokenów {server.Tokens.Count}");
+        var choice = PilotPortFallback.Resolve(port, TryStart(quiet: false));
+        if (choice.Port is int started) { Started(started, choice.Message); return; }
+        _serverFailure = choice.Message; AppLog.Write("Linux", choice.Message + " - ponawiam co 15 s.");
+        int busy = 0;
+        _retryTimer = new Timer(_ =>
+        {
+            if (Interlocked.Exchange(ref busy, 1) == 1) return;
+            try
+            {
+                var c = PilotPortFallback.Resolve(port, TryStart(quiet: true));
+                if (c.Port is not int p2) return;
+                _retryTimer?.Dispose(); _retryTimer = null;
+                Dispatcher.UIThread.Post(() => { _serverFailure = null; Started(p2, c.Message); RefreshOverlay(); });
+            }
+            finally { Interlocked.Exchange(ref busy, 0); }
+        }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
     }
 
     private static int _restarting;

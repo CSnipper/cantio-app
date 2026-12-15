@@ -82,9 +82,9 @@ public sealed class PilotAdminCommands
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda ustawień systemowych: {ex.Message}"); return; }
             finally { _trialGate.Release(); }
+            if (expiry > 0) ScheduleExpiry(expiry);   // przed wysyłką: zawieszony telefon nie może opóźnić budzika wygaśnięcia
             try { await DeliverAsync(result, ws); }
             catch (Exception ex) { AppLog.Write("Pilot", $"Odpowiedź ustawień systemowych: {ex.Message}"); }
-            if (expiry > 0) ScheduleExpiry(expiry);
         };
 
         server.MaintenanceCommandRequested += async (ws, raw) =>

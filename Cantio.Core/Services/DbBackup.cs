@@ -229,8 +229,9 @@ public static partial class DbBackup
 
     /// <summary>
     /// Kopia nieatomowa jest gorsza niż jej brak (ucięty plik wygląda jak kopia): kopiujemy do <c>.tmp</c> w tym samym
-    /// katalogu, wymuszamy zapis na dysk i dopiero przemianowujemy. Pliki towarzyszące idą przed przemianowaniem,
-    /// więc kopia widoczna dla rotacji (<c>*.db</c>) jest zawsze kompletna. Przy błędzie nie zostaje nic.
+    /// katalogu, wymuszamy zapis na dysk i dopiero przemianowujemy. Pliki towarzyszące są kopiowane do <c>.tmp</c> przed
+    /// przemianowaniem <c>.db</c>, ale przemianowywane na miejsce docelowe dopiero po nim; błąd po przemianowaniu <c>.db</c>
+    /// zostawia kopię bez części towarzyszących (rotacja widzi <c>*.db</c> dopiero w pełni zapisany). Przy błędzie nie zostaje nic.
     /// </summary>
     private static void CopyAtomic(string source, string target)
     {
