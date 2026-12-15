@@ -37,7 +37,7 @@ internal static class Startup
     {
         _canvas = canvas;
         _window = window;
-        window.Closed += (_, _) => { _retryTimer?.Dispose(); _server?.Stop(); AppLog.Write("Linux", "Zamknięto."); };
+        window.Closed += (_, _) => { _retryTimer?.Dispose(); _server?.Stop(); NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged; AppLog.Write("Linux", "Zamknięto."); };
         AppLog.WriteSessionStart();
         try { await BootAsync(window, canvas); }
         catch (Exception ex)
@@ -297,6 +297,8 @@ internal static class Startup
         };
         server.ClientDisconnected += ws => Dispatcher.UIThread.Post(() => { Connected.Remove(ws); RefreshOverlay(); });
         server.ClientRejected += info => AppLog.Write("Linux", $"Pilot odrzucony: {info}");
+        // Hotspot (NetworkManager) może wstać już po starcie programu, więc adres Pilota na ekranie odświeżamy przy zmianie sieci.
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
 
         // D3a: zajęty port z bazy = zapasowy 8765 tylko na tę sesję; zajęty też = program działa bez serwera
         // (komunikat na ekranie i w logu), a start serwera jest ponawiany co 15 s tym samym Resolve.
@@ -396,6 +398,9 @@ internal static class Startup
         }
         _canvas.SetOverlay(lines.Count == 0 ? null : string.Join("\n", lines));
     }
+
+    /// <summary>Zdarzenie sieciowe przychodzi z wątku tła, dlatego napis przeliczamy na wątku UI.</summary>
+    private static void OnNetworkAddressChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(RefreshOverlay);
 
     /// <summary>IPv4 działających interfejsów bez pętli zwrotnej i APIPA (jak WPF) — mini PC bywa w LAN i Wi-Fi naraz.</summary>
     private static List<string> LocalIps()
