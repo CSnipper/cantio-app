@@ -94,12 +94,14 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
 
     // ─── IPilotSetlistHost: cienkie przekierowania do komend okna (treść komend bez zmian) ───
     void IPilotSetlistHost.AddSong(Song song) => AddToSetlistCommand.Execute(song);
+    void IPilotSetlistHost.ShowSong(Song song) => DisplaySongCommand.Execute(song);
     void IPilotSetlistHost.RemoveAt(int index) => RemoveFromSetlistCommand.Execute(SetlistItems[index]);
     void IPilotSetlistHost.Move(int from, int to) => SetlistItems.Move(from, to);
     void IPilotSetlistHost.Clear() => ClearSetlistCommand.Execute(null);
     void IPilotSetlistHost.ApplyText(SetlistItem? edited, string? title, string? text) => ApplyTextItem(edited, title, text);
     void IPilotSetlistHost.AddImage(string imageRef, bool insertAfterSelected) => ApplyImageItem(imageRef, insertAfterSelected);
     Task IPilotSetlistHost.OpenSetlistAsync(Setlist setlist) => LoadPinnedSetlistCommand.ExecuteAsync(setlist);
+    Task IPilotSetlistHost.OnSongEditedAsync(int songId, bool deleted) => OnSongEditedExternallyAsync(songId, deleted);
 
     IReadOnlyList<Slide> IPilotSession.Slides => SlideList;
     // Źródło tytułu bez zmian względem dawnego MainWindow (SelectedSong, nie wczytane slajdy).

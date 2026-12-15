@@ -12,16 +12,21 @@ public sealed class PilotHostCallbacks
 {
     /// <summary>Podpisy obchodów pod przypiętymi zestawami (id → podpis); null = pusta lista.</summary>
     public Func<IEnumerable<KeyValuePair<int, string>>>? PinnedCaptions { get; set; }
+    public Func<Task>? RefreshCategories { get; set; }
+    public Func<Task>? RefreshSetlistGroups { get; set; }
     /// <summary>Przypięcie zmienione z Pilota (id zestawu, przypięty).</summary>
     public Func<int, bool, Task>? ApplyExternalPin { get; set; }
     public Func<int, Task>? SetlistDeleted { get; set; }
     /// <summary>`pin_next_week`: wykonuje przypięcie i odświeża UI/broadcasty gospodarza, zwraca podsumowanie.</summary>
     public Func<Task<PilotPinWeek.Result>>? PinNextWeek { get; set; }
+    public Func<PilotStatusInfo>? Status { get; set; }
+    /// <summary>`open_projection` (true) / `close_projection` (false).</summary>
+    public Func<bool, Task>? Projection { get; set; }
 }
 
 /// <summary>
-/// Obsługa komend Pilota, które potrzebują tylko bazy i serwera (zestawy: zmiany bieżącego, zapisane w bazie,
-/// przypinanie) — jedna klasa dla WPF i Linuxa. Podpina hooki
+/// Obsługa komend Pilota, które potrzebują tylko bazy i serwera (zestawy, śpiewnik, kategorie, edycja pieśni,
+/// teksty, obrazki, status, projekcja, synchronizacja z telefonu) — jedna klasa dla WPF i Linuxa. Podpina hooki
 /// <see cref="RemoteControlServer"/>; zmiany bieżącego zestawu idą przez <see cref="IPilotSetlistHost"/>, a odświeżenie
 /// UI gospodarza przez <see cref="PilotHostCallbacks"/>. Stan sesji dotykany WYŁĄCZNIE przez <c>marshal</c>
 /// (WPF: <c>Dispatcher.InvokeAsync</c>, Linux: <c>Dispatcher.UIThread.InvokeAsync</c>).
@@ -34,13 +39,16 @@ public sealed class PilotHostCommands
     private readonly IPilotSetlistHost _host;
     private readonly Func<Func<Task>, Task> _marshal;
     private readonly PilotSessionController _pilot;
+    private readonly PilotImages.UploadStore _uploads;
+    private readonly PilotImages.Scaler? _scaler;
     private readonly PilotHostCallbacks _cb;
 
     public PilotHostCommands(RemoteControlServer server, DatabaseService db, IPilotSetlistHost host,
-        Func<Func<Task>, Task> marshal, PilotSessionController pilot, PilotHostCallbacks callbacks)
+        Func<Func<Task>, Task> marshal, PilotSessionController pilot, PilotImages.UploadStore uploads,
+        PilotImages.Scaler? scaler, PilotHostCallbacks callbacks)
     {
         _server = server; _db = db; _host = host; _marshal = marshal; _pilot = pilot;
-        _cb = callbacks;
+        _uploads = uploads; _scaler = scaler; _cb = callbacks;
 
         // Zmiany bieżącego zestawu
         server.SetlistRemoveRequested += idx => RunQueued(() =>
@@ -56,6 +64,12 @@ public sealed class PilotHostCommands
         {
             var song = await db.GetSongWithVersesAsync(songId);
             if (song != null) host.AddSong(song);
+        });
+        // Gest „w lewo" na liście PIEŚNI w Pilocie = oko 👁 w oknie: pieśń NA EKRANIE, ale NIE w zestawie.
+        server.ShowSongRequested += songId => _ = marshal(async () =>
+        {
+            var song = await db.GetSongWithVersesAsync(songId);
+            if (song != null) host.ShowSong(song);
         });
         server.SetlistClearRequested += () => _ = marshal(() => { host.Clear(); return Task.CompletedTask; });
         server.SetlistRestoreRequested += (items, activeIndex) => _ = marshal(() => RestoreAsync(items, activeIndex));
@@ -75,6 +89,20 @@ public sealed class PilotHostCommands
                 await server.SendToClientAsync(ws, PilotSetlistSync.BuildSetlistDetailJson(detail.Value));
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"get_setlist_detail: {ex.Message}"); }
+        };
+        server.SetlistSyncPushRequested += async (ws, rawJson) =>
+        {
+            try
+            {
+                // Konflikt (zmiana po obu stronach) → PilotSetlistSync zwraca setlist_sync_conflict zamiast acka
+                var json = await PilotSetlistSync.HandlePushAsync(db, rawJson);
+                if (json != null) await server.SendToClientAsync(ws, json);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Pilot", $"setlist_sync_push: {ex.GetType().Name}: {ex.Message}" +
+                                      (ex.InnerException != null ? $" | wewnętrzny: {ex.InnerException.Message}" : ""));
+            }
         };
         server.SetlistDeleteRequested += async (ws, setlistId) =>
         {
@@ -125,6 +153,158 @@ public sealed class PilotHostCommands
                 await server.SendToClientAsync(ws, PilotPinWeek.BuildAckJson(result));
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda przypnij tydzień: {ex.Message}"); }
+        };
+
+        // Śpiewnik
+        server.GetSongsRequested += async (ws, offset, limit) =>
+        {
+            // Pilot MUSI dostać odpowiedź na KAŻDE get_songs (cisza = pusta biblioteka w Pilocie). Wyjątek z odczytu
+            // z bazy → strona BEZ pola total, żeby Pilot nie wisiał i nie skasował pieśni na podstawie pustej strony.
+            try
+            {
+                var (total, items) = await db.GetSongsForSyncAsync(offset, limit);
+                await server.SendToClientAsync(ws, PilotSongSync.BuildSongsDataJson(offset, total, items));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Pilot", $"get_songs (offset={offset}, limit={limit}) nieudany — " +
+                                      $"wysyłam stronę bez pola total: {ex.GetType().Name}: {ex.Message}");
+                try { await server.SendToClientAsync(ws, PilotSongSync.BuildSongsReadErrorJson(offset)); }
+                catch (Exception sendEx)
+                {
+                    AppLog.Write("Pilot", $"get_songs: nie udało się wysłać nawet pustej strony: {sendEx.Message}");
+                }
+            }
+        };
+        server.SyncPushRequested += async (ws, rawJson) =>
+        {
+            try
+            {
+                var mapping = await db.SyncPushSongsAsync(rawJson);
+                AppLog.Write("Pilot", $"sync_push: przyjęto pieśni: {mapping.Count}");
+                await server.SendToClientAsync(ws, PilotSongSync.BuildSyncPushAckJson(mapping));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Pilot", $"sync_push: {ex.GetType().Name}: {ex.Message}" +
+                                      (ex.InnerException != null ? $" | wewnętrzny: {ex.InnerException.Message}" : ""));
+            }
+        };
+        server.SongEditCommandRequested += async (ws, raw) =>
+        {
+            try
+            {
+                var result = await PilotSongEdit.HandleAsync(db, raw);
+                if (result.Response  != null) await server.SendToClientAsync(ws, result.Response);
+                if (result.Broadcast != null) await server.BroadcastJsonAsync(result.Broadcast);
+                if (result.Change != PilotSongEdit.SongChange.None)
+                    _ = marshal(async () =>
+                    {
+                        try { await host.OnSongEditedAsync(result.SongId, deleted: result.Change == PilotSongEdit.SongChange.Deleted); }
+                        catch (Exception ex) { AppLog.Write("Pilot", $"Odświeżenie pieśni: {ex.Message}"); }
+                    });
+            }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda edytora pieśni: {ex.Message}"); }
+        };
+
+        // Kategorie i grupy zestawów: logika (parse → operacja → odpowiedź + broadcast) siedzi w PilotCategorySync.
+        server.CategoryCommandRequested += async (ws, raw) =>
+        {
+            try
+            {
+                var result = await PilotCategorySync.HandleAsync(db, raw);
+                if (result.Response  != null) await server.SendToClientAsync(ws, result.Response);
+                if (result.Broadcast != null) await server.BroadcastJsonAsync(result.Broadcast);
+                if (result.Scope != PilotCategorySync.RefreshScope.None)
+                    _ = marshal(async () =>
+                    {
+                        try
+                        {
+                            var refresh = result.Scope == PilotCategorySync.RefreshScope.Categories
+                                ? _cb.RefreshCategories : _cb.RefreshSetlistGroups;
+                            if (refresh != null) await refresh();
+                        }
+                        catch (Exception ex) { AppLog.Write("Pilot", $"Odświeżenie list: {ex.Message}"); }
+                    });
+            }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda kategorii/grup: {ex.Message}"); }
+        };
+
+        // Tekst jednorazowy: mutacja dotyczy KOLEKCJI W PAMIĘCI (bieżący zestaw), nie bazy. Dodanie rozgłasza się
+        // samo (zmiana zestawu), EDYCJA W MIEJSCU nie — stąd jawny broadcast.
+        server.TextItemCommandRequested += async (ws, raw) =>
+        {
+            try
+            {
+                var request = PilotTextItem.Parse(raw);
+                if (request.Operation == PilotTextItem.Kind.None) return;
+
+                if (request.Denied)
+                {
+                    await server.SendToClientAsync(ws, PilotTextItem.BuildDenial(request, request.Reason!));
+                    return;
+                }
+
+                string? reason = null;
+                await marshal(() =>
+                {
+                    if (request.IsAdd)
+                    {
+                        host.ApplyText(null, request.Title, request.Text);
+                        return Task.CompletedTask;
+                    }
+
+                    var items = host.SetlistItems;
+                    var item = request.Index >= 0 && request.Index < items.Count ? items[request.Index] : null;
+                    reason = PilotTextItem.ValidateTarget(request.Index, items.Count, item?.IsTextItem ?? false);
+                    if (reason == null) host.ApplyText(item, request.Title, request.Text);
+                    return Task.CompletedTask;
+                });
+
+                await server.SendToClientAsync(ws,
+                    reason == null
+                        ? PilotTextItem.BuildAck(request.Operation, true)
+                        : PilotTextItem.BuildDenial(request, reason));
+
+                if (reason == null && request.IsUpdate) await pilot.BroadcastSetlistStateAsync();
+            }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda tekstu jednorazowego: {ex.Message}"); }
+        };
+
+        // Obrazki: logika i stan uploadów w PilotImages; skaler wpina gospodarz (koder obrazów zależy od platformy).
+        server.ImageCommandRequested += async (ws, raw) =>
+        {
+            try
+            {
+                var result = PilotImages.Handle(raw, ws, uploads, scaler);
+                if (result.AddedImageRef != null)
+                    await marshal(() => { host.AddImage(result.AddedImageRef, insertAfterSelected: true); return Task.CompletedTask; });
+                if (result.Response != null) await server.SendToClientAsync(ws, result.Response);
+            }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda obrazka: {ex.Message}"); }
+        };
+        server.ClientDisconnected += ws => uploads.DropOwner(ws);
+
+        // Status i projekcja (ack na open/close wysyła sam serwer, ZANIM tu dotrze)
+        server.StatusRequested += async ws =>
+        {
+            try
+            {
+                if (_cb.Status == null) return;
+                PilotStatusInfo info = default;
+                await marshal(() => { info = _cb.Status(); return Task.CompletedTask; });
+                await server.SendToClientAsync(ws, PilotStatus.BuildStatusJson(info));
+            }
+            catch (Exception ex) { AppLog.Write("Pilot", $"status: {ex.Message}"); }
+        };
+        server.ProjectionRequested += (ws, open) =>
+        {
+            if (_cb.Projection == null) return;
+            _ = marshal(async () =>
+            {
+                try { await _cb.Projection(open); }
+                catch (Exception ex) { AppLog.Write("Pilot", $"Projekcja z Pilota: {ex.Message}"); }
+            });
         };
     }
 

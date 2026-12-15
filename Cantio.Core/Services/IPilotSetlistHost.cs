@@ -12,6 +12,8 @@ public interface IPilotSetlistHost : IPilotSession
 {
     /// <summary>`setlist_add`: pieśń ZA bieżącą pozycją (albo na koniec); w trakcie projekcji nie zmienia ekranu.</summary>
     void AddSong(Song song);
+    /// <summary>`show_song`: pieśń na ekran, BEZ dodawania do zestawu.</summary>
+    void ShowSong(Song song);
     void RemoveAt(int index);
     void Move(int from, int to);
     void Clear();
@@ -21,4 +23,6 @@ public interface IPilotSetlistHost : IPilotSession
     void AddImage(string imageRef, bool insertAfterSelected);
     /// <summary>`open_setlist`: wczytuje zestaw i pokazuje jego pierwszą pozycję.</summary>
     Task OpenSetlistAsync(Setlist setlist);
+    /// <summary>Pieśń zmieniona/usunięta z Pilota: odśwież to, co na ekranie (z zachowaniem pozycji slajdu).</summary>
+    Task OnSongEditedAsync(int songId, bool deleted);
 }

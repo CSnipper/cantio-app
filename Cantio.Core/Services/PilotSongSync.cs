@@ -105,4 +105,12 @@ public static class PilotSongSync
             items = Array.Empty<object>()
         });
     }
+
+    /// <summary>`sync_push` → `sync_push_ack`: mapowanie id lokalnych telefonu na id nadane w bazie.</summary>
+    public static string BuildSyncPushAckJson(IEnumerable<(int localId, int assignedId)> mapping) =>
+        JsonSerializer.Serialize(new
+        {
+            type    = "sync_push_ack",
+            mapping = mapping.Select(m => new { localId = m.localId, assignedId = m.assignedId })
+        });
 }

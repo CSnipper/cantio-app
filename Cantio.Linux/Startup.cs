@@ -20,6 +20,7 @@ internal static class Startup
     public static bool Running { get; private set; }
 
     private static ProjectionCanvas _canvas = null!;
+    private static Window? _window;
     private static RemoteControlServer? _server;
     private static string _notice = "";
     private static string _pin = "";
@@ -28,6 +29,7 @@ internal static class Startup
     public static async Task RunAsync(Window window, ProjectionCanvas canvas)
     {
         _canvas = canvas;
+        _window = window;
         window.Closed += (_, _) => { _server?.Stop(); AppLog.Write("Linux", "Zamknięto."); };
         AppLog.WriteSessionStart();
         try { await BootAsync(window, canvas); }
@@ -168,8 +170,19 @@ internal static class Startup
                 await ReloadPinnedAsync(broadcast: true);
                 return result;
             },
+            // Linux: projekcja otwarta = ekran niewygaszony; wygaszenie zastępuje „zdjęcie z ekranu".
+            Status = () => new PilotStatusInfo(
+                Version:          PilotStatus.AppVersion(),
+                Mode:             AppMode.ToSettingValue(AppModeKind.Server),
+                ProjectionOpen:   !session.ScreenBlanked,
+                ProjectionScreen: session.ScreenBlanked ? -1 : 0,
+                ScreenCount:      Math.Max(1, _window?.Screens?.ScreenCount ?? 1),
+                PairedDevices:    server.Tokens.Count,
+                UptimeSeconds:    PilotStatus.UptimeSeconds()),
+            Projection       = open => { session.SetBlanked(!open); return Task.CompletedTask; },
         };
-        _ = new PilotHostCommands(server, db, session, f => Dispatcher.UIThread.InvokeAsync(f), pilot, callbacks);
+        _ = new PilotHostCommands(server, db, session, f => Dispatcher.UIThread.InvokeAsync(f), pilot,
+            new PilotImages.UploadStore(), PilotImageScaler.Scale, callbacks);
 
         // Zapis tokenów: zawsze aktualna lista serwera (FIFO, max 20), zapisy jeden po drugim.
         var saveGate = new SemaphoreSlim(1, 1);

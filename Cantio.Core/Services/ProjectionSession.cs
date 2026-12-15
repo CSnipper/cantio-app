@@ -192,6 +192,12 @@ public sealed class ProjectionSession : IPilotSetlistHost
 
     // ─── IPilotSetlistHost: zmiany bieżącego zestawu z Pilota (semantyka jak komendy okna WPF) ──────────────
 
+    /// <summary>Wyłącza/włącza wygaszenie wprost (`close_projection`/`open_projection` na Linuxie), bez przełączania.</summary>
+    public void SetBlanked(bool blanked)
+    {
+        if (_blanked != blanked) ToggleBlank();
+    }
+
     /// <summary>Pieśń ZA bieżącą pozycją; w trakcie projekcji tylko zaznaczona (ekran bez zmian), przy braku aktywnej — na ekran.</summary>
     public void AddSong(Song song)
     {
@@ -199,6 +205,16 @@ public sealed class ProjectionSession : IPilotSetlistHost
         var item = new SetlistItem { Song = song, SongId = song.Id, Type = "song" };
         InsertItem(item, afterActive: true);
         if (projectionActive) Activate(item); else ShowItem(item, goToLast: false);
+        Flush();
+    }
+
+    /// <summary>Pieśń na ekran, bez dodawania do zestawu i bez ruszania zaznaczenia (oko 👁).</summary>
+    public void ShowSong(Song song)
+    {
+        int restore = _loadedSongId == song.Id ? _index : -1;
+        _displayed = null; // pieśń spoza zestawu nie jest żadną jego pozycją
+        SetSongSource(song);
+        LoadSlides(goToLast: false, restore);
         Flush();
     }
 
@@ -275,6 +291,29 @@ public sealed class ProjectionSession : IPilotSetlistHost
     {
         if (await LoadSetlistAsync(setlist.Id))
             await _db.SaveSettingAsync("last_setlist_id", setlist.Id.ToString());
+    }
+
+    /// <summary>
+    /// Pieśń zmieniona z Pilota: pozycje zestawu dostają świeży rekord, a gdy pieśń jest na ekranie, slajdy są
+    /// przebudowane z zachowaniem pozycji (kotwica zwrotka/część). Skasowana: znika z zestawu, ekran zostaje.
+    /// </summary>
+    public async Task OnSongEditedAsync(int songId, bool deleted)
+    {
+        if (deleted)
+        {
+            var removed = _items.Where(i => i.SongId == songId).ToList();
+            foreach (var item in removed)
+            {
+                _items.Remove(item);
+                if (ReferenceEquals(_active, item)) _active = null;
+            }
+            if (removed.Count > 0) { Renumber(); _setlistDirty = true; Flush(); }
+            return;
+        }
+        var fresh = await _db.GetSongWithVersesAsync(songId);
+        if (fresh == null) return;
+        foreach (var item in _items.Where(i => i.SongId == songId)) item.Song = fresh;
+        if (_loadedSongId == songId) { RebuildKeepingAnchor(() => SetSongSource(fresh)); Flush(); }
     }
 
     // ─── Wnętrze ──────────────────────────────────────────────────────────────
