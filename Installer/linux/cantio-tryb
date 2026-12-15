@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# cantio-tryb - przelaczanie minipc miedzy siecia domowa a hotspotem Cantio (NetworkManager). Wymaga roota:
+#   sudo cantio-tryb              stan (tryb, hotspot, nazwa sieci, adres) - bez hasla
+#   sudo cantio-tryb kosciol      hotspot wlaczony na stale (przy 1. uzyciu pyta o nazwe i haslo)
+#   sudo cantio-tryb dom          wraca do sieci domowej (przywraca autostart profili Wi-Fi)
+#   sudo cantio-tryb haslo        zmiana hasla hotspotu
+#   sudo cantio-tryb nazwa [SSID] zmiana nazwy sieci
+# Profil hotspotu to plik keyfile NetworkManagera zapisany wbudowanym printf (haslo nie trafia do argv
+# zadnego procesu, do srodowiska ani do logu). Przelaczenie trybu idzie w procesie odlaczonym od sesji
+# (systemd-run: wlasna jednostka, nie ginie z sesja SSH, ktora i tak sie zerwie - karta Wi-Fi nie obsluzy
+# klienta i AP naraz); gdy docelowy profil nie jest aktywny po ~30 s, wraca poprzedni tryb.
+# Wynik: /var/log/cantio-tryb.log.
+# Zmienne testowe (tylko poza rootem; jako root ignorowane): CANTIO_TEST=1 (bez roota), CANTIO_ROOT_PREFIX,
+# CANTIO_TRYB_CZEKAJ (sekundy zamiast 30); nmcli i systemd-run brane z PATH (w tescie atrapy).
+set -eu
+umask 077
+UID0=$(id -u)
+if [ "$UID0" -eq 0 ]; then
+  unset CANTIO_TEST CANTIO_ROOT_PREFIX CANTIO_TRYB_CZEKAJ BASH_ENV ENV
+  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fi
+LC_ALL=C   # dlugosc nazwy w bajtach, [[:print:]] = ASCII
+
+R=${CANTIO_ROOT_PREFIX:-}
+TEST=${CANTIO_TEST:-}
+CZEKAJ=${CANTIO_TRYB_CZEKAJ:-30}
+HS=cantio-hotspot
+KEYF="$R/etc/NetworkManager/system-connections/$HS.nmconnection"
+STAN_DIR="$R/var/lib/cantio"
+STAN="$STAN_DIR/tryb-dom"   # "UUID yes|no" profili domowych sprzed przelaczenia na kosciol
+LOG="$R/var/log/cantio-tryb.log"
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+
+die() { echo "BLAD: $*" >&2; exit 1; }
+log() { mkdir -p "$(dirname "$LOG")"; printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+
+[ -n "$TEST" ] || [ "$UID0" -eq 0 ] || die "uruchom: sudo cantio-tryb ${1:-}"
+command -v nmcli >/dev/null 2>&1 || die "brak nmcli (NetworkManager)"
+
+pytaj_ssid() { # domyslna -> SSID
+  local s
+  printf 'Nazwa sieci Wi-Fi%s: ' "${1:+ [$1]}" >&2
+  IFS= read -r s || die "brak danych na wejsciu"
+  SSID=${s:-$1}
+  [ "${#SSID}" -ge 1 ] && [ "${#SSID}" -le 32 ] || die "nazwa sieci musi miec 1-32 bajty (ma ${#SSID})"
+  ! [[ $SSID =~ [[:cntrl:]] ]] || die "nazwa sieci nie moze zawierac znakow sterujacych"
+}
+pytaj_haslo() {
+  local a b
+  printf 'Haslo Wi-Fi (8-63 znaki): ' >&2; IFS= read -rs a || die "brak danych na wejsciu"; echo >&2
+  printf 'Powtorz haslo: ' >&2;            IFS= read -rs b || die "brak danych na wejsciu"; echo >&2
+  [ "$a" = "$b" ] || die "hasla sie roznia"
+  re='^[ -~]{8,63}$'
+  [[ $a =~ $re ]] || die "haslo musi miec 8-63 drukowalne znaki ASCII"
+  PSK=$a
+}
+
+# nazwa jako lista bajtow (ssid=67;97;...;) - jednoznaczna dla spacji, UTF-8, srednikow i samych cyfr
+ssid_lista() { local b; for b in $(printf '%s' "$1" | od -An -v -tu1); do printf '%s;' "$b"; done; }
+ssid_odczyt() { # z keyfile: lista bajtow albo zwykly tekst (gdy NM przepisal plik)
+  local v n
+  v=$(sed -n 's/^ssid=//p' "$KEYF" | head -n1)
+  if [[ $v =~ ^([0-9]+\;)+$ ]]; then
+    for n in ${v//;/ }; do printf "\\$(printf '%03o' "$n")"; done; echo
+  else echo "$v"; fi
+}
+# wartosc tekstowa keyfile (GKeyFile): \ -> \\, spacja na poczatku/koncu -> \s
+psk_esc() { local e=${1//\\/\\\\}; case $e in " "*) e="\\s${e# }";; esac; case $e in *" ") e="${e% }\\s";; esac; printf '%s' "$e"; }
+
+zapisz_profil() { # SSID, PSK (zmienne globalne, nie srodowisko)
+  local t="$KEYF.tmp.$$"
+  mkdir -p "$(dirname "$KEYF")"; : > "$t"; chmod 600 "$t"
+  printf '%s\n' \
+    '[connection]' "id=$HS" 'type=wifi' 'autoconnect=true' 'autoconnect-priority=100' 'autoconnect-retries=0' '' \
+    '[wifi]' 'mode=ap' 'band=bg' "ssid=$(ssid_lista "$SSID")" 'powersave=2' '' \
+    '[wifi-security]' 'key-mgmt=wpa-psk' 'proto=rsn;' 'pairwise=ccmp;' 'group=ccmp;' "psk=$(psk_esc "$PSK")" '' \
+    '[ipv4]' 'method=shared' '' \
+    '[ipv6]' 'method=ignore' > "$t"
+  mv -f "$t" "$KEYF"
+}
+zamien() { # klucz nowa-cala-linia: zmienia tylko te jedna linie keyfile
+  local t="$KEYF.tmp.$$" l n=0
+  : > "$t"; chmod 600 "$t"
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in "$1="*) printf '%s\n' "$2"; n=$((n+1));; *) printf '%s\n' "$l";; esac
+  done < "$KEYF" > "$t"
+  [ "$n" = 1 ] || { rm -f "$t"; die "w profilu brak (albo jest wiecej niz jedna) linii $1= - bez zmian"; }
+  mv -f "$t" "$KEYF"
+}
+
+aktywne() { nmcli -t -f TYPE,DEVICE,NAME connection show --active 2>/dev/null || true; }
+hotspot_aktywny() { aktywne | grep -Eq ":$HS\$"; }
+domowe() { # UUID-y profili Wi-Fi poza hotspotem
+  local u t n lista
+  lista=$(nmcli -t -f UUID,TYPE,NAME connection show) || return 1
+  while IFS=: read -r u t n; do
+    case "$t" in wifi|802-11-wireless) [ "$n" = "$HS" ] || echo "$u";; esac
+  done <<< "$lista"
+}
+tryb_biezacy() {
+  if [ -f "$KEYF" ] && [ "$(nmcli -g connection.autoconnect connection show id "$HS" 2>/dev/null)" = yes ]; then echo kosciol; else echo dom; fi
+}
+
+# kroki przelaczania; bledy zwracane jawnie (wywolywane w if, gdzie set -e nie dziala)
+do_kosciol() {
+  local u v
+  mkdir -p "$STAN_DIR"; chmod 700 "$STAN_DIR"
+  for u in $(domowe); do
+    # zapis tylko raz (kolejne kosciol nie nadpisze oryginalu wartoscia "no")
+    if ! grep -q "^$u " "$STAN" 2>/dev/null; then
+      v=$(nmcli -g connection.autoconnect connection show uuid "$u") || return 1
+      case "$v" in yes|no) ;; *) return 1;; esac
+      echo "$u $v" >> "$STAN"
+    fi
+    nmcli connection modify uuid "$u" connection.autoconnect no || return 1
+  done
+  nmcli connection modify id "$HS" connection.autoconnect yes || return 1
+  nmcli -w "$CZEKAJ" connection up id "$HS" || return 1
+}
+HOMEYES=
+do_dom() {
+  local u v lista
+  nmcli connection modify id "$HS" connection.autoconnect no || return 1
+  nmcli connection down id "$HS" || true   # nieaktywny hotspot to nie blad
+  HOMEYES=
+  if [ -f "$STAN" ]; then
+    lista=$(cat "$STAN")
+    while read -r u v; do
+      if nmcli connection modify uuid "$u" connection.autoconnect "$v" </dev/null; then
+        [ "$v" != yes ] || HOMEYES="$HOMEYES $u"
+      else echo "profil $u: nie przywrocono autoconnect (usuniety?)"; fi
+    done <<< "$lista"
+    rm -f "$STAN"
+  else echo "brak $STAN - profile domowe zostaja z biezacym autoconnect"; fi
+  for u in $HOMEYES; do
+    ! nmcli -w 20 connection up uuid "$u" </dev/null || break
+  done
+}
+czekaj() { # kosciol|dom: do CZEKAJ s
+  local i=0 akt
+  while :; do
+    akt=$(aktywne)
+    if printf '%s\n' "$akt" | grep -Eq ":$HS\$"; then
+      [ "$1" != kosciol ] || return 0
+    elif [ "$1" = dom ]; then
+      [ -z "$HOMEYES" ] && return 0
+      ! printf '%s\n' "$akt" | grep -Eq '^(wifi|802-11-wireless):' || return 0
+    fi
+    [ "$i" -lt "$CZEKAJ" ] || return 1
+    i=$((i+1)); sleep 1
+  done
+}
+wykonaj() { # cel poprzedni; w procesie odlaczonym: przelacz, sprawdz, ewentualnie wycofaj
+  local cel=$1 prev=$2
+  log "przelaczanie: $prev -> $cel"
+  if "do_$cel" >> "$LOG" 2>&1 && czekaj "$cel"; then log "OK: tryb $cel"; return 0; fi
+  log "BLAD: tryb $cel nie powstal w ${CZEKAJ} s"
+  if [ "$prev" != "$cel" ]; then
+    log "wycofanie do trybu $prev"
+    if "do_$prev" >> "$LOG" 2>&1 && czekaj "$prev"; then log "wycofano do trybu $prev"
+    else log "WYCOFANIE NIEUDANE - sprawdz: nmcli connection show --active"; fi
+  fi
+  return 1
+}
+odlacz() { # cel poprzedni: uruchom wykonaj w jednostce systemd (przezyje zerwanie SSH)
+  systemd-run --no-block --collect --unit="cantio-tryb-$(date +%s)" --description="cantio-tryb $1" bash "$SELF" --wykonaj "$1" "$2" >/dev/null \
+    || die "nie udalo sie uruchomic przelaczenia w tle (systemd-run)"
+  echo "Przelaczanie dziala w tle. Wynik za ok. 30 s: sudo cantio-tryb  albo  sudo tail /var/log/cantio-tryb.log"
+}
+ostrzez() {
+  echo "UWAGA: karta Wi-Fi obsluguje jedna siec naraz. Jesli laczysz sie przez Wi-Fi (SSH), sesja zostanie zerwana." >&2
+  echo "Zmiana wykona sie w tle; gdy w ~${CZEKAJ} s docelowa siec nie powstanie, wroci poprzedni tryb." >&2
+  [ -z "${SSH_CONNECTION:-}" ] || { local o; printf 'Polaczono przez SSH. Kontynuowac? [t/N] ' >&2; read -r o || o=; [ "$o" = t ] || [ "$o" = T ] || die "przerwano, nic nie zmieniono"; }
+}
+zastosuj_aktywny() { # po zmianie hasla/nazwy: aktywny hotspot musi sie podniesc na nowo
+  nmcli connection reload || die "nmcli connection reload nie powiodl sie"
+  if hotspot_aktywny; then ostrzez; odlacz kosciol kosciol; else echo "Zapisano. Zadziala przy nastepnym wlaczeniu hotspotu."; fi
+}
+
+cmd_kosciol() {
+  local nowy= prev
+  prev=$(tryb_biezacy)
+  if [ ! -f "$KEYF" ]; then pytaj_ssid Cantio; pytaj_haslo; nowy=1; fi
+  ostrzez
+  if [ -n "$nowy" ]; then zapisz_profil; nmcli connection reload || die "nmcli connection reload nie powiodl sie"; fi
+  PSK=
+  odlacz kosciol "$prev"
+}
+cmd_dom() {
+  if [ ! -f "$KEYF" ]; then echo "Hotspot nie byl skonfigurowany - tryb dom, nic do zmiany."; return; fi
+  ostrzez
+  echo "Jesli sieci domowej nie ma w zasiegu (np. w kosciele), po ~${CZEKAJ} s wroci hotspot." >&2
+  odlacz dom "$(tryb_biezacy)"
+}
+cmd_haslo() {
+  [ -f "$KEYF" ] || die "brak profilu hotspotu - najpierw: sudo cantio-tryb kosciol"
+  pytaj_haslo
+  zamien psk "psk=$(psk_esc "$PSK")"; PSK=
+  zastosuj_aktywny
+}
+cmd_nazwa() {
+  [ -f "$KEYF" ] || die "brak profilu hotspotu - najpierw: sudo cantio-tryb kosciol"
+  if [ -n "${1:-}" ]; then SSID=$1; [ "${#SSID}" -ge 1 ] && [ "${#SSID}" -le 32 ] && ! [[ $SSID =~ [[:cntrl:]] ]] || die "nazwa sieci musi miec 1-32 bajty, bez znakow sterujacych"
+  else pytaj_ssid; fi
+  zamien ssid "ssid=$(ssid_lista "$SSID")"
+  zastosuj_aktywny
+}
+cmd_stan() {
+  local akt dev ip
+  echo "Tryb: $(tryb_biezacy)"
+  [ -f "$KEYF" ] || { echo "Hotspot: nie skonfigurowany (sudo cantio-tryb kosciol)"; return; }
+  echo "Nazwa sieci (SSID): $(ssid_odczyt)"
+  akt=$(aktywne)
+  if printf '%s\n' "$akt" | grep -Eq ":$HS\$"; then
+    echo "Hotspot: aktywny"
+    dev=$(printf '%s\n' "$akt" | awk -F: -v h="$HS" '$NF==h{print $2; exit}')
+    ip=$(nmcli -g IP4.ADDRESS device show "$dev" 2>/dev/null | head -n1 || true)
+    echo "Adres: ${ip%%[/|]*}"
+  else echo "Hotspot: nieaktywny"; fi
+}
+
+case "${1:-stan}" in
+  kosciol) cmd_kosciol ;;
+  dom) cmd_dom ;;
+  haslo) cmd_haslo ;;
+  nazwa) cmd_nazwa "${2:-}" ;;
+  stan) cmd_stan ;;
+  --wykonaj) case "${2:-} ${3:-}" in "kosciol kosciol"|"kosciol dom"|"dom kosciol"|"dom dom") wykonaj "$2" "$3" ;; *) die "zly cel" ;; esac ;;
+  *) die "uzycie: sudo cantio-tryb [kosciol|dom|haslo|nazwa [SSID]|stan]" ;;
+esac

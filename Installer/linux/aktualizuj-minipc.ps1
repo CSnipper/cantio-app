@@ -8,10 +8,10 @@
     Wszystko na koncie uzytkownika (bez sudo, /opt nietkniete). Bez hasel: logowanie kluczem SSH
     albo haslo wpisuje czlowiek. Blad = stop; ~/cantio zostaje nietkniete, dopoki nowa wersja nie
     rozpakowala sie w calosci i suma kontrolna sie zgadza.
-    PIERWSZA INSTALACJA: powstaje tez Cantio.Linux-instalacja.tar.gz (z install.sh). Rozpakuj ja
+    PIERWSZA INSTALACJA: powstaje tez Cantio.Linux-instalacja.tar.gz (z install.sh i cantio-tryb). Rozpakuj ja
     JAKO ROOT do /root/cantio-install (tar --no-same-permissions: tar z Windows zapisuje tryby 666/777)
     i uruchom stamtad: bash ./install.sh. Paczka aktualizacyjna
-    install.sh NIE zawiera (skrypt uruchamiany jako root nie moze lezec w katalogu uzytkownika).
+    install.sh ani cantio-tryb NIE zawiera (skrypt uruchamiany jako root nie moze lezec w katalogu uzytkownika).
 .PARAMETER Adres      Adres IP lub nazwa minipc.
 .PARAMETER Baza       Opcjonalnie: plik cantio.db do wgrania (program zatrzymany, kopia dotychczasowej bazy obok).
 .PARAMETER Uzytkownik Konto na minipc (domyslnie cantio).
@@ -71,12 +71,15 @@ $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
 if (-not (Test-Path $tar)) { $tar = 'tar' }
 & $tar -czf $paczka -C $pub .
 if ($LASTEXITCODE -ne 0) { throw 'tar nie powiodl sie' }
-# paczka pierwszej instalacji = aktualizacyjna + install.sh
-$t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install.sh')) -replace "`r`n", "`n"
-[IO.File]::WriteAllText((Join-Path $pub 'install.sh'), $t, $utf8)
+# paczka pierwszej instalacji = aktualizacyjna + install.sh + cantio-tryb (narzedzie hotspotu)
+$instalacyjne = 'install.sh', 'cantio-tryb'
+foreach ($n in $instalacyjne) {
+    $t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $n)) -replace "`r`n", "`n"
+    [IO.File]::WriteAllText((Join-Path $pub $n), $t, $utf8)
+}
 & $tar -czf $paczkaInst -C $pub .
 if ($LASTEXITCODE -ne 0) { throw 'tar (instalacyjna) nie powiodl sie' }
-Remove-Item -LiteralPath (Join-Path $pub 'install.sh')
+foreach ($n in $instalacyjne) { Remove-Item -LiteralPath (Join-Path $pub $n) }
 $hash = (Get-FileHash -LiteralPath $paczka -Algorithm SHA256).Hash.ToLower()
 Write-Host ("Paczka aktualizacyjna: {0} ({1:N1} MB, sha256 {2})" -f $paczka, ((Get-Item $paczka).Length / 1MB), $hash)
 Write-Host "Paczka 1. instalacji:  $paczkaInst  (jako root: tar --no-same-owner --no-same-permissions -xzf <paczka> -C /root/cantio-install; cd tam; bash ./install.sh)"
@@ -127,7 +130,7 @@ rm -rf "$APP.new"
 mkdir "$APP.new"
 if ! tar -xzf cantio-paczka.tar.gz -C "$APP.new"; then rm -rf "$APP.new"; echo 'BLAD: rozpakowanie nie powiodlo sie, ~/cantio bez zmian'; exit 1; fi
 if [ ! -f "$APP.new/Cantio.Linux" ] || [ ! -f "$APP.new/cantio-run.sh" ]; then rm -rf "$APP.new"; echo 'BLAD: paczka niekompletna, ~/cantio bez zmian'; exit 1; fi
-rm -f "$APP.new/install.sh"
+rm -f "$APP.new/install.sh" "$APP.new/cantio-tryb"
 chmod +x "$APP.new/Cantio.Linux" "$APP.new/cantio-run.sh"
 chmod -R go-w "$APP.new"
 if [ -n "$(pgrep -f "$PAT" || true)" ]; then PETLA=1; else PETLA=0; fi

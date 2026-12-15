@@ -64,3 +64,4 @@
 
 # skrypty powloki zawsze z LF (Linux)
 *.sh text eol=lf
+Installer/linux/cantio-tryb text eol=lf
