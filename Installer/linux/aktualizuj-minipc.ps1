@@ -138,6 +138,9 @@ if [ "$BAZA" = 1 ]; then
   pkill -TERM -x Cantio.Linux || true
   for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Cantio.Linux >/dev/null || break; sleep 1; done
   if pgrep -x Cantio.Linux >/dev/null; then echo 'BLAD: program sie nie zatrzymal, baza nie wgrana'; exit 1; fi
+  # stary nadzorca musi zniknac przed start_loop (inaczej flock nowego uzna go za dzialajacego i nowy nie wystartuje)
+  for i in 1 2 3 4 5 6 7 8 9 10; do [ -z "$(pgrep -f "$PAT" || true)" ] && break; sleep 1; done
+  if [ -n "$(pgrep -f "$PAT" || true)" ]; then echo 'BLAD: stara petla nie zakonczyla sie, baza nie wgrana'; exit 1; fi
   mkdir -p "$DATA"; chmod 700 "$DATA"
   # kopia razem z plikami towarzyszacymi (Cantio na dzis nie uzywa WAL, ale kopia jest kompletna w obu przypadkach)
   K="$DATA/kopie-przed-aktualizacja/$(date +%Y%m%d-%H%M%S)"

@@ -35,12 +35,12 @@ internal sealed class App : Application
 
             // Zamykanie: Ctrl+Q zawsze; Esc tylko w oknie próbnym albo gdy nie ma projekcji (komunikat błędu).
             // Pojedynczy Esc w pełnym ekranie nic nie robi, żeby przypadkowe naciśnięcie nie zgasiło projekcji.
-            // Ekran błędu: Esc = "stop" (kod 10), bo kod 0 kazałby pętli cantio-run.sh uruchamiać program w kółko z tym samym błędem.
+            // Ekran błędu (Startup.Failed, nie samo !Running - to też zwykły rozruch/migracja): Esc = "stop" (kod 10), bo kod 0 kazałby pętli cantio-run.sh uruchamiać program w kółko z tym samym błędem.
             window.KeyDown += (_, e) =>
             {
                 bool quit = e.Key == Key.Q && e.KeyModifiers.HasFlag(KeyModifiers.Control);
                 bool esc = e.Key == Key.Escape && (Program.Windowed || !Startup.Running);
-                if (quit || (esc && !Startup.Running)) desktop.Shutdown(Startup.StopExitCode); // kod 10 = "stop": pętla cantio-run.sh kończy pracę
+                if (quit || (esc && Startup.Failed)) desktop.Shutdown(Startup.StopExitCode); // kod 10 = "stop": pętla cantio-run.sh kończy pracę
                 else if (esc) window.Close();
             };
 

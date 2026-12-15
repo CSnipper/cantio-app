@@ -156,6 +156,13 @@ public static class MaintenanceOps
     /// </summary>
     public static void RestoreDatabase(string sourcePath)
     {
+        if (DeferRestore)
+        {
+            // Przywrócenie odroczone (Linux): ClearAllPools zamyka tylko bezczynne połączenia, a transakcja w toku
+            // zostawiłaby dziennik ze stronami starej bazy obok nowej. Podmiana przy następnym starcie, przed otwarciem bazy.
+            CopyDurable(sourcePath, PendingRestorePath());
+            return;
+        }
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         // Najpierw plik tymczasowy obok bazy i dopiero podmiana: nieudane kopiowanie nie zostawia ściętej bazy.
         // Dzienniki starej bazy (-wal/-shm/-journal) kasujemy PRZED podmianą: SQLite odtworzyłby je na nowej bazie.
@@ -163,11 +170,52 @@ public static class MaintenanceOps
         var tmp = db + ".restore.tmp";
         try
         {
-            File.Copy(sourcePath, tmp, overwrite: true);
+            CopyDurable(sourcePath, tmp);
             foreach (var s in new[] { "-wal", "-shm", "-journal" }) File.Delete(db + s);
             File.Move(tmp, db, overwrite: true);
         }
         finally { try { File.Delete(tmp); } catch { } }
+    }
+
+    /// <summary>true = <see cref="RestoreDatabase"/> tylko zapisuje <c>cantio.db.restore-pending</c> (podmiana w <see cref="ApplyPendingRestore"/>). WPF: false.</summary>
+    public static bool DeferRestore { get; set; }
+
+    private static string PendingRestorePath() => AppPaths.DbPath + ".restore-pending";
+
+    /// <summary>Kopia z wymuszonym zapisem na dysk, żeby nagłe wyłączenie nie zostawiło ściętego pliku pod docelową nazwą.</summary>
+    private static void CopyDurable(string source, string target)
+    {
+        var tmp = target + ".part";
+        try
+        {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var output = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(true);
+            }
+            File.Move(tmp, target, overwrite: true);
+        }
+        catch { try { File.Delete(tmp); } catch { } throw; }
+    }
+
+    /// <summary>
+    /// Start programu, PRZED pierwszym otwarciem bazy (i po kopii startowej, która zabezpiecza stan sprzed podmiany):
+    /// podmienia bazę na <c>.restore-pending</c> i kasuje dzienniki starej bazy. Zwraca null (nic do roboty),
+    /// "ok" albo tekst błędu (plik oczekujący nie jest bazą SQLite = usunięty, baza nietknięta).
+    /// </summary>
+    public static string? ApplyPendingRestore(string dbPath)
+    {
+        var pending = dbPath + ".restore-pending";
+        if (!File.Exists(pending)) return null;
+        try
+        {
+            if (!LooksLikeSqliteDatabase(pending)) { File.Delete(pending); return "Oczekujące przywrócenie bazy odrzucone: plik nie jest bazą SQLite."; }
+            foreach (var s in new[] { "-wal", "-shm", "-journal" }) File.Delete(dbPath + s);
+            File.Move(pending, dbPath, overwrite: true);
+            return "ok";
+        }
+        catch (Exception ex) { return $"Oczekujące przywrócenie bazy nie powiodło się: {ex.Message}"; }
     }
 
     /// <summary>Wpis archiwum, który wychodzi poza katalog docelowy — import jest wtedy ODRZUCANY w całości.</summary>

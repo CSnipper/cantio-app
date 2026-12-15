@@ -323,7 +323,10 @@ public static class PilotSystemSettings
 
     /// <summary>Wymaganie PIN-u — domyślnie WŁĄCZONE, dokładnie jak czyta to <c>RemoteControlViewModel.InitAsync</c>.</summary>
     private static bool ReadRequirePin(DatabaseService db) =>
-        db.GetSettingSync(KeyPilotRequirePin) != "0";
+        ForceRequirePin || db.GetSettingSync(KeyPilotRequirePin) != "0";
+
+    /// <summary>Gospodarz, który wymusza PIN niezależnie od bazy (Linux): Pilot ma widzieć to, co robi serwer. WPF: false.</summary>
+    public static bool ForceRequirePin { get; set; }
 
     private static int ReadPilotPort(DatabaseService db) =>
         int.TryParse(db.GetSettingSync(KeyPilotPort), NumberStyles.Integer,
@@ -520,7 +523,7 @@ public static class PilotSystemSettings
             };
             if (key == KeyPilotPort && PortTrialArm is { } arm && PilotServer?.IsRunning() == true &&
                 int.Parse(value, CultureInfo.InvariantCulture) != portBefore)
-                await arm(portBefore);
+                await arm(trial.PreviousPort ?? portBefore);   // druga zmiana w trakcie próby: ślad = port sprzed PIERWSZEJ
             await db.SaveSettingAsync(key, value);
 
             if (key == KeyDiocese)         dioceseChanged    = before != value;

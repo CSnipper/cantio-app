@@ -11,7 +11,9 @@ STOP_CODE=10                         # "stop" (Ctrl+Q) kończy pętlę
 
 LOGDIR="${XDG_DATA_HOME:-$HOME/.local/share}/Cantio"
 LOG="$LOGDIR/cantio-run.log"
-mkdir -p "$LOGDIR"
+mkdir -p "$LOGDIR" 2>/dev/null
+# katalog logu tylko do odczytu: program i tak ma wystartować (log idzie wtedy donikąd)
+if ! : >> "$LOG" 2>/dev/null; then LOG=/dev/null; fi
 
 log() {
   printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"
@@ -24,8 +26,14 @@ log() {
 
 # jeden nadzorca na użytkownika: drugi (np. autostart + ręczne uruchomienie) kończy się od razu
 if command -v flock >/dev/null 2>&1; then
-  exec 9>"$LOGDIR/cantio-run.lock"
-  flock -n 9 || { log "nadzorca już działa - koniec"; exit 0; }
+  # brak możliwości otwarcia pliku blokady (katalog tylko do odczytu itp.) = jedziemy bez blokady, NIE "już działa"
+  if { exec 9>>"$LOGDIR/cantio-run.lock"; } 2>/dev/null; then
+    flock -n 9; frc=$?
+    if [ "$frc" -eq 1 ]; then log "nadzorca już działa - koniec"; exit 0
+    elif [ "$frc" -ne 0 ]; then log "flock zawiódł (kod $frc) - bez blokady nadzorcy"; fi
+  else
+    log "nie można otworzyć pliku blokady nadzorcy - bez blokady"
+  fi
 else
   log "brak flock w systemie - bez blokady nadzorcy"
 fi

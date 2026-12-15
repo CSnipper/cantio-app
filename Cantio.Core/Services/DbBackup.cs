@@ -91,14 +91,16 @@ public static partial class DbBackup
     public static IReadOnlyList<string> SelectObsolete(IEnumerable<string> fileNames, int keep = KeepCount)
         => SelectObsoleteWith(NamePattern(), fileNames, keep);
 
-    private static IReadOnlyList<string> SelectObsoleteWith(Regex pattern, IEnumerable<string> fileNames, int keep)
+    /// <param name="byCounter">true = kolejność po liczniku z nazwy (kopie startowe: data zależy od zegara, który na minipc bez baterii RTC bywa cofnięty); false = po dacie, potem liczniku.</param>
+    private static IReadOnlyList<string> SelectObsoleteWith(Regex pattern, IEnumerable<string> fileNames, int keep, bool byCounter = false)
     {
         if (keep < 0) keep = 0;
         var ours = fileNames
             .Where(n => n is not null)
             .Select(n => (Name: n, Key: OrderKey(pattern, n)))
             .Where(x => x.Key is not null)
-            .OrderByDescending(x => x.Key!.Value.Day)
+            .OrderByDescending(x => byCounter ? x.Key!.Value.Index : 0)
+            .ThenByDescending(x => x.Key!.Value.Day)
             .ThenByDescending(x => x.Key!.Value.Index)
             .ThenByDescending(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -165,14 +167,15 @@ public static partial class DbBackup
     private static partial Regex StartNamePattern();
 
     /// <summary>
-    /// Nazwa kopii startowej. Licznik = największy dzisiejszy + 1 (a nie "pierwszy wolny"): po rotacji pierwsze
-    /// numery znikają i "pierwszy wolny" dałby nazwę NAJSTARSZĄ, którą rotacja od razu skasowałaby wraz z nową kopią.
+    /// Nazwa kopii startowej. Licznik jest GLOBALNY: największy wśród wszystkich kopii startowych + 1, niezależnie od daty
+    /// (a nie "pierwszy wolny"; po rotacji pierwsze numery znikają). Rotacja i "najnowsza" idą po liczniku, bo data z zegara
+    /// bywa cofnięta; data w nazwie jest tylko dla człowieka.
     /// </summary>
     public static string BuildStartName(DateTime now, IEnumerable<string>? existingNames = null)
     {
         var day = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var max = (existingNames ?? []).Select(n => OrderKey(StartNamePattern(), n))
-            .Where(k => k is not null && k.Value.Day.Date == now.Date).Select(k => k!.Value.Index).DefaultIfEmpty(0).Max();
+            .Where(k => k is not null).Select(k => k!.Value.Index).DefaultIfEmpty(0).Max();
         return max == 0 ? $"{StartPrefix}{day}.db" : $"{StartPrefix}{day}-{max + 1}.db";
     }
 
@@ -180,7 +183,7 @@ public static partial class DbBackup
         => fileName is not null && OrderKey(StartNamePattern(), fileName) is not null;
 
     public static IReadOnlyList<string> SelectObsoleteStart(IEnumerable<string> fileNames, int keep = StartKeepCount)
-        => SelectObsoleteWith(StartNamePattern(), fileNames, keep);
+        => SelectObsoleteWith(StartNamePattern(), fileNames, keep, byCounter: true);
 
     /// <summary>
     /// Kopia bazy przy starcie programu i rotacja do <see cref="StartKeepCount"/>. Zwraca ścieżkę kopii
@@ -193,12 +196,15 @@ public static partial class DbBackup
             if (!File.Exists(dbPath)) return null;
             var dir = Path.GetDirectoryName(Path.GetFullPath(dbPath))!;
             Checkpoint(dbPath);
+            foreach (var orphan in Directory.EnumerateFiles(dir, "cantio.backup-*.db.tmp*"))   // pozostałość po przerwanej kopii
+                try { File.Delete(orphan); } catch { }
 
             // Baza bez zmian od ostatniej kopii startowej = nie robimy kolejnej: seria restartów (pętla cantio-run.sh)
-            // wypchnęłaby inaczej z 5 kopii tę sprzed ewentualnej pomyłki. "Ostatnia" = czas zapisu pliku
-            // (kopiujemy strumieniem, więc to chwila wykonania kopii), nie data z nazwy - ta zależy od zegara.
+            // wypchnęłaby inaczej z 5 kopii tę sprzed ewentualnej pomyłki. "Ostatnia" = największy
+            // licznik w nazwie (nie data - ta zależy od zegara, który bywa cofnięty).
             var newest = Directory.EnumerateFiles(dir, "*.db").Where(f => IsStartBackup(Path.GetFileName(f)))
-                .OrderByDescending(f => File.GetLastWriteTimeUtc(f)).ThenByDescending(f => OrderKey(StartNamePattern(), Path.GetFileName(f)))
+                .OrderByDescending(f => OrderKey(StartNamePattern(), Path.GetFileName(f))!.Value.Index)
+                .ThenByDescending(f => OrderKey(StartNamePattern(), Path.GetFileName(f))!.Value.Day)
                 .FirstOrDefault();
             if (newest != null && !Sidecars.Any(s => File.Exists(dbPath + s)) && SameContent(dbPath, newest))
             {
@@ -237,15 +243,20 @@ public static partial class DbBackup
                 input.CopyTo(output);
                 output.Flush(true);
             }
+            // pliki towarzyszące też przez tmp i przenoszone po .db
             foreach (var s in Sidecars)
-                if (File.Exists(source + s)) File.Copy(source + s, target + s, overwrite: true);
+                if (File.Exists(source + s)) File.Copy(source + s, tmp + s, overwrite: true);
             File.Move(tmp, target, overwrite: false);
+            foreach (var s in Sidecars)
+            {
+                if (File.Exists(tmp + s)) File.Move(tmp + s, target + s, overwrite: true);
+                else if (File.Exists(target + s)) File.Delete(target + s);   // nie ma przy źródle = nie ma przy kopii
+            }
         }
         catch
         {
             try { File.Delete(tmp); } catch { }
-            if (!File.Exists(target))
-                foreach (var s in Sidecars) try { File.Delete(target + s); } catch { }
+            foreach (var s in Sidecars) try { File.Delete(tmp + s); } catch { }
             throw;
         }
     }

@@ -21,6 +21,9 @@ internal static class Startup
     /// <summary>true = projekcja i serwer działają (wtedy Esc w pełnym ekranie nie zamyka).</summary>
     public static bool Running { get; private set; }
 
+    /// <summary>true = pokazany ekran błędu startu (Esc kończy kodem "stop"); samo <c>!Running</c> bywa też zwykłym rozruchem.</summary>
+    public static bool Failed { get; private set; }
+
     private static ProjectionCanvas _canvas = null!;
     private static Window? _window;
     private static RemoteControlServer? _server;
@@ -53,6 +56,7 @@ internal static class Startup
     {
         AppLog.Write("Linux", message.Replace("\n", " "));
         Running = false; // Esc zamyka program także w pełnym ekranie
+        Failed = true;
         _canvas.SetOverlay(message + "\n\nEsc zatrzymuje program (Alt+F4 zamyka go, ale pętla nadzorcza uruchomi go ponownie).");
     }
 
@@ -78,6 +82,10 @@ internal static class Startup
         // D5: kopia przy każdym starcie, przed migracjami; nieudana nie blokuje startu.
         if (DbBackup.CreateAtStart(dbPath) == null)
             AddNotice("Nie udało się zrobić kopii bazy przy starcie (szczegóły w logu).");
+
+        // Przywracanie bazy z Pilota jest odroczone (restart kodem 3): podmiana PO kopii startowej (zabezpiecza stan sprzed), PRZED otwarciem bazy.
+        var restored = MaintenanceOps.ApplyPendingRestore(dbPath);
+        if (restored != null) AddNotice(restored == "ok" ? "Baza przywrócona z kopii (zlecenie z Pilota)." : restored);
 
         List<string> applied, known, pending;
         await using (var ctx = new CantioDbContext())
@@ -110,6 +118,7 @@ internal static class Startup
         AppLog.Write("Linux", $"app_mode w bazie = \"{mode}\" - zignorowane (Linux: zawsze projekcja + serwer Pilota)");
         AppMode.Initialize(AppModeKind.Server);
         PilotSystemSettings.ForcedMode = AppModeKind.Server;
+        MaintenanceOps.DeferRestore = true;   // restore_db z Pilota: podmiana przy następnym starcie (zob. ApplyPendingRestore)
         // Autostart robi instalator (autostart Openboxa) - wartość stała true, zapis = unavailable.
         PilotSystemSettings.RunOnStartup = new PilotSystemSettings.RunOnStartupPort(() => true, _ => { }, Writable: false);
 
@@ -143,6 +152,7 @@ internal static class Startup
 
     private static async Task StartServerAsync(DatabaseService db, ProjectionSession session)
     {
+        PilotSystemSettings.ForceRequirePin = true;   // Pilot ma widzieć to, co robi serwer (zawsze PIN)
         var server = _server = new RemoteControlServer();
         // Próba portu niepotwierdzona przed zamknięciem programu (D3): wraca poprzedni port, klucz znika.
         if (PilotPortTrial.RestoreOnStart(await db.GetSettingAsync(PilotPortTrial.Key)) is int restoredPort)
@@ -298,7 +308,12 @@ internal static class Startup
         });
         if (choice.Message != null)
         {
-            if (choice.Port == null) { _serverFailure = choice.Message; AppLog.Write("Linux", choice.Message); }   // serwera nie ma - to awaria, nie uwaga
+            if (choice.Port == null)
+            {
+                // serwera nie ma = minipc bez klawiatury nieosiągalny: wyjście kodem 3, pętla podniesie program (po serii awarii z pauzą)
+                _serverFailure = choice.Message; AppLog.Write("Linux", choice.Message + " - restart.");
+                RequestRestart();
+            }
             else AddNotice(choice.Message);
         }
         if (choice.Port is not int port2) return;

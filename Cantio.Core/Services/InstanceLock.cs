@@ -31,8 +31,11 @@ public static class InstanceLock
         try
         {
             if (!Directory.Exists(dir)) return (true, null);
-            var fs = new FileStream(Path.Combine(dir, FileName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            return (true, fs);
+            var path = Path.Combine(dir, FileName);
+            try { return (true, new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)); }
+            // Plik blokady cudzy (np. roota, 644): do zapisu nie wejdziemy, ale blokada działa też na uchwycie tylko do odczytu.
+            catch (UnauthorizedAccessException) when (File.Exists(path))
+            { return (true, new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)); }
         }
         catch (IOException ex) when (IsLockConflict(ex)) { return (false, null); }
         catch (Exception ex)

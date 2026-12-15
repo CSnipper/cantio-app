@@ -68,19 +68,23 @@ public sealed class PilotAdminCommands
 
         server.SystemSettingsCommandRequested += async (ws, raw) =>
         {
+            PilotSystemSettings.Result result;
+            int expiry = 0;
+            // Pod bramką tylko stan próby i baza; wysyłka do telefonu dopiero po zwolnieniu (wolny telefon nie może opóźnić wygasania próby).
             await _trialGate.WaitAsync();
             try
             {
-                var result = await PilotSystemSettings.HandleAsync(db, raw, Screens(), _trial);
-                await ApplyResultAsync(result, ws);
+                result = await PilotSystemSettings.HandleAsync(db, raw, Screens(), _trial);
+                await SyncTrialKeyAsync();
                 // Odliczanie: budzik „głupi" — po przebudzeniu pyta maszynę próby (przedłużenie lub potwierdzenie = nic do roboty).
-                if (result.ApplyScreen != null && _trial.IsScreenPending(DateTime.UtcNow))
-                    ScheduleExpiry(SystemSettingsTrial.DefaultSeconds + 1);
-                if (result.ApplyPort != null && _trial.IsPortPending(DateTime.UtcNow))
-                    ScheduleExpiry(SystemSettingsTrial.PortSeconds + 1);
+                if (result.ApplyScreen != null && _trial.IsScreenPending(DateTime.UtcNow)) expiry = SystemSettingsTrial.DefaultSeconds + 1;
+                if (result.ApplyPort != null && _trial.IsPortPending(DateTime.UtcNow)) expiry = SystemSettingsTrial.PortSeconds + 1;
             }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda ustawień systemowych: {ex.Message}"); }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda ustawień systemowych: {ex.Message}"); return; }
             finally { _trialGate.Release(); }
+            try { await DeliverAsync(result, ws); }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Odpowiedź ustawień systemowych: {ex.Message}"); }
+            if (expiry > 0) ScheduleExpiry(expiry);
         };
 
         server.MaintenanceCommandRequested += async (ws, raw) =>
@@ -149,18 +153,22 @@ public sealed class PilotAdminCommands
         await _server.SendToClientAsync(ws, PilotDevices.BuildDevicesJson(_devices.SnapshotForRemote()));
     }
 
-    private async Task ApplyResultAsync(PilotSystemSettings.Result result, WebSocket? ws = null)
+    /// <summary>
+    /// Ślad próby portu w bazie (wołać pod <c>_trialGate</c>, PRZED wysyłką odpowiedzi): uzbrojona → poprzedni port
+    /// (przy zmianie portu zapisany już wcześniej, przed samym <c>pilot_port</c> — zob. PilotSystemSettings.PortTrialArm),
+    /// rozbrojona (potwierdzenie/cofnięcie/wygaśnięcie) → klucz znika.
+    /// </summary>
+    private async Task SyncTrialKeyAsync()
     {
-        // Ślad próby portu w bazie: uzbrojona → poprzedni port (zapisywany PRZED odpowiedzią i, przy zmianie portu,
-        // jeszcze przed zapisem samego portu — zob. PilotSystemSettings.PortTrialArm), rozbrojona (potwierdzenie/cofnięcie/
-        // wygaśnięcie) → klucz znika DOPIERO po wysłaniu odpowiedzi.
         var armed = PilotPortTrial.KeyValue(_trial);
         if (armed != null) await _db.SaveSettingAsync(PilotPortTrial.Key, armed);
+        else if (await _db.GetSettingAsync(PilotPortTrial.Key) != null) await _db.DeleteSettingAsync(PilotPortTrial.Key);
+    }
 
+    private async Task DeliverAsync(PilotSystemSettings.Result result, WebSocket? ws = null)
+    {
         if (result.Response != null && ws != null) await _server.SendToClientAsync(ws, result.Response);
         if (result.Broadcast != null) await _server.BroadcastJsonAsync(result.Broadcast);
-
-        if (armed == null && await _db.GetSettingAsync(PilotPortTrial.Key) != null) await _db.DeleteSettingAsync(PilotPortTrial.Key);
 
         // Port i odpięcie urządzeń DOPIERO TERAZ — zrywają połączenia, a ack i broadcast muszą zdążyć wyjść wcześniej.
         if (result.ApplyPort is int newPort && PilotSystemSettings.PilotServer is { } ps)
@@ -180,9 +188,16 @@ public sealed class PilotAdminCommands
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(seconds));
+            PilotSystemSettings.Result result;
             await _trialGate.WaitAsync();
-            try { await ApplyResultAsync(await PilotSystemSettings.ExpireTrialAsync(_db, Screens(), _trial)); }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Cofnięcie próbnej zmiany: {ex.Message}"); }
+            try
+            {
+                result = await PilotSystemSettings.ExpireTrialAsync(_db, Screens(), _trial);
+                await SyncTrialKeyAsync();
+            }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Cofnięcie próbnej zmiany: {ex.Message}"); return; }
             finally { _trialGate.Release(); }
+            try { await DeliverAsync(result); }
+            catch (Exception ex) { AppLog.Write("Pilot", $"Cofnięcie próbnej zmiany: {ex.Message}"); }
         });
 }
