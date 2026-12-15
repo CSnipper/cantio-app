@@ -366,26 +366,17 @@ public partial class MainWindow : Window
 
         // Musi powstać PRZED handlerami okna na _vm (niżej) — rozgłoszenie startuje przed przewinięciem listy.
         var pilot = new PilotSessionController(_remoteControl.Server, _vm, a => Dispatcher.Invoke(a));
-        _remoteControl.SetlistRemoveRequested += idx =>
-            Dispatcher.Invoke(() =>
-            {
-                if (idx >= 0 && idx < _vm.SetlistItems.Count)
-                    _vm.RemoveFromSetlistCommand.Execute(_vm.SetlistItems[idx]);
-            });
-        _remoteControl.SetlistMoveRequested += (from, to) =>
-            Dispatcher.Invoke(() =>
-            {
-                if (from >= 0 && to >= 0 &&
-                    from < _vm.SetlistItems.Count && to < _vm.SetlistItems.Count &&
-                    from != to)
-                    _vm.SetlistItems.Move(from, to);
-            });
-        _remoteControl.SetlistAddRequested += songId =>
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                var song = await db.GetSongWithVersesAsync(songId);
-                if (song != null) _vm.AddToSetlistCommand.Execute(song);
-            });
+        var hostCallbacks = new PilotHostCallbacks
+        {
+            PinnedCaptions   = BuildPinnedCaptions,
+            ApplyExternalPin = (id, pinned) => _vm.ApplyExternalPinAsync(id, pinned),
+            SetlistDeleted   = id => _vm.OnSetlistDeletedExternallyAsync(id),
+            // „Przypnij tydzień" z Pilota: dialogu podsumowania NIE pokazujemy — komenda dostaje go ackiem.
+            PinNextWeek      = () => _vm.PinNextWeekAsync(announce: false),
+        };
+        // Zmiany bieżącego zestawu, zestawy z bazy i przypinanie — Core (ta sama klasa co na Linuxie).
+        _ = new PilotHostCommands(_remoteControl.Server, db, _vm, f => Dispatcher.InvokeAsync(f).Task.Unwrap(), pilot, hostCallbacks);
+
         // Gest „w lewo" na liście PIEŚNI w Pilocie tabletowym = odpowiednik oka 👁 w oknie Cantio:
         // pieśń ląduje NA EKRANIE, ale NIE w zestawie (i nie rusza podświetlenia pozycji zestawu).
         _remoteControl.ShowSongRequested += songId =>
@@ -394,71 +385,6 @@ public partial class MainWindow : Window
                 var song = await db.GetSongWithVersesAsync(songId);
                 if (song != null) _vm.DisplaySongCommand.Execute(song);
             });
-        _remoteControl.SetlistClearRequested += () =>
-            _ = Dispatcher.InvokeAsync(() => _vm.ClearSetlistCommand.Execute(null));
-
-        _remoteControl.SetlistRestoreRequested += (items, activeIndex) =>
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                _vm.ClearSetlistCommand.Execute(null);
-                foreach (var entry in items)
-                {
-                    // Tekst jednorazowy wraca z pełną treścią (tą samą ścieżką co przycisk 📝),
-                    // pieśń po ID.
-                    if (entry.IsText)
-                    {
-                        _vm.ApplyTextItem(null, entry.CustomTitle, entry.CustomText);
-                        continue;
-                    }
-                    // Obrazek (v1.69) wraca, o ile desktop MA jego plik — telefon przysyła sam ref.
-                    // Brak pliku = pozycja pomijana bez błędu (zestaw mógł powstać na innym PC).
-                    if (entry.IsImage)
-                    {
-                        if (PilotImages.RefExists(entry.ImageRef))
-                            _vm.ApplyImageItem(entry.ImageRef!, insertAfterSelected: false);
-                        else
-                            AppLog.Write("Pilot",
-                                $"Wczytanie zestawu: pozycja-obrazek pominięta, brak pliku „{entry.ImageRef}”");
-                        continue;
-                    }
-                    var song = await db.GetSongWithVersesAsync(entry.Id);
-                    if (song != null) _vm.AddToSetlistCommand.Execute(song);
-                }
-                // AddToSetlist zostawia aktywną OSTATNIĄ dodaną pieśń (funkcja z v1.49);
-                // aktywna ma być ta podświetlona na telefonie, a bez activeIndex — pierwsza.
-                var idx = SetlistRestore.ResolveActiveIndex(activeIndex, _vm.SetlistItems.Count);
-                if (idx >= 0) _vm.DisplaySetlistItemCommand.Execute(_vm.SetlistItems[idx]);
-            });
-
-        _remoteControl.GetSetlistsRequested += async ws =>
-        {
-            try
-            {
-                await _remoteControl.SendToClientAsync(ws, await PilotSetlistSync.BuildSetlistsJsonAsync(db));
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"get_setlists: {ex.Message}"); }
-        };
-
-        _remoteControl.GetSetlistDetailRequested += async (ws, setlistId) =>
-        {
-            try
-            {
-                var detail = await db.GetSetlistDetailAsync(setlistId);
-                if (detail == null) return;
-                var json = System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    type      = "setlist_detail",
-                    id        = detail.Value.Id,
-                    name      = detail.Value.Name,
-                    group     = detail.Value.Group ?? "",
-                    updatedAt = detail.Value.UpdatedAt,
-                    songs     = PilotSetlistItems.ToJsonArray(detail.Value.Songs)
-                });
-                await _remoteControl.SendToClientAsync(ws, json);
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"get_setlist_detail: {ex.Message}"); }
-        };
-
         _remoteControl.SetlistSyncPushRequested += async (ws, rawJson) =>
         {
             try
@@ -473,31 +399,6 @@ public partial class MainWindow : Window
                                       (ex.InnerException != null ? $" | wewnętrzny: {ex.InnerException.Message}" : ""));
             }
         };
-
-        _remoteControl.SetlistDeleteRequested += async (ws, setlistId) =>
-        {
-            try
-            {
-                var (json, existed) = await PilotSetlistSync.HandleDeleteAsync(db, setlistId);
-                if (existed)
-                    _ = Dispatcher.InvokeAsync(async () =>
-                        await _vm.OnSetlistDeletedExternallyAsync(setlistId));
-                await _remoteControl.SendToClientAsync(ws, json);
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"setlist_delete: {ex.Message}"); }
-        };
-
-        _remoteControl.OpenSetlistRequested += (ws, setlistId) =>
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                try
-                {
-                    var setlist = await db.GetSetlistWithItemsAsync(setlistId);
-                    if (setlist == null) return;
-                    await _vm.LoadPinnedSetlistCommand.ExecuteAsync(setlist);
-                }
-                catch (Exception ex) { AppLog.Write("Pilot", $"open_setlist: {ex.Message}"); }
-            });
 
         _remoteControl.SyncPushRequested += async (ws, rawJson) =>
         {
@@ -608,44 +509,9 @@ public partial class MainWindow : Window
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda kategorii/grup: {ex.Message}"); }
         };
 
-        // ─── Przypinanie zestawów (panel PRZYPIĘTE) ───
-        // Stan jest wspólny: komenda z Pilota zmienia bazę i wraca do WSZYSTKICH klientów jako
-        // `setlist_pinned`, a okno Cantio odświeża panel tą samą metodą co po kliknięciu pinezki.
-        _remoteControl.SetlistPinCommandRequested += async (ws, raw) =>
-        {
-            try
-            {
-                var result = await PilotSetlistPin.HandleAsync(db, raw);
-                if (result.Response  != null) await _remoteControl.SendToClientAsync(ws, result.Response);
-                if (result.Broadcast != null) await _remoteControl.BroadcastJsonAsync(result.Broadcast);
-                if (result.Changed)
-                    _ = Dispatcher.InvokeAsync(async () =>
-                    {
-                        try { await _vm.ApplyExternalPinAsync(result.DesktopId, result.Pinned); }
-                        catch (Exception ex) { AppLog.Write("Pilot", $"Odświeżenie PRZYPIĘTYCH: {ex.Message}"); }
-                    });
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda przypięcia: {ex.Message}"); }
-        };
-
         // Pinezka kliknięta w oknie Cantio → ten sam komunikat do Pilotów (jeden builder, dwie ścieżki).
         _vm.SetlistPinChanged += (setlistId, pinned, weekly) =>
             _ = _remoteControl.BroadcastJsonAsync(PilotSetlistPin.BuildPinnedJson(setlistId, pinned, weekly));
-
-        // ─── „Przypnij tydzień" z Pilota ───
-        // Ta sama metoda co przycisk w oknie (PilotPinWeek.RunAsync pod spodem), więc UI desktopu
-        // odświeża się po drodze, a piny lecą istniejącymi broadcastami `setlist_pinned`.
-        // Dialogu podsumowania NIE pokazujemy — komenda dostaje go ackiem.
-        _remoteControl.PinNextWeekRequested += async ws =>
-        {
-            try
-            {
-                var result = await Dispatcher.InvokeAsync(() => _vm.PinNextWeekAsync(announce: false))
-                                             .Task.Unwrap();
-                await _remoteControl.SendToClientAsync(ws, PilotPinWeek.BuildAckJson(result));
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda przypnij tydzień: {ex.Message}"); }
-        };
 
         // Podpisy obchodów pod przypiętymi zestawami — JEDEN komunikat po każdym przeładowaniu
         // listy PRZYPIĘTE (pin, unpin, przypnij tydzień, zmiana diecezji, import).

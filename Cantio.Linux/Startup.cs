@@ -145,6 +145,32 @@ internal static class Startup
 
         var pilot = new PilotSessionController(server, session, a => Dispatcher.UIThread.Invoke(a));
 
+        // Podpisy obchodów pod przypiętymi zestawami: przeliczane przy zmianie przypięć i przy każdym połączeniu klienta.
+        var captions = new List<KeyValuePair<int, string>>();
+        async Task ReloadPinnedAsync(bool broadcast)
+        {
+            var list = await db.GetPinnedSetlistsAsync();
+            var map = PinnedCelebrations.Build(list.Select(s => new PinnedCelebrations.PinnedRef(s.Id, s.Name)),
+                DateOnly.FromDateTime(DateTime.Today), PilotPinWeek.Days, await PilotPinWeek.DioceseAsync(db));
+            captions = list.Where(s => map.ContainsKey(s.Id)).Select(s => new KeyValuePair<int, string>(s.Id, map[s.Id])).ToList();
+            if (broadcast) _ = server.BroadcastJsonAsync(PilotPinWeek.BuildCelebrationsJson(captions));
+        }
+        var callbacks = new PilotHostCallbacks
+        {
+            PinnedCaptions   = () => captions,
+            ApplyExternalPin = (_, _) => ReloadPinnedAsync(broadcast: true),
+            SetlistDeleted   = id => { session.DetachSetlist(id); return ReloadPinnedAsync(broadcast: true); },
+            PinNextWeek      = async () =>
+            {
+                var result = await PilotPinWeek.RunAsync(db, DateOnly.FromDateTime(DateTime.Today), await PilotPinWeek.DioceseAsync(db));
+                foreach (var id in result.ChangedIds.Concat(result.AlsoBroadcastIds))
+                    _ = server.BroadcastJsonAsync(PilotSetlistPin.BuildPinnedJson(id, true, result.WeeklyIds.Contains(id)));
+                await ReloadPinnedAsync(broadcast: true);
+                return result;
+            },
+        };
+        _ = new PilotHostCommands(server, db, session, f => Dispatcher.UIThread.InvokeAsync(f), pilot, callbacks);
+
         // Zapis tokenów: zawsze aktualna lista serwera (FIFO, max 20), zapisy jeden po drugim.
         var saveGate = new SemaphoreSlim(1, 1);
         server.TokenIssued += token => { _ = SaveTokensAsync(); };
@@ -166,6 +192,8 @@ internal static class Startup
                 await server.SendToClientAsync(ws, PilotCategorySync.BuildCategoriesJson(cats));
                 // Stan sesji czytany na wątku UI (kontynuacje po await wracają na UI), wysyłka asynchroniczna.
                 await Dispatcher.UIThread.InvokeAsync(() => pilot.SendStateToAsync(ws));
+                await ReloadPinnedAsync(broadcast: false);
+                await server.SendToClientAsync(ws, PilotPinWeek.BuildCelebrationsJson(captions));
             }
             catch (Exception ex) { AppLog.Write("Linux", $"client_connected: {ex.Message}"); }
         };
