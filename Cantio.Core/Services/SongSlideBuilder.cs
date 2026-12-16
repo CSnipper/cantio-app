@@ -22,8 +22,8 @@ public static class SongSlideBuilder
     {
         var verses = OrderVerses(song, lectionaryEdition);
         bool psalm = IsPsalm(song, display);
-        var slides = BuildSlides(verses, psalm, song.FontSizeOverride, display, slideWidth, slideHeight, new SlideLayout(measurer),
-            FitVerse(song, display));
+        var slides = BuildSlides(verses, PsalmLayout(song, display), song.FontSizeOverride, display, slideWidth, slideHeight, new SlideLayout(measurer),
+            song.FitVerseOnSlide);
         return new SongSlides(verses, psalm, slides);
     }
 
@@ -58,11 +58,11 @@ public static class SongSlideBuilder
         => !display.PsalmFullText && IsPsalm(song, display.PsalmCategoryId);
 
     /// <summary>
-    /// Zwrotka w całości na jednym slajdzie: znacznik pieśni albo psalm przy włączonym „cały psalm"
-    /// (proboszcz chce widzieć zwrotkę psalmu naraz, a nie dzieloną na slajdy).
+    /// Układ slajdów psalmu (refren ze skalą psalm_refrain_scale, każda zwrotka w całości na jednym slajdzie):
+    /// każda pieśń z kategorii psalmów, także przy „cały psalm" — ten przełącznik zmienia tylko to, co idzie
+    /// na projektor (<see cref="IsPsalm(Song, DisplaySettings)"/>), nie rozmiary.
     /// </summary>
-    public static bool FitVerse(Song song, DisplaySettings display)
-        => song.FitVerseOnSlide || (display.PsalmFullText && IsPsalm(song, display.PsalmCategoryId));
+    public static bool PsalmLayout(Song song, DisplaySettings display) => IsPsalm(song, display.PsalmCategoryId);
 
     /// <summary>Tekst jednorazowy z zestawu: pusta linia rozdziela zwrotki (dalej dzieli już układ jak przy pieśni).</summary>
     public static List<Verse> TextToVerses(string? text)

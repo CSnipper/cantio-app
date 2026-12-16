@@ -1325,6 +1325,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     // Czcionka WCZYTANEJ pieśni: SelectedSong może wskazywać inną pieśń z listy
     private double? _loadedFontSizeOverride;
     private bool _loadedFitVerse;
+    private bool _loadedPsalmLayout;   // układ psalmu (SongSlideBuilder.PsalmLayout), także przy „cały psalm"
     private SetlistItem? _displayedSetlistItem;
 
     partial void OnSelectedSetlistItemChanged(SetlistItem? value)
@@ -1568,7 +1569,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         SelectedSong = null;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
-        _loadedFitVerse = false;
+        _loadedFitVerse = false; _loadedPsalmLayout = false;
         _displayedSetlistItem = null;
         IsPsalmMode = false;
         ProjectedSlide = null;
@@ -2319,7 +2320,8 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         // Dopiero tu: await wyżej oddaje sterowanie, a Verses/_slides nadal są poprzedniej pieśni
         _loadedSongId = songId;
         _loadedFontSizeOverride = song.FontSizeOverride;
-        _loadedFitVerse = SongSlideBuilder.FitVerse(song, display);
+        _loadedFitVerse = song.FitVerseOnSlide;
+        _loadedPsalmLayout = SongSlideBuilder.PsalmLayout(song, display);
         Verses = new ObservableCollection<Verse>(ordered);
         // Kotwica zostaje tylko przy keepPosition/restoreSlide; inaczej start od zera (bez mignięcia starej zwrotki)
         RebuildSlides(resetPosition: otherSong || (!keepPosition && restoreSlide < 0));
@@ -2363,7 +2365,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         var anchor = prevIndex >= 0 && prevIndex < _slides.Count
             ? (_slides[prevIndex].VerseIndex, _slides[prevIndex].PartIndex)
             : (VerseIndex: -1, PartIndex: 0);
-        _slides = SongSlideBuilder.BuildSlides(Verses, IsPsalmMode, _loadedFontSizeOverride,
+        _slides = SongSlideBuilder.BuildSlides(Verses, _loadedPsalmLayout, _loadedFontSizeOverride,
             SettingsOverride ?? _db.GetSettings(), ProjectionScreenWidth, ProjectionScreenHeight, SlideLayoutService.Layout, _loadedFitVerse);
 
         SlideList = new ObservableCollection<Slide>(_slides);
@@ -2415,7 +2417,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         _displayedSetlistItem = item;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
-        _loadedFitVerse = false;
+        _loadedFitVerse = false; _loadedPsalmLayout = false;
         // Transient Song (Id = 0, nigdy nie zapisywany) — żeby pasek/pilot pokazały tytuł elementu
         SelectedSong = new Song { Id = 0, Title = item.CustomTitle ?? string.Empty };
         IsPsalmMode = false;
@@ -2435,7 +2437,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         SelectedSong = null;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
-        _loadedFitVerse = false;
+        _loadedFitVerse = false; _loadedPsalmLayout = false;
         _displayedSetlistItem = item;
         IsPsalmMode = false;
         ProjectedSlide = null;
