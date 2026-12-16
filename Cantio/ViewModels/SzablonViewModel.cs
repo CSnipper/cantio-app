@@ -130,7 +130,7 @@ public partial class SzablonViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PreviewFontSize))]
     [NotifyPropertyChangedFor(nameof(PreviewLineHeight))]
-    private double _fontSize = 60;
+    private double _fontSize = 36;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PreviewFontWeight))]
@@ -523,7 +523,7 @@ public partial class SzablonViewModel : ObservableObject
     [RelayCommand]
     private async Task ResetAsync()
     {
-        FontFamily = "Segoe UI"; FontSize = 60; FontBold = false;
+        FontFamily = "Segoe UI"; FontSize = 36; FontBold = false;
         TextAlign = "center"; LineHeightMultiplier = 1;
         TextColor = "#FFFFFF"; ShadowEnabled = true;
         ShadowBlur = 8; ShadowDepth = 2; ShadowOpacity = 0.8;

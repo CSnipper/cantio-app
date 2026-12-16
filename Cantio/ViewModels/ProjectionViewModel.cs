@@ -20,7 +20,7 @@ public partial class ProjectionViewModel : ObservableObject
     [ObservableProperty] private string _slideText = string.Empty;
     [ObservableProperty] private bool _isBlank = false;
     [ObservableProperty] private FontFamily _fontFamily = new("Segoe UI");
-    [ObservableProperty] private double _fontSize = 60;
+    [ObservableProperty] private double _fontSize = 36;
     [ObservableProperty] private FontWeight _fontWeight = FontWeights.Normal;
     [ObservableProperty] private TextAlignment _textAlignment = TextAlignment.Center;
     [ObservableProperty] private Brush _textBrush = Brushes.White;

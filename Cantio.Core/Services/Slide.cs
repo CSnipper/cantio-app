@@ -8,7 +8,7 @@ public class SlideLayoutSettings
 {
     public string FontFamily { get; set; } = "Segoe UI";
     public bool FontBold { get; set; } = false;
-    public double FontSize { get; set; } = 60;
+    public double FontSize { get; set; } = 36;
     public double LineHeightMultiplier { get; set; } = 1.35;
     public double SlideWidth { get; set; } = 1920;
     public double SlideHeight { get; set; } = 1080;

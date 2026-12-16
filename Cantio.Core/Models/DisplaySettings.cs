@@ -5,7 +5,7 @@ namespace Cantio.Services;
 public class DisplaySettings
 {
     public string FontFamily { get; set; } = "Segoe UI";
-    public double FontSize { get; set; } = 60;
+    public double FontSize { get; set; } = 36;
     public bool FontBold { get; set; } = false;
     public double LineHeightMultiplier { get; set; } = 1.35;
     public string TextAlign { get; set; } = "center";

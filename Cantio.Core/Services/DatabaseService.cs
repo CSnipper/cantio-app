@@ -1167,7 +1167,7 @@ public class DatabaseService
         return new DisplaySettings
         {
             FontFamily = Get("font_family", "Segoe UI", v => v),
-            FontSize = Get("font_size", 60.0, v => ParseDouble(v, 60)),
+            FontSize = Get("font_size", 36.0, v => ParseDouble(v, 36)),
             FontBold = Get("font_bold", false, v => v == "true"),
             TextColor = Get("text_color", "#FFFFFF", v => v),
             TextAlign = Get("text_align", "center", v => v),
