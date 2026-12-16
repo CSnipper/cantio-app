@@ -110,6 +110,7 @@ if [ -n "$TRYB_ARG" ]; then
 else
   DEF=${CUR:-server}
   printf 'Tryb pracy Cantio:\n  1) serwer  - sam ekran projekcji, sterowanie z Pilota (minipc bez klawiatury)\n  2) desktop - okno operatora (klawiatura i mysz) + projekcja na drugim ekranie\n'
+  printf 'UWAGA: tryb pracy ustawiasz teraz, przy instalacji. Zmienisz go tylko ponownym uruchomieniem:\n  sudo ./install.sh --tryb=serwer  albo  sudo ./install.sh --tryb=desktop\n(Pilot ani baza danych go nie zmieniaja.)\n'
   printf 'Wybierz 1 lub 2 [Enter = %s]: ' "$([ "$DEF" = dual ] && echo desktop || echo serwer)"
   read -r ANS || true  # EOF bez konca linii: ANS zawiera to, co przeczytano
   echo
@@ -298,5 +299,6 @@ MANUAL+=("w kosciele (hotspot dla Pilota): sudo cantio-tryb kosciol; powrot: sud
 echo
 echo "=== Zrobione ==="
 if [ "${#DONE[@]}" -eq 0 ]; then echo "(nic - wszystko bylo juz ustawione)"; else printf ' - %s\n' "${DONE[@]}"; fi
+echo "Tryb pracy: $([ "$WANT" = dual ] && echo desktop || echo serwer) - zmiana tylko przez install.sh --tryb=serwer|desktop"
 echo "=== Zostalo recznie ==="
 printf ' - %s\n' "${MANUAL[@]}"

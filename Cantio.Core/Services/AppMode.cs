@@ -40,7 +40,7 @@ public static class AppMode
             ? AppModeKind.Server
             : AppModeKind.Dual;
 
-    /// <summary>Wartość pliku trybu na Linuxie: tylko jawne "dual" = Dual, wszystko inne (też brak) = Server — istniejące minipc bez pliku mają zostać serwerem.</summary>
+    /// <summary>Tryb na Linuxie wyznacza wyłącznie plik z install.sh (app_mode z bazy jest pomijany). Wartość pliku: tylko jawne "dual" = Dual, wszystko inne (też brak) = Server — istniejące minipc bez pliku mają zostać serwerem.</summary>
     public static AppModeKind ParseLinux(string? fileValue) =>
         string.Equals(fileValue?.Trim(), "dual", StringComparison.OrdinalIgnoreCase)
             ? AppModeKind.Dual
@@ -57,10 +57,6 @@ public static class AppMode
     /// <param name="fileValue">zawartość <c>initial_mode.cfg</c> (null = brak pliku)</param>
     public static AppModeKind Resolve(string? settingValue, string? fileValue) =>
         settingValue is null ? Parse(fileValue) : Parse(settingValue);
-
-    /// <summary>Jak <see cref="Resolve"/> (baza ma pierwszeństwo, potem plik), ale gdy nie ma ani ustawienia, ani pliku → Server (D1).</summary>
-    public static AppModeKind ResolveLinux(string? settingValue, string? fileValue) =>
-        settingValue is null ? ParseLinux(fileValue) : Parse(settingValue);
 
     /// <summary>Odczyt <c>initial_mode.cfg</c> z katalogu danych; brak pliku/błąd = null.</summary>
     public static string? ReadConfigFile(string appDataFolder)

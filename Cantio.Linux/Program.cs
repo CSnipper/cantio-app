@@ -67,10 +67,13 @@ internal static class Program
         }
         catch (Exception ex) { AppLog.Write("Linux", $"Kopiowanie bazy startowej nie powiodło się: {ex.Message}"); }
 
-        // Tryb jak Windows: app_mode z bazy ma pierwszeństwo, potem initial_mode.cfg; brak obu = serwer (D1). Przed Avalonią, bo od trybu zależą okna i motyw.
-        var mode = AppMode.ResolveLinux(ReadAppModeSetting(dbPath), AppMode.ReadConfigFile(Path.GetDirectoryName(dbPath) ?? "."));
+        // Tryb tylko z initial_mode.cfg (install.sh): "dual" = desktop, brak/inne = serwer. app_mode z bazy pomijamy (log pomaga w diagnozie). Przed Avalonią, bo od trybu zależą okna i motyw.
+        var mode = AppMode.ParseLinux(AppMode.ReadConfigFile(Path.GetDirectoryName(dbPath) ?? "."));
         AppMode.Initialize(mode);
-        AppLog.Write("Linux", $"Tryb pracy: {AppMode.ToSettingValue(mode)}");
+        var dbMode = ReadAppModeSetting(dbPath);
+        AppLog.Write("Linux", dbMode is null
+            ? $"Tryb pracy: {AppMode.ToSettingValue(mode)} (z install.sh)"
+            : $"app_mode w bazie = {dbMode} - na Linuxie pomijany, tryb z install.sh: {AppMode.ToSettingValue(mode)}");
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             AppLog.Write("Linux", $"WYJĄTEK KRYTYCZNY (terminating={e.IsTerminating}): {e.ExceptionObject}");
