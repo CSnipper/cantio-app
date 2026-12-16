@@ -53,6 +53,7 @@ as_user() {
 [ -n "$TEST" ] || [ "$(id -u)" -eq 0 ] || die "uruchom jako root: sudo ./install.sh"
 [ -f "$SRC/Cantio.Linux" ] || die "w $SRC brak pliku Cantio.Linux (uruchom z rozpakowanej paczki)"
 [ -f "$SRC/cantio-run.sh" ] || die "w $SRC brak pliku cantio-run.sh"
+[ -f "$SRC/cantio-tryb" ] || die "w $SRC brak pliku cantio-tryb (uruchom z rozpakowanej paczki instalacyjnej)"
 # katalog z paczka musi lezec pod /root (domyslnie nieosiagalny dla innych kont, wiec nadrzedne katalogi sa zaufane)
 if [ -z "$TEST" ]; then
   [ "${SRC#/root/}" != "$SRC" ] || die "install.sh musi lezec pod /root ($SRC). Rozpakuj paczke jako root do /root/cantio-install i uruchom stamtad."
@@ -91,19 +92,19 @@ if [ -z "$TEST" ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y libfontconfig1 libx11-6 libice6 libsm6 fonts-lato \
-    unclutter x11-xserver-utils plymouth plymouth-themes iw systemd-timesyncd
+    unclutter x11-xserver-utils plymouth plymouth-themes iw systemd-timesyncd dnsmasq-base nftables
 else
-  echo "apt-get install libs unclutter x11-xserver-utils plymouth iw systemd-timesyncd" >> "$CMDLOG"
+  echo "apt-get install libs unclutter x11-xserver-utils plymouth iw systemd-timesyncd dnsmasq-base nftables" >> "$CMDLOG"
 fi
 echo "pakiety apt: sprawdzone/zainstalowane"
 
 # --- 2. program w ~cantio/cantio (bez install.sh; kopia tylko przy roznicy) ---
 as_user mkdir -p "$DEST"
 # porownanie sum kontrolnych: katalog uzytkownika czytany jako uzytkownik
-SUMS='cd "$1" && find . -type f ! -path ./install.sh -print0 | sort -z | xargs -0 -r sha256sum'
+SUMS='cd "$1" && find . -type f ! -path ./install.sh ! -path ./cantio-tryb -print0 | sort -z | xargs -0 -r sha256sum'
 if [ "$(bash -c "$SUMS" _ "$SRC")" != "$(as_user bash -c "$SUMS" _ "$DEST" 2>/dev/null)" ]; then
   # tar kasuje plik przed zapisem, wiec dziala takze przy uruchomionym programie ("Text file busy")
-  tar -C "$SRC" --exclude=./install.sh -cf - . | as_user tar -C "$DEST" -xf -
+  tar -C "$SRC" --exclude=./install.sh --exclude=./cantio-tryb -cf - . | as_user tar -C "$DEST" -xf -
   note "program skopiowany do $DEST"
 fi
 as_user chmod +x "$DEST/Cantio.Linux" "$DEST/cantio-run.sh"
@@ -217,6 +218,21 @@ if [ "$NTP" != yes ]; then
   else MANUAL+=("NTP: sudo timedatectl set-ntp true nie powiodlo sie - sprawdz timedatectl i pakiet systemd-timesyncd"); fi
 fi
 
+# --- 6b. hotspot (etap 4): narzedzie cantio-tryb (tylko przy zmianie tresci/trybu) i domena regulacyjna PL ---
+# Trybu sieci NIE przelaczamy: w domu zostaje siec domowa, w kosciele: sudo cantio-tryb kosciol.
+TRYB="$R/usr/local/sbin/cantio-tryb"
+if ! cmp -s "$SRC/cantio-tryb" "$TRYB" 2>/dev/null || [ "$(stat -c %a "$TRYB")" != 755 ]; then
+  mkdir -p "$(dirname "$TRYB")"
+  install -m 755 "$SRC/cantio-tryb" "$TRYB.new" && mv -f "$TRYB.new" "$TRYB"
+  note "narzedzie: $TRYB (sudo cantio-tryb kosciol|dom|haslo|nazwa)"
+fi
+# bez kraju (00) pasmo 2,4 GHz bywa z flaga no-IR i AP nie nadaje; zadziala po restarcie (modul cfg80211)
+REGDOM="$R/etc/modprobe.d/cantio-regdom.conf"; REGWANT='options cfg80211 ieee80211_regdom=PL'
+if [ "$(cat "$REGDOM" 2>/dev/null)" != "$REGWANT" ]; then
+  put_file "$REGDOM" "$REGWANT" "Wi-Fi: domena regulacyjna PL ($REGDOM)"
+  MANUAL+=("domena regulacyjna PL zadziala po restarcie (sudo reboot); sprawdz: iw reg get")
+fi
+
 # --- 7. autologin LightDM (tylko nasz plik, tylko gdy go brak) ---
 if [ -d "$R/etc/lightdm" ]; then
   if [ ! -e "$LIGHTDM" ]; then
@@ -235,6 +251,7 @@ fi
 MANUAL+=("wgraj baze: ~/.local/share/Cantio/cantio.db (i katalog images) jako $USR albo przez aktualizuj-minipc.ps1 -Baza")
 MANUAL+=("uruchom ponownie (sudo reboot); BIOS: opcja AC Back / Power On after Power Failure = Always On")
 MANUAL+=("awaryjnie: GRUB jest ukryty (czas 0). Esc/Shift zaraz po logo bywa zawodny na UEFI - miej pod reka pendrive ratunkowy (live Debian) albo przy sprawnym systemie zmien GRUB_TIMEOUT w /etc/default/grub")
+MANUAL+=("w kosciele (hotspot dla Pilota): sudo cantio-tryb kosciol; powrot: sudo cantio-tryb dom; stan: sudo cantio-tryb")
 
 echo
 echo "=== Zrobione ==="
