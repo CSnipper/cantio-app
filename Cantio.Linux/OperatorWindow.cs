@@ -348,7 +348,7 @@ internal sealed class OperatorWindow : Window
             case Key.Enter:
                 if (IsIn(f, _title) || IsIn(f, _number) || IsIn(f, _songs)) { Run(AddSelectedSongAsync); return true; }
                 if (IsIn(f, _items)) { s.ShowSetlistItem(_items.SelectedIndex); return true; }
-                return f is not TextBox; // Enter nigdy nie „klika" przycisku z fokusem
+                return f is null or Button or CheckBox; // Enter nie „klika" przycisku; ComboBox i inne kontrolki zachowują Enter
         }
         if (inText || inList) return false;
 
@@ -359,8 +359,8 @@ internal sealed class OperatorWindow : Window
             case Key.Down: s.ShowSetlistItem(s.ActiveSetlistIndex + 1); return true;
             case Key.Up: s.ShowSetlistItem(s.ActiveSetlistIndex - 1); return true;
             case Key.Home: s.GoToSlide(0); return true;
-            case >= Key.D0 and <= Key.D9: Digit(e.Key - Key.D0); return true;
-            case >= Key.NumPad0 and <= Key.NumPad9: Digit(e.Key - Key.NumPad0); return true;
+            case >= Key.D0 and <= Key.D9 when e.KeyModifiers == KeyModifiers.None: Digit(e.Key - Key.D0); return true;
+            case >= Key.NumPad0 and <= Key.NumPad9 when e.KeyModifiers == KeyModifiers.None: Digit(e.Key - Key.NumPad0); return true;
         }
         return false;
     }

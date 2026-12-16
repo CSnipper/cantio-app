@@ -146,7 +146,7 @@ as_user chmod -R go-w "$DEST"
 
 # --- 2b. tryb pracy w katalogu danych (zapis tylko przy roznicy) ---
 check_links
-as_user mkdir -p "$DATA"
+as_user mkdir -p -m 700 "$DATA"   # -m tylko dla nowego katalogu (D1a); istniejącego nie ruszamy
 if [ "$CUR" != "$WANT" ]; then
   printf '%s\n' "$WANT" | as_user tee "$DATA/initial_mode.cfg" >/dev/null
   note "tryb pracy: $([ "$WANT" = dual ] && echo desktop || echo serwer)"

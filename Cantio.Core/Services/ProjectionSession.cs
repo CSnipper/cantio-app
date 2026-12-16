@@ -224,13 +224,13 @@ public sealed class ProjectionSession : IPilotSetlistHost
         else setlist = new Setlist { Name = finalName, CreatedAt = DateTime.UtcNow };
         await _db.SaveSetlistAsync(setlist);
         await _db.SaveSetlistItemsAsync(setlist.Id, snapshot);
-        await _db.SaveSettingAsync("last_setlist_id", setlist.Id.ToString());
 
         if (_setlistId == idBefore)
         {
             _setlistId = setlist.Id;
             _setlistName = finalName;
             _setlistDirty = true;
+            await _db.SaveSettingAsync("last_setlist_id", setlist.Id.ToString()); // tylko gdy Pilot nie wczytał innego
         }
         Flush();
         return setlist.Id;

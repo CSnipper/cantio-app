@@ -16,7 +16,8 @@ internal static class Program
         try
         {
             if (!File.Exists(dbPath) || new FileInfo(dbPath).Length == 0) return null;
-            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath};Mode=ReadOnly;Pooling=False");
+            using var conn = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = dbPath, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT \"Value\" FROM \"Settings\" WHERE \"Key\" = $k LIMIT 1";
