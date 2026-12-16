@@ -73,7 +73,7 @@ dotnet run --project Cantio
 Budowanie instalatora (wymaga Inno Setup 6):
 \`\`\`bash
 cd Installer
-powershell -ExecutionPolicy Bypass -File build-installer.ps1
+powershell -ExecutionPolicy Bypass -File build-installer.ps1 -BezPodpisu
 \`\`\`
 
 ---
@@ -144,7 +144,7 @@ dotnet run --project Cantio
 Building the installer (requires Inno Setup 6):
 \`\`\`bash
 cd Installer
-powershell -ExecutionPolicy Bypass -File build-installer.ps1
+powershell -ExecutionPolicy Bypass -File build-installer.ps1 -BezPodpisu
 \`\`\`
 
 ---
