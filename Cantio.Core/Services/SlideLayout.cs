@@ -185,7 +185,12 @@ public sealed class SlideLayout
 
         // W dół, nie do najbliższego: zaokrąglenie w górę o 0,05 mogłoby wypchnąć tekst ponad dostępną wysokość.
         // +0,01 (jednostki 0,1 pt = 0,001 pt czcionki) zbiera niedosyt bisekcji, żeby dokładne dopasowanie dało np. 250,0, a nie 249,9.
-        return Math.Max(minFs, Math.Floor(lo * 10 + 0.01) / 10);
+        // Ale zawijanie przeskakuje o linię skokowo, więc zaokrąglony wynik może leżeć tuż ZA progiem, który bisekcja
+        // zostawiła tuż przed nim — dlatego wynik sprawdzamy miernikiem i schodzimy o 0,1, aż tekst się mieści.
+        double fit = Math.Max(minFs, Math.Floor(lo * 10 + 0.01) / 10);
+        while (fit > minFs && MeasureTextHeight(slideText, CloneWithFontSize(settings, fit)) > availableH)
+            fit = Math.Max(minFs, Math.Round(fit - 0.1, 1));
+        return fit;
     }
 
     /// <summary>
