@@ -14,6 +14,8 @@
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <!-- Motyw ładowany tylko w trybie desktop (okno operatora); tryb serwerowy go nie dotyka. -->
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
   </ItemGroup>
 
   <ItemGroup>

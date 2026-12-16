@@ -10,6 +10,26 @@ internal static class Program
 
     private static FileStream? _lock; // trzymany do końca procesu (blokada cantio.lock)
 
+    /// <summary>Surowy odczyt klucza app_mode (tylko do odczytu, bez puli): nie tworzy bazy ani nie dotyka migracji; błąd/brak = null.</summary>
+    private static string? ReadAppModeSetting(string dbPath)
+    {
+        try
+        {
+            if (!File.Exists(dbPath) || new FileInfo(dbPath).Length == 0) return null;
+            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath};Mode=ReadOnly;Pooling=False");
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT \"Value\" FROM \"Settings\" WHERE \"Key\" = $k LIMIT 1";
+            cmd.Parameters.AddWithValue("$k", AppMode.SettingKey);
+            return cmd.ExecuteScalar() as string;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Linux", $"Odczyt app_mode z bazy nie powiódł się ({ex.Message}) - tryb z pliku.");
+            return null;
+        }
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -36,6 +56,20 @@ internal static class Program
             return InstanceLock.AlreadyRunningExitCode;
         }
         _lock = handle;
+
+        var dbPath = CantioDbContext.DbPathOverride;
+        // Baza startowa z paczki (jak Windows App.xaml.cs): tylko gdy bazy nie ma; także przy --db. Przed odczytem trybu, bo tryb jest w bazie.
+        try
+        {
+            if (SeedDatabase.EnsureCopied(dbPath, Path.Combine(AppContext.BaseDirectory, "cantio.db")) == SeedResult.Copied)
+                AppLog.Write("Linux", "Brak bazy - skopiowano bazę startową z paczki programu.");
+        }
+        catch (Exception ex) { AppLog.Write("Linux", $"Kopiowanie bazy startowej nie powiodło się: {ex.Message}"); }
+
+        // Tryb jak Windows: app_mode z bazy ma pierwszeństwo, potem initial_mode.cfg; brak obu = serwer (D1). Przed Avalonią, bo od trybu zależą okna i motyw.
+        var mode = AppMode.ResolveLinux(ReadAppModeSetting(dbPath), AppMode.ReadConfigFile(Path.GetDirectoryName(dbPath) ?? "."));
+        AppMode.Initialize(mode);
+        AppLog.Write("Linux", $"Tryb pracy: {AppMode.ToSettingValue(mode)}");
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             AppLog.Write("Linux", $"WYJĄTEK KRYTYCZNY (terminating={e.IsTerminating}): {e.ExceptionObject}");
