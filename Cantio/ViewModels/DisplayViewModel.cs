@@ -723,17 +723,17 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     /// <summary>true = trwa przeładowanie listy kategorii; zmiany EditCategory nie są wtedy edycją.</summary>
     private bool _reloadingCategories;
 
-    partial void OnEditTitleChanged(string v) => IsEditDirty = true;
-    partial void OnEditNumberChanged(string v) => IsEditDirty = true;
-    partial void OnEditFitVerseOnSlideChanged(bool v) => IsEditDirty = true;
+    partial void OnEditTitleChanged(string value) => IsEditDirty = true;
+    partial void OnEditNumberChanged(string value) => IsEditDirty = true;
+    partial void OnEditFitVerseOnSlideChanged(bool value) => IsEditDirty = true;
 
-    partial void OnEditCategoryChanged(Category? v)
+    partial void OnEditCategoryChanged(Category? value)
     {
         // ComboBox kategorii NIE ma pozycji „bez kategorii", więc null NIGDY nie jest wyborem
         // operatora — to zawsze WPF czyszczący SelectedItem. Zapamiętujemy wyłącznie wybory
         // rzeczywiste; odczepienie od kategorii następuje jedną drogą: kategoria zniknęła z bazy
         // (obsłużone w LoadCategoriesAsync).
-        if (v != null) _editCategoryId = v.Id;
+        if (value != null) _editCategoryId = value.Id;
         if (!_reloadingCategories) IsEditDirty = true;
     }
 
@@ -1318,8 +1318,6 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
 
     [ObservableProperty] private SetlistItem? _selectedSetlistItem;
 
-    private bool _loadingFromSetlist;
-    private bool _loadingVerses;
 
     // Co FAKTYCZNIE jest w slajdach. SelectedSong i SelectedSetlistItem zmienia też samo UI
     // (strzałka po liście, dodanie do zestawu) bez wczytania, więc nie nadają się do pytania „czy to jest na ekranie".
@@ -2303,12 +2301,10 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     private async Task LoadVersesAsync(
         int songId, bool goToLast = false, int restoreSlide = -1, bool keepPosition = false)
     {
-        _loadingVerses = true;
         var song = await _db.GetSongWithVersesAsync(songId);
-        if (song == null) { _loadingVerses = false; return; }
+        if (song == null) return;
         bool otherSong = _loadedSongId != songId; // względem tego, co jest w slajdach, nie zaznaczenia na liście
         SelectedSong = song;
-        _loadingVerses = false;
         _ = _db.TouchSongUsageAsync(songId); // lista „Ostatnie" — fire-and-forget
 
         // Filtr wydania lekcjonarza: psalm-pieśń niesie zwrotki OBU wydań (N/S), pokazujemy tylko
@@ -2403,10 +2399,8 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         if (!item.SongId.HasValue) return;
         // Slajd wracamy tylko dla tej samej POZYCJI zestawu — ta sama pieśń wpisana drugi raz startuje od początku
         bool sameSong = _loadedSongId == item.SongId.Value && ReferenceEquals(_displayedSetlistItem, item);
-        _loadingFromSetlist = true;
         SelectedSetlistItem = item;
         _displayedSetlistItem = item;
-        _loadingFromSetlist = false;
         _ = LoadVersesAsync(item.SongId.Value, goToLast, restoreSlide: sameSong ? CurrentSlideIndex : -1);
     }
 

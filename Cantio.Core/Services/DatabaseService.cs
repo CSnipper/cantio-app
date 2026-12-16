@@ -196,7 +196,7 @@ public class DatabaseService
         await using var db = new CantioDbContext();
         return await db.Songs.AsNoTracking()
             .Include(s => s.Verses.OrderBy(v => v.Position))
-            .FirstOrDefaultAsync(s => s.Number == songNumber && s.Category.Number == categoryNumber);
+            .FirstOrDefaultAsync(s => s.Number == songNumber && s.Category!.Number == categoryNumber);
     }
 
     public async Task<Song?> GetSongByTitleAsync(string title, int categoryId)
