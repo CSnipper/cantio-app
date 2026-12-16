@@ -232,6 +232,7 @@
     <sys:String x:Key="Msg.ImportZipNotADatabase">Plik cantio.db w archiwum nie jest bazą danych Cantio. Import przerwano, niczego nie zmieniono.</sys:String>
     <sys:String x:Key="About.InstallUpdate">Zainstaluj aktualizację</sys:String>
     <sys:String x:Key="About.Downloading">Pobieranie...</sys:String>
+    <sys:String x:Key="About.UpdateFailed">Nie udało się zainstalować aktualizacji.&#10;&#10;{0}</sys:String>
     <sys:String x:Key="About.Changelog">Co nowego:</sys:String>
     <sys:String x:Key="Settings.FontFit">Dopasowanie rozmiaru czcionki</sys:String>
     <sys:String x:Key="Settings.FontFitFixed">Stała wielkość</sys:String>
@@ -368,6 +369,7 @@
     <sys:String x:Key="Msg.PsalmyImported">Zaimportowano {0} psalmów responsoryjnych.</sys:String>
     <sys:String x:Key="Msg.PsalmyCategoryMissing">Nie znaleziono kategorii „Psalmy responsoryjne". Utwórz ją najpierw w edytorze kategorii.</sys:String>
     <sys:String x:Key="Msg.CategoryNameExists">Kategoria o tej nazwie już istnieje.</sys:String>
+    <sys:String x:Key="Msg.NoChorusRebuild">Ta pieśń nie ma refrenu (zwrotki typu c) — kolejność ułożona po kolei.</sys:String>
     <sys:String x:Key="Inline.FontSizeTip">Sztywny rozmiar czcionki dla tej pieśni</sys:String>
     <sys:String x:Key="Inline.FontSizeHard">dopasowanie</sys:String>
     <sys:String x:Key="Inline.FontSizeHardTip">Włączone: pomija auto-fit i ustawienia globalne, używa wpisanego rozmiaru sztywno. Wyłączone: używa ustawień z zakładki Wygląd.</sys:String>

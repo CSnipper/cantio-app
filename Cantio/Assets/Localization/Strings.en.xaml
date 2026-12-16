@@ -231,6 +231,7 @@
     <sys:String x:Key="Msg.ImportZipNotADatabase">The cantio.db file in the archive is not a Cantio database. The import was stopped, nothing was changed.</sys:String>
     <sys:String x:Key="About.InstallUpdate">Install update</sys:String>
     <sys:String x:Key="About.Downloading">Downloading...</sys:String>
+    <sys:String x:Key="About.UpdateFailed">Failed to install the update.&#10;&#10;{0}</sys:String>
     <sys:String x:Key="About.Changelog">What's new:</sys:String>
     <sys:String x:Key="Settings.FontFit">Font size fitting</sys:String>
     <sys:String x:Key="Settings.FontFitFixed">Fixed size</sys:String>
@@ -367,6 +368,7 @@
     <sys:String x:Key="Msg.PsalmyImported">Imported {0} responsorial psalms.</sys:String>
     <sys:String x:Key="Msg.PsalmyCategoryMissing">Category "Psalmy responsoryjne" not found. Please create it first in the category editor.</sys:String>
     <sys:String x:Key="Msg.CategoryNameExists">A category with this name already exists.</sys:String>
+    <sys:String x:Key="Msg.NoChorusRebuild">This song has no chorus (verse of type c) — the order was arranged sequentially.</sys:String>
     <sys:String x:Key="Inline.FontSizeTip">Fixed font size for this song</sys:String>
     <sys:String x:Key="Inline.FontSizeHard">fixed</sys:String>
     <sys:String x:Key="Inline.FontSizeHardTip">On: ignores auto-fit and global settings, uses the typed size as-is. Off: uses settings from the Appearance tab.</sys:String>

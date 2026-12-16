@@ -86,7 +86,22 @@ public partial class AboutViewModel : ObservableObject
                 "Aktualizacja", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No);
 
             if (choice == MessageBoxResult.Yes)
-                await DownloadAndInstallAsync();
+            {
+                // Okno „O programie" może być zamknięte — pokaż postęp w małym oknie na czas pobierania
+                var bar = new System.Windows.Controls.ProgressBar { Minimum = 0, Maximum = 100, Height = 12, Margin = new Thickness(0, 10, 0, 0) };
+                bar.SetBinding(System.Windows.Controls.Primitives.RangeBase.ValueProperty, new System.Windows.Data.Binding(nameof(DownloadProgress)) { Source = this });
+                var label = new System.Windows.Controls.TextBlock { Text = Application.Current.TryFindResource("About.Downloading") as string ?? "Downloading..." };
+                var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(20) };
+                panel.Children.Add(label); panel.Children.Add(bar);
+                var win = new Window
+                {
+                    Title = "Cantio", Content = panel, Width = 320, SizeToContent = SizeToContent.Height,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen, ResizeMode = ResizeMode.NoResize, Topmost = true
+                };
+                win.Show();
+                try { await DownloadAndInstallAsync(); }
+                finally { win.Close(); }
+            }
         }
         finally { _isPromptActive = false; }
     }
@@ -154,20 +169,33 @@ public partial class AboutViewModel : ObservableObject
         var tempFile = Path.Combine(Path.GetTempPath(), $"CantioSetup-{LatestVersion}.exe");
         try
         {
-            using var response = await _http.GetAsync(DownloadUrl, HttpCompletionOption.ResponseHeadersRead);
+            if (!Uri.TryCreate(DownloadUrl, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                throw new InvalidOperationException($"Niepoprawny adres pobierania: '{DownloadUrl}'");
+            using var response = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
             var total = response.Content.Headers.ContentLength ?? -1L;
-            await using var fs = File.OpenWrite(tempFile);
-            await using var stream = await response.Content.ReadAsStreamAsync();
-            var buf = new byte[65536]; long downloaded = 0; int read;
-            while ((read = await stream.ReadAsync(buf)) > 0)
+            await using (var fs = File.Create(tempFile))
+            await using (var stream = await response.Content.ReadAsStreamAsync())
             {
-                await fs.WriteAsync(buf.AsMemory(0, read));
-                downloaded += read;
-                if (total > 0) DownloadProgress = (int)(downloaded * 100 / total);
+                var buf = new byte[65536]; long downloaded = 0; int read;
+                while ((read = await stream.ReadAsync(buf)) > 0)
+                {
+                    await fs.WriteAsync(buf.AsMemory(0, read));
+                    downloaded += read;
+                    if (total > 0) DownloadProgress = (int)(downloaded * 100 / total);
+                }
             }
+            Process.Start(new ProcessStartInfo(tempFile) { UseShellExecute = true });
         }
-        catch { IsDownloading = false; return; }
-        Process.Start(new ProcessStartInfo(tempFile) { UseShellExecute = true });
+        catch (Exception ex)
+        {
+            IsDownloading = false;
+            AppLog.Write("Update", $"Aktualizacja do {LatestVersion} nie powiodła się: {ex}");
+            if (AppModeRules.CanShowBlockingDialog(AppMode.Current))
+                MessageBox.Show(string.Format(Application.Current.TryFindResource("About.UpdateFailed") as string ?? "{0}", ex.Message),
+                    "Cantio", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         App.IsShuttingDown = true;
         Application.Current.Shutdown();
     }

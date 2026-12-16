@@ -231,6 +231,7 @@
     <sys:String x:Key="Msg.ImportZipNotADatabase">El archivo cantio.db incluido en el archivo comprimido no es una base de datos de Cantio. La importación se detuvo y no se ha cambiado nada.</sys:String>
     <sys:String x:Key="About.InstallUpdate">Instalar actualización</sys:String>
     <sys:String x:Key="About.Downloading">Descargando...</sys:String>
+    <sys:String x:Key="About.UpdateFailed">No se pudo instalar la actualización.&#10;&#10;{0}</sys:String>
     <sys:String x:Key="About.Changelog">Novedades:</sys:String>
     <sys:String x:Key="Settings.FontFit">Ajuste del tamaño de fuente</sys:String>
     <sys:String x:Key="Settings.FontFitFixed">Tamaño fijo</sys:String>
@@ -367,6 +368,7 @@
     <sys:String x:Key="Msg.PsalmyImported">Se importaron {0} salmos responsoriales.</sys:String>
     <sys:String x:Key="Msg.PsalmyCategoryMissing">No se encontró la categoría "Psalmy responsoryjne". Créala primero en el editor de categorías.</sys:String>
     <sys:String x:Key="Msg.CategoryNameExists">Ya existe una categoría con este nombre.</sys:String>
+    <sys:String x:Key="Msg.NoChorusRebuild">Esta canción no tiene estribillo (estrofa de tipo c): el orden se ha dispuesto en secuencia.</sys:String>
     <sys:String x:Key="Inline.FontSizeTip">Tamaño de fuente fijo para esta canción</sys:String>
     <sys:String x:Key="Inline.FontSizeHard">fijo</sys:String>
     <sys:String x:Key="Inline.FontSizeHardTip">Activado: ignora el ajuste automático y los ajustes globales, usa el tamaño escrito tal cual. Desactivado: usa los ajustes de la pestaña Apariencia.</sys:String>
