@@ -175,6 +175,14 @@ public class DatabaseService
             db.Songs.AsNoTracking().Include(s => s.Category), query, ct);
     }
 
+    /// <summary>Okno główne: osobne pola „tytuł" i „numer" (warunek łączny) — <see cref="SongSearch"/>.</summary>
+    public async Task<List<Song>> SearchSongsAsync(string title, string number, CancellationToken ct = default)
+    {
+        await using var db = new CantioDbContext();
+        return await SongSearch.SearchAsync(
+            db.Songs.AsNoTracking().Include(s => s.Category), title, number, ct);
+    }
+
     public async Task<Song?> GetSongWithVersesAsync(int songId)
     {
         await using var db = new CantioDbContext();

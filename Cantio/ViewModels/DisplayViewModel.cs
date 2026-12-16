@@ -253,6 +253,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     [ObservableProperty] private bool _showSongCategory;
     [ObservableProperty] private Song? _selectedSong;
     [ObservableProperty] private string _searchText = string.Empty;
+    [ObservableProperty] private string _numberSearchText = string.Empty;
 
 
     [ObservableProperty] private Verse? _selectedVerse;
@@ -298,10 +299,9 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         // Ładowanie tylko na jawne polecenie (dwuklik / ikona oka), nie na samo zaznaczenie
     }
 
-    partial void OnSearchTextChanged(string value)
-    {
-        _ = RunDebouncedSearchAsync(value);
-    }
+    partial void OnSearchTextChanged(string value) => _ = RunDebouncedSearchAsync();
+
+    partial void OnNumberSearchTextChanged(string value) => _ = RunDebouncedSearchAsync();
 
     [RelayCommand]
     private void MoveToTop()
@@ -2253,7 +2253,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         else if (SelectedCategory != null) await LoadSongsAsync(SelectedCategory.Id);
     }
 
-    private async Task RunDebouncedSearchAsync(string query)
+    private async Task RunDebouncedSearchAsync()
     {
         _searchCts.Cancel();
         _searchCts.Dispose();
@@ -2267,14 +2267,16 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         {
             return;
         }
-        if (string.IsNullOrWhiteSpace(query))
+        var title = SearchText;
+        var number = NumberSearchText;
+        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(number))
         {
             await ReloadCurrentSongListAsync();
             return;
         }
-        var list = await _db.SearchSongsAsync(query, ct);
+        var list = await _db.SearchSongsAsync(title, number, ct);
         // Wyszukiwanie po numerze ma własny porządek (dokładne trafienie pierwsze) — nie przesortowuj
-        var hasNumber = SongSearch.Parse(query).NumberPrefix != null;
+        var hasNumber = !string.IsNullOrWhiteSpace(number);
         ShowSongCategory = true;
         Songs = new ObservableCollection<Song>(hasNumber ? list : SortSongs(list));
     }

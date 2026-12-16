@@ -68,6 +68,15 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_shortcutService.IsMatch(e.Key, mods, ShortcutService.SongNumberSearch))
+        {
+            ShowPane(PaneShow, TabShow);
+            NumberBoxShow.Focus();
+            NumberBoxShow.SelectAll();
+            e.Handled = true;
+            return;
+        }
+
         // Configured tab / search shortcuts (skip when focus is on text input)
         if (e.OriginalSource is not TextBox && e.OriginalSource is not RichTextBox)
         {
@@ -1195,7 +1204,7 @@ public partial class MainWindow : Window
 
     // Nawigacja strzałką w dół z pola wyszukiwania na listę
 
-    private void SearchBoxShow_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void SearchBoxShow_PreviewKeyDown(object sender, KeyEventArgs e) // wspólne z polem numeru
     {
         if (e.Key != Key.Down) return;
         if (SongListShow.Items.Count == 0) return;

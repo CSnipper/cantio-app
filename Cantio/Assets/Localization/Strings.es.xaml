@@ -166,6 +166,9 @@
 
     <!-- Marcadores de posición -->
     <sys:String x:Key="Placeholder.SearchSongs">Buscar canciones o número...</sys:String>
+    <sys:String x:Key="Search.Label">Buscar:</sys:String>
+    <sys:String x:Key="Placeholder.SearchTitle">título de la canción</sys:String>
+    <sys:String x:Key="Placeholder.SearchNumber">número</sys:String>
     <sys:String x:Key="Placeholder.NewCategory">Nombre de categoría...</sys:String>
     <sys:String x:Key="Placeholder.SetlistGroup">Grupo (opcional)</sys:String>
     <sys:String x:Key="Placeholder.SetlistName">Nombre de la lista (opcional)...</sys:String>
@@ -330,6 +333,7 @@
     <sys:String x:Key="Shortcuts.Search">Búsqueda</sys:String>
     <sys:String x:Key="Shortcuts.SearchOpen">Abrir búsqueda de lista</sys:String>
     <sys:String x:Key="Shortcuts.SongSearch">Ir a búsqueda de canciones</sys:String>
+    <sys:String x:Key="Shortcuts.SongNumberSearch">Ir al campo de número de canción</sys:String>
     <sys:String x:Key="Shortcuts.Devices">Dispositivos</sys:String>
     <sys:String x:Key="Shortcuts.PowerAll">Encender/apagar todos los televisores y proyectores</sys:String>
 

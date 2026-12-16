@@ -1571,17 +1571,18 @@
                                 <Border Grid.Row="1" Background="{DynamicResource Brush.BgPanel}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="30"/>
+                                            <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="80"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="🔍" Foreground="{DynamicResource Brush.TextMuted}" FontSize="20"
-                                                   IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource Search.Label}" Foreground="{DynamicResource Brush.TextMuted}" FontSize="14"
+                                                   IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,4,0"/>
                                         <TextBox Grid.Column="1" x:Name="SearchBoxShow"
                                                  Style="{StaticResource SearchBox}"
                                                  Padding="4"
                                                  Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                                                  PreviewKeyDown="SearchBoxShow_PreviewKeyDown"/>
-                                        <TextBlock Grid.Column="1" Text="{DynamicResource Placeholder.SearchSongs}" Foreground="{DynamicResource Brush.TextMuted}" FontSize="16"
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Placeholder.SearchTitle}" Foreground="{DynamicResource Brush.TextMuted}" FontSize="16"
                                                    IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,0,0">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
@@ -1591,6 +1592,27 @@
                                                             <Setter Property="Visibility" Value="Visible"/>
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsFocused, ElementName=SearchBoxShow}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBox Grid.Column="2" x:Name="NumberBoxShow"
+                                                 Style="{StaticResource SearchBox}"
+                                                 Padding="4" Margin="4,0,0,0"
+                                                 Text="{Binding NumberSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                                 PreviewKeyDown="SearchBoxShow_PreviewKeyDown"/>
+                                        <TextBlock Grid.Column="2" Text="{DynamicResource Placeholder.SearchNumber}" Foreground="{DynamicResource Brush.TextMuted}" FontSize="16"
+                                                   IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding NumberSearchText}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsFocused, ElementName=NumberBoxShow}" Value="True">
                                                             <Setter Property="Visibility" Value="Collapsed"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>

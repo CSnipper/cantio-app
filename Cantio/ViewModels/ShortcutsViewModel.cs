@@ -64,6 +64,7 @@ public partial class ShortcutsViewModel : ObservableObject
             (ShortcutService.TabImport,   "Shortcuts.TabImport",   tabs),
             (ShortcutService.SearchOpen,  "Shortcuts.SearchOpen",  search),
             (ShortcutService.SongSearch,  "Shortcuts.SongSearch",  search),
+            (ShortcutService.SongNumberSearch, "Shortcuts.SongNumberSearch", search),
             (ShortcutService.PowerAll,    "Shortcuts.PowerAll",    devs),
         };
 

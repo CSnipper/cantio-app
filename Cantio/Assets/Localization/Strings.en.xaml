@@ -166,6 +166,9 @@
 
     <!-- Placeholders -->
     <sys:String x:Key="Placeholder.SearchSongs">Search songs or number...</sys:String>
+    <sys:String x:Key="Search.Label">Search:</sys:String>
+    <sys:String x:Key="Placeholder.SearchTitle">song title</sys:String>
+    <sys:String x:Key="Placeholder.SearchNumber">number</sys:String>
     <sys:String x:Key="Placeholder.NewCategory">Category name...</sys:String>
     <sys:String x:Key="Placeholder.SetlistGroup">Group (optional)</sys:String>
     <sys:String x:Key="Placeholder.SetlistName">Set name (optional)...</sys:String>
@@ -330,6 +333,7 @@
     <sys:String x:Key="Shortcuts.Search">Search</sys:String>
     <sys:String x:Key="Shortcuts.SearchOpen">Open set search</sys:String>
     <sys:String x:Key="Shortcuts.SongSearch">Focus song search</sys:String>
+    <sys:String x:Key="Shortcuts.SongNumberSearch">Focus song number field</sys:String>
     <sys:String x:Key="Shortcuts.Devices">Devices</sys:String>
     <sys:String x:Key="Shortcuts.PowerAll">Power all TVs/projectors on/off</sys:String>
 
