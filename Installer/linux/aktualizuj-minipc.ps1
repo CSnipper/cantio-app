@@ -66,6 +66,10 @@ $t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cantio-run.sh')) -replace 
 [IO.File]::WriteAllText((Join-Path $pub 'cantio-run.sh'), $t, $utf8)
 $wersja = if ((Get-Content -Raw (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj')) -match '<Version>([^<]+)</Version>') { $Matches[1] } else { '?' }
 [IO.File]::WriteAllText((Join-Path $pub 'wersja.txt'), "Cantio.Linux $wersja zbudowano $(Get-Date -Format 'yyyy-MM-dd HH:mm')`n", $utf8)
+# baza startowa jak w instalatorze Windows (cantio.iss): program kopiuje ja do katalogu danych przy braku bazy
+$start = Join-Path $repo 'Cantio.db'
+if (-not (Test-Path -LiteralPath $start -PathType Leaf)) { throw "Brak bazy startowej: $start" }
+Copy-Item -LiteralPath $start -Destination (Join-Path $pub 'cantio.db') -Force
 # tar z System32 (bsdtar); tar z Git Bash (GNU) bierze "H:" za nazwe hosta
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
 if (-not (Test-Path $tar)) { $tar = 'tar' }
