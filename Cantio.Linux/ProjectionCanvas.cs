@@ -12,7 +12,7 @@ namespace Cantio.Linux;
 /// <summary>
 /// Cała projekcja w jednym <see cref="Render"/>: tło, tekst, obrazek, wygaszenie, komunikat. Tekst rysuje
 /// ten sam <see cref="AvaloniaTextMeasurer.Layout"/>, którym liczony jest podział, w szerokości
-/// <c>Bounds.Width - 2*MarginH</c> — obszar pomiaru = obszar rysowania. Tylko wątek UI.
+/// <c>Bounds.Width - MarginLeft - MarginRight</c> — obszar pomiaru = obszar rysowania. Tylko wątek UI.
 /// </summary>
 internal sealed class ProjectionCanvas : Control
 {

@@ -600,7 +600,7 @@ public partial class SzablonViewModel : ObservableObject
     private async Task ResetAsync()
     {
         FontFamily = "Segoe UI"; FontSize = 36; FontBold = false;
-        TextAlign = "center"; LineHeightMultiplier = 1;
+        TextAlign = "center"; LineHeightMultiplier = 1.35;
         TextColor = "#FFFFFF"; ShadowEnabled = true;
         ShadowBlur = 8; ShadowDepth = 2; ShadowOpacity = 0.8;
         BackgroundColor = "#000000"; BackgroundImagePath = null;

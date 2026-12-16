@@ -160,7 +160,7 @@ public partial class MainWindow : Window
 
             switch (e.Key)
             {
-                // Natywna nawigacja ListBoksa
+                // Natywna nawigacja ListBoksa; PageUp/PageDown bez modyfikatorów przechwycone wyżej, tu tylko z Ctrl/Shift
                 case Key.Down:
                 case Key.Up:
                 case Key.Home:

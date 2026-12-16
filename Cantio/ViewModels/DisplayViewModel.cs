@@ -1211,7 +1211,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         {
             foreach (var v in verses) EditPlayOrder.Add(new PlayOrderEntry { Verse = v });
             IsEditDirty = true;
-            if (CanPrompt("Odbuduj kolejność"))
+            if (verses.Count > 0 && CanPrompt("Odbuduj kolejność"))
                 Ask(Loc("Msg.NoChorusRebuild", "Ta pieśń nie ma refrenu (zwrotki typu c) — kolejność ułożona po kolei."),
                     "Cantio", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
