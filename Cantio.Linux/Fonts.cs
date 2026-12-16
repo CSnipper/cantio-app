@@ -48,7 +48,7 @@ internal sealed class AvaloniaTextMeasurer : ITextMeasurer
 
     public double MeasureTextHeight(string text, SlideLayoutSettings s)
         => Layout(SlideText.StripFormatTags(text), s.FontFamily, s.FontBold, s.FontSize, s.LineHeightMultiplier,
-            Math.Max(1, s.SlideWidth - 2 * s.MarginH), null, TextAlignment.Left, wrap: true).Height;
+            Math.Max(1, s.AvailableWidth), null, TextAlignment.Left, wrap: true).Height;
 
     public double MeasureLineWidth(string line, SlideLayoutSettings s)
         => Layout(line, s.FontFamily, s.FontBold, s.FontSize, s.LineHeightMultiplier,

@@ -96,10 +96,15 @@ public partial class ShortcutsViewModel : ObservableObject
         _shortcuts.LetterJumpEnabled = LetterJump;
         foreach (var item in Items)
         {
+            item.Value = NormalizeForLetterJump(item.Value, LetterJump);
             await _db.SaveSettingAsync($"shortcut_{item.ActionId}", item.Value);
             _shortcuts.SetLabel(item.ActionId, item.Value);
         }
     }
+
+    /// <summary>Skoki literą włączone → skrót będący samą literą (przypisany przy wyłączonych) dostaje Ctrl, jak w KeyComboToLabel.</summary>
+    public static string NormalizeForLetterJump(string label, bool letterJump)
+        => letterJump && label is { Length: 1 } && label[0] is >= 'A' and <= 'Z' ? "Ctrl+" + label : label;
 
     [RelayCommand]
     private void Reset()

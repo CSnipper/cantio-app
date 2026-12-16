@@ -18,8 +18,11 @@ public class DisplaySettings
     public string? BackgroundImagePath { get; set; }
     public double BackgroundImageOpacity { get; set; } = 1.0;
     public string TextPosition { get; set; } = "center";
-    public double TextMarginH { get; set; } = 80;
-    public double TextMarginV { get; set; } = 60;
+    // Marginesy osobno dla każdej strony (klucze text_margin_top/bottom/left/right).
+    public double TextMarginTop { get; set; } = 60;
+    public double TextMarginBottom { get; set; } = 60;
+    public double TextMarginLeft { get; set; } = 80;
+    public double TextMarginRight { get; set; } = 80;
     public bool GradientEnabled { get; set; } = false;
     public string GradientType { get; set; } = "linear";
     public string GradientColor1 { get; set; } = "#000000";

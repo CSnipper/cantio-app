@@ -12,8 +12,13 @@ public class SlideLayoutSettings
     public double LineHeightMultiplier { get; set; } = 1.35;
     public double SlideWidth { get; set; } = 1920;
     public double SlideHeight { get; set; } = 1080;
-    public double MarginH { get; set; } = 80;
-    public double MarginV { get; set; } = 60;
+    public double MarginTop { get; set; } = 60;
+    public double MarginBottom { get; set; } = 60;
+    public double MarginLeft { get; set; } = 80;
+    public double MarginRight { get; set; } = 80;
+    /// <summary>Szerokość i wysokość między marginesami — jedyne miejsce, gdzie liczy się obszar tekstu.</summary>
+    public double AvailableWidth => SlideWidth - MarginLeft - MarginRight;
+    public double AvailableHeight => SlideHeight - MarginTop - MarginBottom;
     public bool AutoFit { get; set; } = true;
     /// <summary>Zakres wyrównania czcionki po auto-dopasowaniu (bez znaczenia gdy <see cref="AutoFit"/> = false).</summary>
     public FontFitScope FitScope { get; set; } = FontFitScope.Song;

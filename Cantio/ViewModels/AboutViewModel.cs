@@ -16,6 +16,19 @@ public partial class AboutViewModel : ObservableObject
 {
     private static readonly HttpClient _http = new();
 
+    /// <summary>Tylko https i host GitHuba (github.com, *.githubusercontent.com — tam kończą przekierowania assetów).</summary>
+    public static bool IsAllowedDownloadUri(Uri? uri)
+        => uri is { IsAbsoluteUri: true } && uri.Scheme == Uri.UriSchemeHttps
+           && (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+               || uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Tag trafia do nazwy pliku w Temp: po zdjęciu wiodącego „v" tylko cyfry i kropki, parsowalne jako Version.</summary>
+    public static bool IsValidVersionTag(string? tag)
+    {
+        var v = tag?.StartsWith('v') == true ? tag[1..] : tag;
+        return !string.IsNullOrEmpty(v) && v.All(c => char.IsAsciiDigit(c) || c == '.') && Version.TryParse(v, out _);
+    }
+
     public string AppVersion
     {
         get
@@ -117,6 +130,7 @@ public partial class AboutViewModel : ObservableObject
 
             var latest = json.GetProperty("tag_name").GetString()?.TrimStart('v') ?? string.Empty;
             if (string.IsNullOrEmpty(latest)) return null;
+            if (!IsValidVersionTag(latest)) { AppLog.Write("Update", $"Pominięto tag o niepoprawnym formacie: '{latest}'"); return null; }
             // Wersja zainstalowana nowsza niż opublikowana nie jest aktualizacją; przy błędzie parsowania porównanie napisów
             bool upToDate;
             if (Version.TryParse(latest, out var lv) && Version.TryParse(AppVersion, out var cv))
@@ -166,13 +180,23 @@ public partial class AboutViewModel : ObservableObject
     {
         IsDownloading = true;
         DownloadProgress = 0;
-        var tempFile = Path.Combine(Path.GetTempPath(), $"CantioSetup-{LatestVersion}.exe");
         try
         {
-            if (!Uri.TryCreate(DownloadUrl, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-                throw new InvalidOperationException($"Niepoprawny adres pobierania: '{DownloadUrl}'");
+            var badMsg = Application.Current.TryFindResource("About.BadDownloadUrl") as string ?? "Invalid download address.";
+            if (!Uri.TryCreate(DownloadUrl, UriKind.Absolute, out var uri) || !IsAllowedDownloadUri(uri) || !IsValidVersionTag(LatestVersion))
+            {
+                AppLog.Write("Update", $"Niepoprawny adres pobierania '{DownloadUrl}' lub wersja '{LatestVersion}'");
+                throw new InvalidOperationException(badMsg);
+            }
+            var tempFile = Path.Combine(Path.GetTempPath(), $"CantioSetup-{LatestVersion}.exe");
             using var response = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
             response.EnsureSuccessStatusCode();
+            // Host po przekierowaniach tym samym warunkiem — inaczej obcy serwer podłożyłby instalator
+            if (!IsAllowedDownloadUri(response.RequestMessage?.RequestUri))
+            {
+                AppLog.Write("Update", $"Przekierowanie na niedozwolony adres: '{response.RequestMessage?.RequestUri}'");
+                throw new InvalidOperationException(badMsg);
+            }
             var total = response.Content.Headers.ContentLength ?? -1L;
             await using (var fs = File.Create(tempFile))
             await using (var stream = await response.Content.ReadAsStreamAsync())

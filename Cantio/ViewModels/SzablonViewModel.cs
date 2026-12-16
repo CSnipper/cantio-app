@@ -54,7 +54,7 @@ public partial class SzablonViewModel : ObservableObject
         nameof(TextColor), nameof(ShadowEnabled), nameof(ShadowBlur), nameof(ShadowDepth), nameof(ShadowOpacity),
         nameof(BackgroundColor), nameof(BackgroundImagePath), nameof(BackgroundImageOpacity),
         nameof(GradientEnabled), nameof(GradientType), nameof(GradientColor1), nameof(GradientColor2), nameof(GradientAngle),
-        nameof(TextPosition), nameof(TextMarginH), nameof(TextMarginV),
+        nameof(TextPosition), nameof(TextMarginTop), nameof(TextMarginBottom), nameof(TextMarginLeft), nameof(TextMarginRight),
         nameof(FontAutoFit), nameof(FitScope), nameof(PsalmRefrainScale),
     ];
 
@@ -116,8 +116,10 @@ public partial class SzablonViewModel : ObservableObject
         s.GradientColor2        = GradientColor2;
         s.GradientAngle         = GradientAngle;
         s.TextPosition          = TextPosition;
-        s.TextMarginH           = TextMarginH;
-        s.TextMarginV           = TextMarginV;
+        s.TextMarginTop         = TextMarginTop;
+        s.TextMarginBottom      = TextMarginBottom;
+        s.TextMarginLeft        = TextMarginLeft;
+        s.TextMarginRight       = TextMarginRight;
         s.TextTags              = TextTags.ToList();
         s.FontAutoFit           = FontAutoFit;
         s.FontFitScope          = FitScope;
@@ -140,8 +142,10 @@ public partial class SzablonViewModel : ObservableObject
             LineHeightMultiplier = LineHeightMultiplier,
             SlideWidth           = w,
             SlideHeight          = h,
-            MarginH              = TextMarginH,
-            MarginV              = TextMarginV,
+            MarginTop            = TextMarginTop,
+            MarginBottom         = TextMarginBottom,
+            MarginLeft           = TextMarginLeft,
+            MarginRight          = TextMarginRight,
             AutoFit              = FontAutoFit,
             FitScope             = FontAutoFit ? FitScope : FontFitScope.Song,
         };
@@ -263,8 +267,10 @@ public partial class SzablonViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(PreviewVerticalAlignment))]
     private string _textPosition = "center";
 
-    [ObservableProperty] private double _textMarginH = 80;
-    [ObservableProperty] private double _textMarginV = 60;
+    [ObservableProperty] private double _textMarginTop = 60;
+    [ObservableProperty] private double _textMarginBottom = 60;
+    [ObservableProperty] private double _textMarginLeft = 80;
+    [ObservableProperty] private double _textMarginRight = 80;
 
     // Ekran
 
@@ -545,8 +551,13 @@ public partial class SzablonViewModel : ObservableObject
         await _db.SaveSettingAsync("bg_image", BackgroundImagePath ?? "");
         await _db.SaveSettingAsync("bg_image_opacity", BackgroundImageOpacity.ToString());
         await _db.SaveSettingAsync("text_position", TextPosition);
-        await _db.SaveSettingAsync("text_margin_h", TextMarginH.ToString());
-        await _db.SaveSettingAsync("text_margin_v", TextMarginV.ToString());
+        await _db.SaveSettingAsync("text_margin_top", TextMarginTop.ToString());
+        await _db.SaveSettingAsync("text_margin_bottom", TextMarginBottom.ToString());
+        await _db.SaveSettingAsync("text_margin_left", TextMarginLeft.ToString());
+        await _db.SaveSettingAsync("text_margin_right", TextMarginRight.ToString());
+        // Stare klucze (lewo/góra) — dla starego Pilota i starszych ścieżek odczytu.
+        await _db.SaveSettingAsync("text_margin_h", TextMarginLeft.ToString());
+        await _db.SaveSettingAsync("text_margin_v", TextMarginTop.ToString());
         if (SelectedScreen != null)
             await _db.SaveSettingAsync("projection_screen", SelectedScreen.Index.ToString());
         await _db.SaveSettingAsync("bg_gradient_enabled", GradientEnabled ? "true" : "false");
@@ -596,7 +607,7 @@ public partial class SzablonViewModel : ObservableObject
         BackgroundImageOpacity = 1.0;
         GradientEnabled = false; GradientType = "linear"; GradientColor1 = "#000000"; GradientColor2 = "#1a1a2e"; GradientAngle = 180;
         TextPosition = "center";
-        TextMarginH = 80; TextMarginV = 60;
+        TextMarginTop = 60; TextMarginBottom = 60; TextMarginLeft = 80; TextMarginRight = 80;
         FontAutoFit = true;
         FitScope = FontFitScope.Song;
         PsalmRefrainScale = PsalmRefrain.DefaultScale;
@@ -869,8 +880,10 @@ public partial class SzablonViewModel : ObservableObject
         GradientColor2 = s.GradientColor2;
         GradientAngle = s.GradientAngle;
         TextPosition = s.TextPosition;
-        TextMarginH = s.TextMarginH;
-        TextMarginV = s.TextMarginV;
+        TextMarginTop = s.TextMarginTop;
+        TextMarginBottom = s.TextMarginBottom;
+        TextMarginLeft = s.TextMarginLeft;
+        TextMarginRight = s.TextMarginRight;
         TextTags = new ObservableCollection<TextFormatTag>(s.TextTags);
         RebuildCustomTags();
 

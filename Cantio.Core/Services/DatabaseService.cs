@@ -1165,6 +1165,9 @@ public class DatabaseService
         T Get<T>(string key, T def, Func<string, T> parse)
             => pairs.TryGetValue(key, out var v) ? parse(v) : def;
 
+        var legacyMarginH = Get("text_margin_h", 40.0, v => ParseDouble(v, 40));
+        var legacyMarginV = Get("text_margin_v", 20.0, v => ParseDouble(v, 20));
+
         return new DisplaySettings
         {
             FontFamily = Get("font_family", "Segoe UI", v => v),
@@ -1181,8 +1184,11 @@ public class DatabaseService
             BackgroundImagePath = Get("bg_image", (string?)null, v => string.IsNullOrEmpty(v) ? null : v),
             BackgroundImageOpacity = Get("bg_image_opacity", 1.0, v => ParseDouble(v, 1.0)),
             TextPosition = Get("text_position", "center", v => v),
-            TextMarginH = Get("text_margin_h", 40.0, v => ParseDouble(v, 40)),
-            TextMarginV = Get("text_margin_v", 20.0, v => ParseDouble(v, 20)),
+            // Brak nowego klucza (baza sprzed v. z osobnymi marginesami) → wartość starego klucza h/v.
+            TextMarginTop = Get("text_margin_top", legacyMarginV, v => ParseDouble(v, 20)),
+            TextMarginBottom = Get("text_margin_bottom", legacyMarginV, v => ParseDouble(v, 20)),
+            TextMarginLeft = Get("text_margin_left", legacyMarginH, v => ParseDouble(v, 40)),
+            TextMarginRight = Get("text_margin_right", legacyMarginH, v => ParseDouble(v, 40)),
             GradientEnabled = Get("bg_gradient_enabled", false, v => v == "true"),
             GradientType = Get("bg_gradient_type", "linear", v => v),
             GradientColor1 = Get("bg_gradient_color1", "#000000", v => v),

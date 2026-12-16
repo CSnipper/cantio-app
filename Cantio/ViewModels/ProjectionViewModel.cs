@@ -173,7 +173,7 @@ public partial class ProjectionViewModel : ObservableObject
             "bottom" => VerticalAlignment.Bottom,
             _ => VerticalAlignment.Center
         };
-        TextMargin = new Thickness(s.TextMarginH, s.TextMarginV, s.TextMarginH, s.TextMarginV);
+        TextMargin = new Thickness(s.TextMarginLeft, s.TextMarginTop, s.TextMarginRight, s.TextMarginBottom);
         TextTags = new ObservableCollection<TextFormatTag>(s.TextTags);
     }
 

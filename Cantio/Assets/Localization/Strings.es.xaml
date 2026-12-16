@@ -235,6 +235,7 @@
     <sys:String x:Key="About.InstallUpdate">Instalar actualización</sys:String>
     <sys:String x:Key="About.Downloading">Descargando...</sys:String>
     <sys:String x:Key="About.UpdateFailed">No se pudo instalar la actualización.&#10;&#10;{0}</sys:String>
+    <sys:String x:Key="About.BadDownloadUrl">Dirección de descarga o versión de la actualización no válida.</sys:String>
     <sys:String x:Key="About.Changelog">Novedades:</sys:String>
     <sys:String x:Key="Settings.FontFit">Ajuste del tamaño de fuente</sys:String>
     <sys:String x:Key="Settings.FontFitFixed">Tamaño fijo</sys:String>
@@ -273,8 +274,10 @@
     <sys:String x:Key="Settings.AlignMiddle">Centro</sys:String>
     <sys:String x:Key="Settings.AlignBottom">Abajo</sys:String>
     <sys:String x:Key="Settings.Margins">Márgenes</sys:String>
-    <sys:String x:Key="Settings.AlignH">Alineación horizontal</sys:String>
-    <sys:String x:Key="Settings.AlignV">Alineación vertical</sys:String>
+    <sys:String x:Key="Settings.MarginTop">Superior</sys:String>
+    <sys:String x:Key="Settings.MarginBottom">Inferior</sys:String>
+    <sys:String x:Key="Settings.MarginLeft">Izquierda</sys:String>
+    <sys:String x:Key="Settings.MarginRight">Derecha</sys:String>
     <sys:String x:Key="Settings.LineSpacing">Espaciado de línea</sys:String>
 
     <!-- Configuración — colores -->

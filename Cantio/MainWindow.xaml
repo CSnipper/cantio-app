@@ -4034,15 +4034,77 @@
                                     <RowDefinition Height="8"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="{DynamicResource Settings.AlignH}"
+                                <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="{DynamicResource Settings.MarginTop}"
+                                           Foreground="{DynamicResource Brush.TextMuted}" FontSize="16" Margin="0,0,0,6"/>
+                                <Slider Grid.Row="2" Grid.Column="0" Style="{StaticResource DarkSlider}"
+                                        Minimum="0" Maximum="200" TickFrequency="5"
+                                        IsSnapToTickEnabled="True"
+                                        Value="{Binding TextMarginTop}" VerticalAlignment="Center"/>
+                                <Border Grid.Row="2" Grid.Column="2" Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" Padding="6,4">
+                                    <TextBox Text="{Binding TextMarginTop, UpdateSourceTrigger=PropertyChanged, StringFormat='{}{0:F0}'}"
+                                             Style="{StaticResource DarkTextBox}"
+                                             Background="Transparent" BorderThickness="0"
+                                             Foreground="{DynamicResource Brush.Accent}" FontSize="13" FontWeight="Bold"
+                                             Padding="0" TextAlignment="Center"
+                                             helpers:NumericBox.IsEnabled="True"
+                                             helpers:NumericBox.Min="0"
+                                             helpers:NumericBox.Max="200"
+                                             helpers:NumericBox.Step="5"/>
+                                </Border>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="60"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="8"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="{DynamicResource Settings.MarginBottom}"
+                                           Foreground="{DynamicResource Brush.TextMuted}" FontSize="16" Margin="0,0,0,6"/>
+                                <Slider Grid.Row="2" Grid.Column="0" Style="{StaticResource DarkSlider}"
+                                        Minimum="0" Maximum="200" TickFrequency="5"
+                                        IsSnapToTickEnabled="True"
+                                        Value="{Binding TextMarginBottom}" VerticalAlignment="Center"/>
+                                <Border Grid.Row="2" Grid.Column="2" Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" Padding="6,4">
+                                    <TextBox Text="{Binding TextMarginBottom, UpdateSourceTrigger=PropertyChanged, StringFormat='{}{0:F0}'}"
+                                             Style="{StaticResource DarkTextBox}"
+                                             Background="Transparent" BorderThickness="0"
+                                             Foreground="{DynamicResource Brush.Accent}" FontSize="13" FontWeight="Bold"
+                                             Padding="0" TextAlignment="Center"
+                                             helpers:NumericBox.IsEnabled="True"
+                                             helpers:NumericBox.Min="0"
+                                             helpers:NumericBox.Max="200"
+                                             helpers:NumericBox.Step="5"/>
+                                </Border>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="60"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="8"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="{DynamicResource Settings.MarginLeft}"
                                            Foreground="{DynamicResource Brush.TextMuted}" FontSize="16" Margin="0,0,0,6"/>
                                 <Slider Grid.Row="2" Grid.Column="0" Style="{StaticResource DarkSlider}"
                                         Minimum="0" Maximum="300" TickFrequency="5"
                                         IsSnapToTickEnabled="True"
-                                        Value="{Binding TextMarginH}" VerticalAlignment="Center"/>
+                                        Value="{Binding TextMarginLeft}" VerticalAlignment="Center"/>
                                 <Border Grid.Row="2" Grid.Column="2" Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}"
                                         BorderThickness="1" Padding="6,4">
-                                    <TextBox Text="{Binding TextMarginH, UpdateSourceTrigger=PropertyChanged, StringFormat='{}{0:F0}'}"
+                                    <TextBox Text="{Binding TextMarginLeft, UpdateSourceTrigger=PropertyChanged, StringFormat='{}{0:F0}'}"
                                              Style="{StaticResource DarkTextBox}"
                                              Background="Transparent" BorderThickness="0"
                                              Foreground="{DynamicResource Brush.Accent}" FontSize="13" FontWeight="Bold"
@@ -4065,22 +4127,22 @@
                                     <RowDefinition Height="8"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="{DynamicResource Settings.AlignV}"
+                                <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="{DynamicResource Settings.MarginRight}"
                                            Foreground="{DynamicResource Brush.TextMuted}" FontSize="16" Margin="0,0,0,6"/>
                                 <Slider Grid.Row="2" Grid.Column="0" Style="{StaticResource DarkSlider}"
-                                        Minimum="0" Maximum="200" TickFrequency="5"
+                                        Minimum="0" Maximum="300" TickFrequency="5"
                                         IsSnapToTickEnabled="True"
-                                        Value="{Binding TextMarginV}" VerticalAlignment="Center"/>
+                                        Value="{Binding TextMarginRight}" VerticalAlignment="Center"/>
                                 <Border Grid.Row="2" Grid.Column="2" Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}"
                                         BorderThickness="1" Padding="6,4">
-                                    <TextBox Text="{Binding TextMarginV, UpdateSourceTrigger=PropertyChanged, StringFormat='{}{0:F0}'}"
+                                    <TextBox Text="{Binding TextMarginRight, UpdateSourceTrigger=PropertyChanged, StringFormat='{}{0:F0}'}"
                                              Style="{StaticResource DarkTextBox}"
                                              Background="Transparent" BorderThickness="0"
                                              Foreground="{DynamicResource Brush.Accent}" FontSize="13" FontWeight="Bold"
                                              Padding="0" TextAlignment="Center"
                                              helpers:NumericBox.IsEnabled="True"
                                              helpers:NumericBox.Min="0"
-                                             helpers:NumericBox.Max="200"
+                                             helpers:NumericBox.Max="300"
                                              helpers:NumericBox.Step="5"/>
                                 </Border>
                             </Grid>

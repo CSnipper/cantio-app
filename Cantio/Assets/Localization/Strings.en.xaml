@@ -235,6 +235,7 @@
     <sys:String x:Key="About.InstallUpdate">Install update</sys:String>
     <sys:String x:Key="About.Downloading">Downloading...</sys:String>
     <sys:String x:Key="About.UpdateFailed">Failed to install the update.&#10;&#10;{0}</sys:String>
+    <sys:String x:Key="About.BadDownloadUrl">Invalid update download address or version.</sys:String>
     <sys:String x:Key="About.Changelog">What's new:</sys:String>
     <sys:String x:Key="Settings.FontFit">Font size fitting</sys:String>
     <sys:String x:Key="Settings.FontFitFixed">Fixed size</sys:String>
@@ -273,8 +274,10 @@
     <sys:String x:Key="Settings.AlignMiddle">Middle</sys:String>
     <sys:String x:Key="Settings.AlignBottom">Bottom</sys:String>
     <sys:String x:Key="Settings.Margins">Margins</sys:String>
-    <sys:String x:Key="Settings.AlignH">Horizontal alignment</sys:String>
-    <sys:String x:Key="Settings.AlignV">Vertical alignment</sys:String>
+    <sys:String x:Key="Settings.MarginTop">Top</sys:String>
+    <sys:String x:Key="Settings.MarginBottom">Bottom</sys:String>
+    <sys:String x:Key="Settings.MarginLeft">Left</sys:String>
+    <sys:String x:Key="Settings.MarginRight">Right</sys:String>
     <sys:String x:Key="Settings.LineSpacing">Line spacing</sys:String>
 
     <!-- Settings — colors -->

@@ -77,8 +77,10 @@ public static class SongSlideBuilder
         LineHeightMultiplier = s.LineHeightMultiplier,
         SlideWidth = slideWidth,
         SlideHeight = slideHeight,
-        MarginH = s.TextMarginH,
-        MarginV = s.TextMarginV,
+        MarginTop = s.TextMarginTop,
+        MarginBottom = s.TextMarginBottom,
+        MarginLeft = s.TextMarginLeft,
+        MarginRight = s.TextMarginRight,
         AutoFit = s.FontAutoFit,
         // Zakres wyrównania liczy się tylko przy włączonym auto-dopasowaniu — przy stałej
         // wielkości każdy slajd i tak dostaje rozmiar z ustawień, więc wymuszamy Song
@@ -120,7 +122,7 @@ public static class SongSlideBuilder
                 FontFamily = settings.FontFamily, FontBold = settings.FontBold,
                 FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
                 SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
+                MarginTop = settings.MarginTop, MarginBottom = settings.MarginBottom, MarginLeft = settings.MarginLeft, MarginRight = settings.MarginRight,
                 ForceSingleSlide = true, AutoFit = settings.AutoFit
             };
             var chorusSettings = new SlideLayoutSettings
@@ -128,7 +130,7 @@ public static class SongSlideBuilder
                 FontFamily = settings.FontFamily, FontBold = settings.FontBold,
                 FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
                 SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
+                MarginTop = settings.MarginTop, MarginBottom = settings.MarginBottom, MarginLeft = settings.MarginLeft, MarginRight = settings.MarginRight,
                 ForceSingleSlide = !hardFont, AutoFit = false
             };
             double chorusCeiling = PsalmRefrain.CeilingFontSize(settings.FontSize, dbSettings.PsalmRefrainScale);
@@ -171,7 +173,7 @@ public static class SongSlideBuilder
                 FontFamily = settings.FontFamily, FontBold = settings.FontBold,
                 FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
                 SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
+                MarginTop = settings.MarginTop, MarginBottom = settings.MarginBottom, MarginLeft = settings.MarginLeft, MarginRight = settings.MarginRight,
                 ForceSingleSlide = true, AutoFit = settings.AutoFit
             };
             var allSlides = new List<Slide>();
@@ -202,7 +204,7 @@ public static class SongSlideBuilder
                         FontFamily = s.FontFamily, FontBold = s.FontBold,
                         FontSize = s.FontSize, LineHeightMultiplier = s.LineHeightMultiplier,
                         SlideWidth = s.SlideWidth, SlideHeight = s.SlideHeight,
-                        MarginH = s.MarginH, MarginV = s.MarginV,
+                        MarginTop = s.MarginTop, MarginBottom = s.MarginBottom, MarginLeft = s.MarginLeft, MarginRight = s.MarginRight,
                         ForceSingleSlide = true, AutoFit = s.AutoFit
                     };
                     allSlides.Add(new Slide
@@ -223,7 +225,7 @@ public static class SongSlideBuilder
                         FontFamily = s.FontFamily, FontBold = s.FontBold,
                         FontSize = s.FontSize, LineHeightMultiplier = s.LineHeightMultiplier,
                         SlideWidth = s.SlideWidth, SlideHeight = s.SlideHeight,
-                        MarginH = s.MarginH, MarginV = s.MarginV,
+                        MarginTop = s.MarginTop, MarginBottom = s.MarginBottom, MarginLeft = s.MarginLeft, MarginRight = s.MarginRight,
                         ForceSingleSlide = true, AutoFit = s.AutoFit
                     };
                     var hintFontSize = Fit(hint, opSettings);

@@ -62,7 +62,7 @@ public sealed class SlideLayout
     {
         // Pełna wysokość między marginesami: o odstępie od krawędzi decyduje tylko margines.
         // (Dawny bufor 10% nie miał pokrycia — miernik i rysowanie używają tego samego silnika i szerokości.)
-        var availableH = settings.SlideHeight - 2 * settings.MarginV;
+        var availableH = settings.AvailableHeight;
 
         text = text.Trim().Replace("\r\n", "\n").Replace("\r", "\n");
         if (MeasureTextHeight(text, settings) <= availableH)
@@ -157,8 +157,8 @@ public sealed class SlideLayout
         if (!settings.AutoFit && !settings.ForceSingleSlide)
             return settings.FontSize;
 
-        double availableH = settings.SlideHeight - 2 * settings.MarginV;
-        double availableW = settings.SlideWidth - 2 * settings.MarginH;
+        double availableH = settings.AvailableHeight;
+        double availableW = settings.AvailableWidth;
         double minFs = settings.ForceSingleSlide ? 1.0 : settings.FontSize;
         double lo = minFs;
         double hi = availableH / settings.LineHeightMultiplier;
@@ -207,7 +207,7 @@ public sealed class SlideLayout
     /// </summary>
     private double MeasureMaxLineWidth(string text, SlideLayoutSettings settings)
     {
-        double availableWidth = settings.SlideWidth - 2 * settings.MarginH;
+        double availableWidth = settings.AvailableWidth;
         double maxW = 0;
         foreach (var line in StripTags(text).Split('\n'))
         {
@@ -226,7 +226,7 @@ public sealed class SlideLayout
         FontFamily = s.FontFamily, FontBold = s.FontBold,
         FontSize = fontSize, LineHeightMultiplier = s.LineHeightMultiplier,
         SlideWidth = s.SlideWidth, SlideHeight = s.SlideHeight,
-        MarginH = s.MarginH, MarginV = s.MarginV,
+        MarginTop = s.MarginTop, MarginBottom = s.MarginBottom, MarginLeft = s.MarginLeft, MarginRight = s.MarginRight,
         AutoFit = s.AutoFit, FitScope = s.FitScope
     };
 }

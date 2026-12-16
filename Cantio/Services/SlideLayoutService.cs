@@ -55,7 +55,7 @@ internal sealed class WpfTextMeasurer : ITextMeasurer
 
     public double MeasureTextHeight(string text, SlideLayoutSettings settings)
     {
-        var availableWidth = settings.SlideWidth - 2 * settings.MarginH;
+        var availableWidth = settings.AvailableWidth;
         var tb = MeasureTb;
 
         tb.FontFamily   = Helpers.EmbeddedFonts.Resolve(settings.FontFamily);

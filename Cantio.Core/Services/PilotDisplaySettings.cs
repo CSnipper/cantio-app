@@ -93,6 +93,11 @@ public static class PilotDisplaySettings
         new("text_position",       Kind.Text,   TextOk: v => v is "top" or "center" or "bottom"),
         new("text_margin_h",       Kind.Number, 0,    1000),
         new("text_margin_v",       Kind.Number, 0,    1000),
+        // Marginesy osobno dla każdej strony. h/v zostają dla starego Pilota (h = lewo, v = góra).
+        new("text_margin_top",     Kind.Number, 0,    1000),
+        new("text_margin_bottom",  Kind.Number, 0,    1000),
+        new("text_margin_left",    Kind.Number, 0,    1000),
+        new("text_margin_right",   Kind.Number, 0,    1000),
         new("bg_gradient_enabled", Kind.Flag),
         new("bg_gradient_type",    Kind.Text,   TextOk: v => v is "linear" or "radial"),
         new("bg_gradient_color1",  Kind.Text,   TextOk: IsHexColor),
@@ -152,8 +157,12 @@ public static class PilotDisplaySettings
         ["bg_image"]            = s.BackgroundImagePath ?? "",
         ["bg_image_opacity"]    = s.BackgroundImageOpacity,
         ["text_position"]       = s.TextPosition,
-        ["text_margin_h"]       = s.TextMarginH,
-        ["text_margin_v"]       = s.TextMarginV,
+        ["text_margin_h"]       = s.TextMarginLeft,
+        ["text_margin_v"]       = s.TextMarginTop,
+        ["text_margin_top"]     = s.TextMarginTop,
+        ["text_margin_bottom"]  = s.TextMarginBottom,
+        ["text_margin_left"]    = s.TextMarginLeft,
+        ["text_margin_right"]   = s.TextMarginRight,
         ["bg_gradient_enabled"] = s.GradientEnabled,
         ["bg_gradient_type"]    = s.GradientType,
         ["bg_gradient_color1"]  = s.GradientColor1,
@@ -207,13 +216,38 @@ public static class PilotDisplaySettings
 
         if (pending.Count == 0) return Deny(ReasonEmpty);
 
+        int sent = pending.Count;
+        ExpandMargins(pending);
+
         // FAZA 2 — zapis
         foreach (var (key, value) in pending)
             await db.SaveSettingAsync(key, value);
 
         return new Result(
-            PilotStatus.BuildAckJson(SetCommand, true, ("keys", pending.Count)),
+            PilotStatus.BuildAckJson(SetCommand, true, ("keys", sent)),
             BuildDataJson(db.GetSettings()));
+    }
+
+    /// <summary>
+    /// Stary Pilot zna tylko <c>text_margin_h/v</c>: h ustawia lewo i prawo, v górę i dół, o ile
+    /// pakiet nie niesie nowego klucza tej strony (nowy wygrywa). Potem h/v = lewo/góra, żeby
+    /// stary klucz zawsze zgadzał się z nowym.
+    /// </summary>
+    private static void ExpandMargins(List<(string Key, string Value)> pending)
+    {
+        var d = new Dictionary<string, string>();
+        foreach (var (k, v) in pending) d[k] = v;
+        void Side(string legacy, params string[] sides)
+        {
+            if (!d.TryGetValue(legacy, out var v)) return;
+            foreach (var side in sides) d.TryAdd(side, v);
+        }
+        Side("text_margin_h", "text_margin_left", "text_margin_right");
+        Side("text_margin_v", "text_margin_top", "text_margin_bottom");
+        if (d.TryGetValue("text_margin_left", out var l)) d["text_margin_h"] = l;
+        if (d.TryGetValue("text_margin_top", out var t)) d["text_margin_v"] = t;
+        pending.Clear();
+        pending.AddRange(d.Select(kv => (kv.Key, kv.Value)));
     }
 
     /// <summary>

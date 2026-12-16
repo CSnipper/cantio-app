@@ -9,7 +9,7 @@ namespace Cantio.Services;
 public interface ITextMeasurer
 {
     /// <summary>
-    /// Wysokość tekstu zawiniętego w szerokości <c>SlideWidth - 2 * MarginH</c>, z odstępem linii
+    /// Wysokość tekstu zawiniętego w szerokości <c>AvailableWidth</c>, z odstępem linii
     /// <c>FontSize * LineHeightMultiplier</c>. <paramref name="text"/> może zawierać tagi formatowania
     /// (<c>{b}</c>, <c>{/b}</c>) — implementacja ma je pominąć (<see cref="SlideText.StripFormatTags"/>);
     /// „\n" rozdziela linie.
