@@ -67,6 +67,7 @@ public class ShortcutService
             if (!string.IsNullOrEmpty(label))
                 _map[actionId] = ParseLabel(label);
         }
+        LetterJumpEnabled = await db.GetSettingAsync("letter_jump") != "0";
     }
 
     public string GetLabel(string actionId)
@@ -92,14 +93,18 @@ public class ShortcutService
     // Label ↔ Key conversion
 
     /// <summary>Converts a captured key+modifiers to a display label like "Ctrl+F" or "Escape".</summary>
-    public static string KeyComboToLabel(Key key, ModifierKeys modifiers)
+    public static string KeyComboToLabel(Key key, ModifierKeys modifiers, bool letterJump = true)
     {
         var label = KeyToLabel(key);
         if (string.IsNullOrEmpty(label)) return string.Empty;
         bool ctrl = modifiers.HasFlag(ModifierKeys.Control);
-        bool isLetter = key >= Key.A && key <= Key.Z;
+        // Przy włączonych skokach literą sama litera należy do nawigacji po zestawie — skrót dostaje Ctrl.
+        bool isLetter = letterJump && key >= Key.A && key <= Key.Z;
         return (ctrl || isLetter) ? "Ctrl+" + label : label;
     }
+
+    /// <summary>Skoki literą po zestawie (A–Z). Wyłączone = litery bez modyfikatorów są wolne jako skróty.</summary>
+    public bool LetterJumpEnabled { get; set; } = true;
 
     public static string KeyToLabel(Key key) => key switch
     {

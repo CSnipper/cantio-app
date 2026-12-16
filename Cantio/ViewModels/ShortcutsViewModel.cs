@@ -17,6 +17,7 @@ public partial class ShortcutsViewModel : ObservableObject
     public ICollectionView FilteredView { get; }
 
     [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private bool _letterJump = true;
 
     partial void OnSearchQueryChanged(string value)
     {
@@ -84,12 +85,15 @@ public partial class ShortcutsViewModel : ObservableObject
     {
         foreach (var item in Items)
             item.Value = _shortcuts.GetLabel(item.ActionId);
+        LetterJump = _shortcuts.LetterJumpEnabled;
         SearchQuery = string.Empty;
     }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
+        await _db.SaveSettingAsync("letter_jump", LetterJump ? "1" : "0");
+        _shortcuts.LetterJumpEnabled = LetterJump;
         foreach (var item in Items)
         {
             await _db.SaveSettingAsync($"shortcut_{item.ActionId}", item.Value);
@@ -102,5 +106,6 @@ public partial class ShortcutsViewModel : ObservableObject
     {
         foreach (var item in Items)
             item.Value = ShortcutService.Defaults.GetValueOrDefault(item.ActionId, string.Empty);
+        LetterJump = true;
     }
 }

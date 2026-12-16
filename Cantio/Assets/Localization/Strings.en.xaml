@@ -335,6 +335,10 @@
     <sys:String x:Key="Shortcuts.SongSearch">Focus song search</sys:String>
     <sys:String x:Key="Shortcuts.SongNumberSearch">Focus song number field</sys:String>
     <sys:String x:Key="Shortcuts.Devices">Devices</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJump">Letter jumps in the setlist</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJumpTip">On: a letter A–Z jumps to the song with that initial, and a shortcut on a letter gets Ctrl. Off: letters without Ctrl are free and can be assigned as shortcuts (e.g. for a remote with letter keys).</sys:String>
+    <sys:String x:Key="Editor.EmptyLine">Empty line</sys:String>
+    <sys:String x:Key="Editor.EmptyLineTip">Inserts an empty line on screen, e.g. between two verses on one slide</sys:String>
     <sys:String x:Key="Shortcuts.PowerAll">Power all TVs/projectors on/off</sys:String>
 
     <!-- Display tab — setlist -->

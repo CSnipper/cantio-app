@@ -335,6 +335,10 @@
     <sys:String x:Key="Shortcuts.SongSearch">Ir a búsqueda de canciones</sys:String>
     <sys:String x:Key="Shortcuts.SongNumberSearch">Ir al campo de número de canción</sys:String>
     <sys:String x:Key="Shortcuts.Devices">Dispositivos</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJump">Saltos con letras en la lista</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJumpTip">Activado: una letra A–Z salta al canto con esa inicial, y un atajo en una letra lleva Ctrl. Desactivado: las letras sin Ctrl quedan libres y se pueden asignar como atajos (p. ej. para un mando con teclas de letras).</sys:String>
+    <sys:String x:Key="Editor.EmptyLine">Línea vacía</sys:String>
+    <sys:String x:Key="Editor.EmptyLineTip">Inserta una línea vacía en pantalla, p. ej. entre dos estrofas en una misma diapositiva</sys:String>
     <sys:String x:Key="Shortcuts.PowerAll">Encender/apagar todos los televisores y proyectores</sys:String>
 
     <!-- Pestaña Presentación — lista -->

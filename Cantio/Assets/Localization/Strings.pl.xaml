@@ -336,6 +336,10 @@
     <sys:String x:Key="Shortcuts.SongSearch">Skocz do wyszukiwarki pieśni</sys:String>
     <sys:String x:Key="Shortcuts.SongNumberSearch">Skocz do pola numeru pieśni</sys:String>
     <sys:String x:Key="Shortcuts.Devices">Urządzenia</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJump">Skoki literą po zestawie</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJumpTip">Włączone: litera A–Z skacze do pieśni o takim tytule, a skrót na literze dostaje Ctrl. Wyłączone: litery bez Ctrl są wolne i można je przypisać jako skróty (np. dla pilota z klawiszami-literami).</sys:String>
+    <sys:String x:Key="Editor.EmptyLine">Pusta linia</sys:String>
+    <sys:String x:Key="Editor.EmptyLineTip">Wstawia pustą linię na ekranie — np. między dwiema zwrotkami na jednym slajdzie</sys:String>
     <sys:String x:Key="Shortcuts.PowerAll">Włącz/wyłącz wszystkie TV i projektory</sys:String>
 
     <!-- Zakładka Wyświetlanie — zestaw -->

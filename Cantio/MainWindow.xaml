@@ -1109,7 +1109,13 @@
                                                                 <ColumnDefinition Width="*"/>
                                                                 <ColumnDefinition Width="Auto"/>
                                                                 <ColumnDefinition Width="Auto"/>
+                                                                <ColumnDefinition Width="Auto"/>
                                                             </Grid.ColumnDefinitions>
+                                                            <Button Grid.Column="4" Style="{StaticResource OutlineBtn}"
+                                                                    Content="{DynamicResource Editor.EmptyLine}"
+                                                                    ToolTip="{DynamicResource Editor.EmptyLineTip}"
+                                                                    Margin="8,0,0,0" Padding="8,2" FontSize="16" Height="31"
+                                                                    Click="InsertEmptyLine_Click"/>
                                                             <TextBlock Grid.Column="0" Text="{DynamicResource Editor.VerseBackground}"
                                                                        Foreground="{DynamicResource Brush.TextDim}" FontSize="16"
                                                                        VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -3102,7 +3108,13 @@
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto"/>
                                                                     <ColumnDefinition Width="Auto"/>
+                                                                    <ColumnDefinition Width="Auto"/>
                                                                 </Grid.ColumnDefinitions>
+                                                                <Button Grid.Column="4" Style="{StaticResource OutlineBtn}"
+                                                                        Content="{DynamicResource Editor.EmptyLine}"
+                                                                        ToolTip="{DynamicResource Editor.EmptyLineTip}"
+                                                                        Margin="8,0,0,0" Padding="8,2" FontSize="14" Height="29"
+                                                                        Click="InsertEmptyLine_Click"/>
                                                                 <TextBlock Grid.Column="0" Text="Tło:" Foreground="{DynamicResource Brush.TextDim}" FontSize="14"
                                                                            VerticalAlignment="Center" Margin="0,0,6,0"/>
                                                                 <TextBlock Grid.Column="1"

@@ -57,7 +57,9 @@ public static class KeyCaptureHelper
             return;
         }
 
-        tb.Text = Services.ShortcutService.KeyComboToLabel(e.Key, e.KeyboardDevice.Modifiers);
+        // Przełącznik „Skoki literą" żyje w oknie skrótów (ShortcutsViewModel) — pole bierze jego bieżącą, jeszcze nie zapisaną wartość
+        bool letterJump = Window.GetWindow(tb)?.DataContext is not ViewModels.ShortcutsViewModel vm || vm.LetterJump;
+        tb.Text = Services.ShortcutService.KeyComboToLabel(e.Key, e.KeyboardDevice.Modifiers, letterJump);
         e.Handled = true;
     }
 

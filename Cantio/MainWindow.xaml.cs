@@ -235,6 +235,7 @@ public partial class MainWindow : Window
     /// </summary>
     private bool TryLetterJumpInSetlist(Key key, ModifierKeys mods)
     {
+        if (!_shortcutService.LetterJumpEnabled) return false; // litery wolne jako skróty
         if (key is < Key.A or > Key.Z) return false;
         // Shift wolno (wielka litera to ta sama litera), Ctrl/Alt/Win nie — tam żyją skróty,
         // a prawy Alt (Ctrl+Alt) to polskie diakrytyki z klawiatury.
@@ -1406,6 +1407,20 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         InsertTagAroundSelection(tb, tag.Name);
+    }
+
+    // „Pusta linia": wstawia linię z samym „|" w miejscu kursora pola zwrotki (to samo wiązanie Text co przy pisaniu z klawiatury)
+    private void InsertEmptyLine_Click(object sender, RoutedEventArgs e)
+    {
+        // Przycisk leży w siatce „Tło" wewnątrz StackPanelu zwrotki, razem z jej TextBoksem
+        DependencyObject? p = sender as DependencyObject;
+        while (p is not null and not StackPanel) p = VisualTreeHelper.GetParent(p);
+        if (p is not StackPanel sp || sp.Children.OfType<TextBox>().FirstOrDefault() is not { } tb) return;
+
+        var (text, caret) = Services.VerseTextInsert.InsertEmptyLine(tb.Text, tb.SelectionStart);
+        tb.Text = text; // UpdateSourceTrigger=PropertyChanged → ten sam zapis i oznaczenie zmiany co wpisanie znaku
+        tb.Focus();
+        tb.CaretIndex = caret;
     }
 
     // Potrójny klik: zaznacz cały akapit (do najbliższych \n)
