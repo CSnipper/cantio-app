@@ -118,6 +118,19 @@ public partial class MainWindow : Window
         if (_vm.IsPlayOrderPopupOpen && HandlePlayOrderPopupKey(e))
             return;
 
+        // PageUp/PageDown (pilot prezentacyjny) zawsze zmieniają zwrotki — także z fokusem w polu tytułu/numeru
+        // lub na liście pieśni. Inne pola tekstowe (edytory, notatki) zostają edytorskie.
+        if ((e.Key == Key.PageDown || e.Key == Key.PageUp) && mods == ModifierKeys.None
+            && (e.OriginalSource is not TextBox || ReferenceEquals(e.OriginalSource, SearchBoxShow) || ReferenceEquals(e.OriginalSource, NumberBoxShow))
+            && !IsFocusInComboOrSlider(e.OriginalSource as DependencyObject)
+            && !IsFocusInComboOrSlider(Keyboard.FocusedElement as DependencyObject)
+            && e.OriginalSource is not RichTextBox)
+        {
+            e.Handled = _vm.HandleKey(e.Key, mods);
+            if (!e.Handled) base.OnPreviewKeyDown(e);
+            return;
+        }
+
         // Nie przechwytuj gdy fokus jest na polu tekstowym
         if (e.OriginalSource is TextBox || e.OriginalSource is RichTextBox)
         {
@@ -1081,6 +1094,13 @@ public partial class MainWindow : Window
         var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         _hotkeySource = System.Windows.Interop.HwndSource.FromHwnd(handle);
         _hotkeySource?.AddHook(HotkeyHook);
+        // WindowChrome (CaptionHeight=0) psuje systemowy pasek zminimalizowanego okna — X nie reaguje.
+        // Na czas minimalizacji zdejmujemy go; X wysyła wtedy zwykłe SC_CLOSE → normalne zamknięcie okna.
+        var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+        void SyncChrome() => System.Windows.Shell.WindowChrome.SetWindowChrome(this,
+            WindowState == WindowState.Minimized ? null : chrome);
+        StateChanged += (_, _) => SyncChrome();
+        SyncChrome();
         bool ok = RegisterHotKey(handle, HotkeyId, ModControl | ModAlt | ModShift | ModNoRepeat, VkC);
         AppLog.Write("App", ok
             ? "Tryb serwerowy: skrót Ctrl+Alt+Shift+C przywraca okno główne."
