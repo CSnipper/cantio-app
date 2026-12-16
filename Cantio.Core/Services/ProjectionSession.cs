@@ -57,6 +57,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
     private List<Verse> _verses = [];
     private bool _psalm;
     private double? _fontOverride;
+    private bool _fitVerse;
     private string _title = "";
     private List<Slide> _slides = [];
     private int _index = -1;
@@ -133,6 +134,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _verses = [];
         _psalm = false;
         _fontOverride = null;
+        _fitVerse = false;
         _title = "";
         _slides = [];
         _index = -1;
@@ -352,9 +354,10 @@ public sealed class ProjectionSession : IPilotSetlistHost
         var display = _db.GetSettings();
         _loadedSongId = song.Id;
         _fontOverride = song.FontSizeOverride;
+        _fitVerse = song.FitVerseOnSlide;
         _title = song.Title;
         _verses = SongSlideBuilder.OrderVerses(song, _lectionary);
-        _psalm = SongSlideBuilder.IsPsalm(song, display.PsalmCategoryId);
+        _psalm = SongSlideBuilder.IsPsalm(song, display);
     }
 
     /// <summary>Przebudowa slajdów z tą samą pozycją (kotwica zwrotka/część); <paramref name="reload"/> zmienia źródło przed budową.</summary>
@@ -426,6 +429,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
             _index = -1;
             _psalm = false;
             _fontOverride = null;
+            _fitVerse = false;
             _title = "";
             _frame = ImageFrame(item.ImagePath!);
             _slideDirty = _projectionDirty = true;
@@ -437,6 +441,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
             _displayed = item;
             _loadedSongId = null;
             _fontOverride = null;
+            _fitVerse = false;
             _title = item.CustomTitle ?? string.Empty;
             _psalm = false;
             _verses = SongSlideBuilder.TextToVerses(item.CustomText);
@@ -474,7 +479,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
     }
 
     private void BuildSlidesNow()
-        => _slides = SongSlideBuilder.BuildSlides(_verses, _psalm, _fontOverride, _db.GetSettings(), _width, _height, _layout);
+        => _slides = SongSlideBuilder.BuildSlides(_verses, _psalm, _fontOverride, _db.GetSettings(), _width, _height, _layout, _fitVerse);
 
     private void Flush()
     {

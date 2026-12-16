@@ -21,8 +21,9 @@ public static class SongSlideBuilder
         double slideWidth, double slideHeight, ITextMeasurer measurer)
     {
         var verses = OrderVerses(song, lectionaryEdition);
-        bool psalm = IsPsalm(song, display.PsalmCategoryId);
-        var slides = BuildSlides(verses, psalm, song.FontSizeOverride, display, slideWidth, slideHeight, new SlideLayout(measurer));
+        bool psalm = IsPsalm(song, display);
+        var slides = BuildSlides(verses, psalm, song.FontSizeOverride, display, slideWidth, slideHeight, new SlideLayout(measurer),
+            song.FitVerseOnSlide);
         return new SongSlides(verses, psalm, slides);
     }
 
@@ -51,6 +52,10 @@ public static class SongSlideBuilder
 
     public static bool IsPsalm(Song song, int psalmCategoryId)
         => psalmCategoryId > 0 && song.CategoryId == psalmCategoryId;
+
+    /// <summary>Tryb psalmu (sam refren) z ustawień: kategoria psalmów i przełącznik „cały psalm" wyłączony.</summary>
+    public static bool IsPsalm(Song song, DisplaySettings display)
+        => !display.PsalmFullText && IsPsalm(song, display.PsalmCategoryId);
 
     /// <summary>Tekst jednorazowy z zestawu: pusta linia rozdziela zwrotki (dalej dzieli już układ jak przy pieśni).</summary>
     public static List<Verse> TextToVerses(string? text)
@@ -82,8 +87,13 @@ public static class SongSlideBuilder
     };
 
     /// <param name="fontSizeOverride">Sztywna czcionka WCZYTANEJ pieśni (<c>Song.FontSizeOverride</c>) albo null.</param>
+    /// <param name="fitVerseOnSlide">
+    /// <c>Song.FitVerseOnSlide</c>: każda zwrotka na jednym slajdzie (czcionka maleje zamiast dzielić), jak psalm i typ „p".
+    /// Sztywna czcionka (<paramref name="fontSizeOverride"/>) ma pierwszeństwo: operator świadomie wyłączył dopasowanie,
+    /// więc zwrotka dzieli się normalnie przy stałym rozmiarze.
+    /// </param>
     public static List<Slide> BuildSlides(IReadOnlyList<Verse> verses, bool isPsalmMode, double? fontSizeOverride,
-        DisplaySettings dbSettings, double slideWidth, double slideHeight, SlideLayout layout)
+        DisplaySettings dbSettings, double slideWidth, double slideHeight, SlideLayout layout, bool fitVerseOnSlide = false)
     {
         var settings = BuildLayoutSettings(dbSettings, slideWidth, slideHeight);
         bool hardFont = fontSizeOverride.HasValue;
@@ -175,7 +185,7 @@ public static class SongSlideBuilder
                     continue;
                 }
                 var isPrivate = verses[vi].Type == "p";
-                var s = isPrivate ? privateSettings : settings;
+                var s = isPrivate || (fitVerseOnSlide && !hardFont) ? privateSettings : settings;
                 var originalText = verses[vi].Text;
                 var strippedText = previewOnlyTagNames.Count > 0
                     ? SlideText.StripPreviewOnlyTags(originalText, previewOnlyTagNames)

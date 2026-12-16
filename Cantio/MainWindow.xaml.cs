@@ -336,6 +336,7 @@ public partial class MainWindow : Window
         _szablonVm.Saved += () =>
         {
             _vm.RebuildSlides();
+            _ = _vm.ReloadCurrentSongAsync();   // tryb psalmu (kategoria/„cały psalm") liczy się przy wczytaniu pieśni
             // „ZAPISZ USTAWIENIA" w zakładce WYGLĄD → ten sam komunikat do tabletów, co po
             // zmianie z Pilota. Jeden builder, dwie ścieżki — bez drugiej listy pól.
             // (Pole _remoteControl jest ustawiane niżej w tym samym konstruktorze; Saved
@@ -1171,6 +1172,10 @@ public partial class MainWindow : Window
 
     private void ShowPane(UIElement pane, Button activeTab)
     {
+        // Wyjście z zakładki WYGLĄD bez „Zapisz": rzutnik wraca do zapisanego wyglądu, pola do wartości z bazy
+        if (_activeTab == "template" && pane != PaneTemplate && _szablonVm.HasUnsavedPreview)
+            _ = _szablonVm.DiscardChangesAsync();
+
         // Hide all panes
         PaneShow.Visibility = Visibility.Collapsed;
         PaneTemplate.Visibility = Visibility.Collapsed;

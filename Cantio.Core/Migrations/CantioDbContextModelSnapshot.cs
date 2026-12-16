@@ -150,6 +150,9 @@ namespace Cantio.Migrations
                     b.Property<int?>("CategoryId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("FitVerseOnSlide")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double?>("FontSizeOverride")
                         .HasColumnType("REAL");
 

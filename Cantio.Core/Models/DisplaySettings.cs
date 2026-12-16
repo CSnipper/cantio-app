@@ -35,6 +35,12 @@ public class DisplaySettings
     public int PsalmCategoryId { get; set; } = 0; // 0 = wyłączone
 
     /// <summary>
+    /// Klucz <c>psalm_full_text</c>: pieśń z kategorii psalmów wyświetlana jak zwykła pieśń (wszystkie zwrotki),
+    /// nie tylko refren. <see cref="PsalmCategoryId"/> zostaje (przycisk „Psalm dnia"). Domyślnie wyłączone.
+    /// </summary>
+    public bool PsalmFullText { get; set; } = false;
+
+    /// <summary>
     /// Rozmiar refrenu/aklamacji psalmu w % <see cref="FontSize"/> (klucz <c>psalm_refrain_scale</c>,
     /// 100–300). To SUFIT — za długi refren maleje, aż zmieści się na jednym slajdzie (<see cref="PsalmRefrain"/>).
     /// </summary>

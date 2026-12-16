@@ -688,6 +688,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     private Song? _editingSong;
     [ObservableProperty] private string _editTitle = string.Empty;
     [ObservableProperty] private string _editNumber = string.Empty;
+    [ObservableProperty] private bool _editFitVerseOnSlide;
     [ObservableProperty] private Category? _editCategory;
     [ObservableProperty] private ObservableCollection<VerseEditorItem> _editingVerses = [];
     [ObservableProperty] private ObservableCollection<PlayOrderEntry> _editPlayOrder = [];
@@ -724,6 +725,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
 
     partial void OnEditTitleChanged(string v) => IsEditDirty = true;
     partial void OnEditNumberChanged(string v) => IsEditDirty = true;
+    partial void OnEditFitVerseOnSlideChanged(bool v) => IsEditDirty = true;
 
     partial void OnEditCategoryChanged(Category? v)
     {
@@ -956,6 +958,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         _editingSong = new Song { Id = 0 };
         EditTitle = string.Empty;
         EditNumber = string.Empty;
+        EditFitVerseOnSlide = false;
         _editCategoryId = null;
         EditCategory = Categories.FirstOrDefault();   // ustawia też _editCategoryId (gdy niepusta)
         EditingVerses.Clear();
@@ -973,6 +976,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         _editingSong = song;
         EditTitle = song.Title;
         EditNumber = song.Number > 0 ? song.Number.ToString() : string.Empty;
+        EditFitVerseOnSlide = false;   // prawdę o znaczniku niesie pieśń z bazy (`full`), nie wiersz listy/wyszukiwarki
         // Kategoria pieśni jest prawdą z BAZY, nie z listy w pamięci: lista bywa świeżo
         // przeładowana (komenda z tabletu), a przypisanie i tak ma przetrwać zapis.
         _editCategoryId = song.CategoryId;
@@ -982,6 +986,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         var full = await _db.GetSongWithVersesAsync(song.Id);
         if (full != null)
         {
+            EditFitVerseOnSlide = full.FitVerseOnSlide;
             var items = full.Verses.OrderBy(v => v.Position).ToList();
             var counters = new Dictionary<string, int>();
             foreach (var v in items)
@@ -1036,6 +1041,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         // WPF przy podmianie ItemsSource (zob. _editCategoryId). null = pieśń zostaje „bez
         // kategorii" — tak wraca z edytora pieśń odczepiona od skasowanej kategorii.
         _editingSong.CategoryId = _editCategoryId;
+        _editingSong.FitVerseOnSlide = EditFitVerseOnSlide;
         int pos = 0;
         _editingSong.Verses = EditingVerses
             .Select(v => VerseSnapshot.ForSave(v, pos++, _editingSong.Id))
@@ -1320,6 +1326,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     private int? _loadedSongId;
     // Czcionka WCZYTANEJ pieśni: SelectedSong może wskazywać inną pieśń z listy
     private double? _loadedFontSizeOverride;
+    private bool _loadedFitVerse;
     private SetlistItem? _displayedSetlistItem;
 
     partial void OnSelectedSetlistItemChanged(SetlistItem? value)
@@ -1563,6 +1570,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         SelectedSong = null;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
+        _loadedFitVerse = false;
         _displayedSetlistItem = null;
         IsPsalmMode = false;
         ProjectedSlide = null;
@@ -2308,13 +2316,13 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         var edition = LectionaryFilter.Normalize(await _db.GetSettingAsync("lectionary"));
         List<Verse> ordered = SongSlideBuilder.OrderVerses(song, edition);
 
-        var psalmCategoryId = _db.GetSettings().PsalmCategoryId;
-        IsPsalmMode = SongSlideBuilder.IsPsalm(song, psalmCategoryId);
+        IsPsalmMode = SongSlideBuilder.IsPsalm(song, _db.GetSettings());
         ProjectedSlide = null;
 
         // Dopiero tu: await wyżej oddaje sterowanie, a Verses/_slides nadal są poprzedniej pieśni
         _loadedSongId = songId;
         _loadedFontSizeOverride = song.FontSizeOverride;
+        _loadedFitVerse = song.FitVerseOnSlide;
         Verses = new ObservableCollection<Verse>(ordered);
         // Kotwica zostaje tylko przy keepPosition/restoreSlide; inaczej start od zera (bez mignięcia starej zwrotki)
         RebuildSlides(resetPosition: otherSong || (!keepPosition && restoreSlide < 0));
@@ -2359,7 +2367,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
             ? (_slides[prevIndex].VerseIndex, _slides[prevIndex].PartIndex)
             : (VerseIndex: -1, PartIndex: 0);
         _slides = SongSlideBuilder.BuildSlides(Verses, IsPsalmMode, _loadedFontSizeOverride,
-            SettingsOverride ?? _db.GetSettings(), ProjectionScreenWidth, ProjectionScreenHeight, SlideLayoutService.Layout);
+            SettingsOverride ?? _db.GetSettings(), ProjectionScreenWidth, ProjectionScreenHeight, SlideLayoutService.Layout, _loadedFitVerse);
 
         SlideList = new ObservableCollection<Slide>(_slides);
         OnPropertyChanged(nameof(CanLoop));
@@ -2412,6 +2420,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         _displayedSetlistItem = item;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
+        _loadedFitVerse = false;
         // Transient Song (Id = 0, nigdy nie zapisywany) — żeby pasek/pilot pokazały tytuł elementu
         SelectedSong = new Song { Id = 0, Title = item.CustomTitle ?? string.Empty };
         IsPsalmMode = false;
@@ -2431,6 +2440,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         SelectedSong = null;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
+        _loadedFitVerse = false;
         _displayedSetlistItem = item;
         IsPsalmMode = false;
         ProjectedSlide = null;

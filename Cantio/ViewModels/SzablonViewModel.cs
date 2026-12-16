@@ -81,9 +81,12 @@ public partial class SzablonViewModel : ObservableObject
         _display.RebuildSlides();
     }
 
+    /// <summary>Są niezapisane zmiany wyglądu pokazane na rzutniku (albo czekające na debounce).</summary>
+    public bool HasUnsavedPreview => _display.SettingsOverride != null || _liveTimer?.IsEnabled == true;
+
     /// <summary>
     /// Porzuca niezapisane zmiany: pola wracają do bazy, projekcja do zapisanych ustawień.
-    /// Zakładka nie ma jeszcze przycisku „Anuluj” — to jest jego ciało (do podpięcia).
+    /// Woła je <c>MainWindow.ShowPane</c> przy wyjściu z zakładki WYGLĄD bez „Zapisz”.
     /// </summary>
     public async Task DiscardChangesAsync()
     {
@@ -557,6 +560,7 @@ public partial class SzablonViewModel : ObservableObject
         await _db.SaveSettingAsync("font_auto_fit", FontAutoFit ? "true" : "false");
         await _db.SaveSettingAsync(SlideFontFit.SettingKey, SlideFontFit.ToSetting(FitScope));
         await _db.SaveSettingAsync("psalm_category_id", (SelectedPsalmCategory?.Id ?? 0).ToString());
+        await _db.SaveSettingAsync("psalm_full_text", PsalmFullText ? "true" : "false");
         PsalmsChanged?.Invoke();
         await _db.SaveSettingAsync(PsalmRefrain.SettingKey, PsalmRefrain.ToSetting(PsalmRefrainScale));
         await _db.SaveTextTagsAsync(TextTags.ToList());
@@ -818,6 +822,7 @@ public partial class SzablonViewModel : ObservableObject
 
     [ObservableProperty] private ObservableCollection<Category> _psalmCategories = [];
     [ObservableProperty] private Category? _selectedPsalmCategory;
+    [ObservableProperty] private bool _psalmFullText;
 
     /// <summary>
     /// Rozmiar refrenu/aklamacji psalmu w % czcionki (klucz <c>psalm_refrain_scale</c>). Zapisywany
@@ -917,6 +922,7 @@ public partial class SzablonViewModel : ObservableObject
         );
         SelectedPsalmCategory = PsalmCategories.FirstOrDefault(c => c.Id == s.PsalmCategoryId) ?? noneCategory;
         PsalmRefrainScale = s.PsalmRefrainScale;
+        PsalmFullText = s.PsalmFullText;
     }
 
     private void LoadScreens()

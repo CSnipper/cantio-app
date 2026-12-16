@@ -276,6 +276,8 @@ public static class PilotSongEdit
                                 ? (aEl.GetString() ?? "").Trim() : existing?.Author,
             CategoryId    = categoryId,
             PlayOrderJson = playOrderJson,
+            // Protokół nie niesie tego znacznika: edycja z tabletu zostawia go, jak był (SaveSongAsync go przepisuje).
+            FitVerseOnSlide = existing?.FitVerseOnSlide ?? false,
             Verses        = verses
         };
 

@@ -94,10 +94,8 @@ public static class NumericBox
 
     private static void Change(TextBox tb, int direction)
     {
-        if (!double.TryParse(tb.Text.Replace(",", "."),
-            System.Globalization.NumberStyles.Any,
-            System.Globalization.CultureInfo.InvariantCulture,
-            out double current)) return;
+        // Tekst bywa „×1.35" (pole interlinii) albo z przecinkiem — czyta to samo co konwerter bindingu.
+        if (!Cantio.Services.MultiplierText.TryParse(tb.Text, out double current)) return;
 
         double step = GetStep(tb);
         double min = GetMin(tb);
