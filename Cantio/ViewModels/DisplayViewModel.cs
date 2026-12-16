@@ -2312,13 +2312,14 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         var edition = LectionaryFilter.Normalize(await _db.GetSettingAsync("lectionary"));
         List<Verse> ordered = SongSlideBuilder.OrderVerses(song, edition);
 
-        IsPsalmMode = SongSlideBuilder.IsPsalm(song, _db.GetSettings());
+        var display = _db.GetSettings();
+        IsPsalmMode = SongSlideBuilder.IsPsalm(song, display);
         ProjectedSlide = null;
 
         // Dopiero tu: await wyżej oddaje sterowanie, a Verses/_slides nadal są poprzedniej pieśni
         _loadedSongId = songId;
         _loadedFontSizeOverride = song.FontSizeOverride;
-        _loadedFitVerse = song.FitVerseOnSlide;
+        _loadedFitVerse = SongSlideBuilder.FitVerse(song, display);
         Verses = new ObservableCollection<Verse>(ordered);
         // Kotwica zostaje tylko przy keepPosition/restoreSlide; inaczej start od zera (bez mignięcia starej zwrotki)
         RebuildSlides(resetPosition: otherSong || (!keepPosition && restoreSlide < 0));

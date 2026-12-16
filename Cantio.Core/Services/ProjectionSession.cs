@@ -354,7 +354,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         var display = _db.GetSettings();
         _loadedSongId = song.Id;
         _fontOverride = song.FontSizeOverride;
-        _fitVerse = song.FitVerseOnSlide;
+        _fitVerse = SongSlideBuilder.FitVerse(song, display);
         _title = song.Title;
         _verses = SongSlideBuilder.OrderVerses(song, _lectionary);
         _psalm = SongSlideBuilder.IsPsalm(song, display);
