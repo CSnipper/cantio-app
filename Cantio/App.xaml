@@ -25,8 +25,8 @@
 
         <!-- Slim scrollbar globalnie -->
         <Style TargetType="ScrollBar">
-            <Setter Property="Width" Value="4"/>
-            <Setter Property="MinWidth" Value="4"/>
+            <Setter Property="Width" Value="10"/>
+            <Setter Property="MinWidth" Value="10"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ScrollBar">
@@ -52,6 +52,22 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto"/>
+                    <Setter Property="MinWidth" Value="0"/>
+                    <Setter Property="Height" Value="10"/>
+                    <Setter Property="MinHeight" Value="10"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Dotyk: przewijanie palcem pikselowo, nie po elementach listy -->
+        <Style TargetType="ScrollViewer">
+            <Setter Property="PanningMode" Value="VerticalOnly"/>
+        </Style>
+        <Style TargetType="ListBox">
+            <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
         </Style>
         </ResourceDictionary>
     </Application.Resources>
