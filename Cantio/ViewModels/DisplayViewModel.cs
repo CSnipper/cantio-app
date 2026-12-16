@@ -2057,6 +2057,12 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         if (_shortcuts.IsMatch(key, modifiers, ShortcutService.SlidePrev))
         { PrevSlide(); return true; }
 
+        // PageDown/PageUp: wysyła je pilot prezentacyjny; alias na stałe (jak Spacja), o ile użytkownik nie przypisał ich innej akcji
+        if (modifiers == ModifierKeys.None && key is Key.PageDown or Key.PageUp
+            && !_shortcuts.IsMatch(key, modifiers, ShortcutService.SongNext)
+            && !_shortcuts.IsMatch(key, modifiers, ShortcutService.SongPrev))
+        { if (key == Key.PageDown) NextSlide(); else PrevSlide(); return true; }
+
         if (_shortcuts.IsMatch(key, modifiers, ShortcutService.SongNext))
         { NextSong(); return true; }
 
@@ -2337,6 +2343,9 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         await LoadVersesAsync(loadedId, keepPosition: true);
     }
 
+    /// <summary>Niezapisane ustawienia wyglądu z zakładki WYGLĄD (podgląd na żywo na rzutniku); null = tylko baza.</summary>
+    public DisplaySettings? SettingsOverride { get; set; }
+
     /// <summary>
     /// Przebudowuje listę slajdów i wypycha bieżący slajd na projektor OD RAZU (zmiana wyglądu i poprawka
     /// treści muszą być widoczne natychmiast). Pozycję utrzymuje kotwica zwrotka/część (<see cref="SlideAnchor"/>).
@@ -2350,7 +2359,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
             ? (_slides[prevIndex].VerseIndex, _slides[prevIndex].PartIndex)
             : (VerseIndex: -1, PartIndex: 0);
         _slides = SongSlideBuilder.BuildSlides(Verses, IsPsalmMode, _loadedFontSizeOverride,
-            _db.GetSettings(), ProjectionScreenWidth, ProjectionScreenHeight, SlideLayoutService.Layout);
+            SettingsOverride ?? _db.GetSettings(), ProjectionScreenWidth, ProjectionScreenHeight, SlideLayoutService.Layout);
 
         SlideList = new ObservableCollection<Slide>(_slides);
         OnPropertyChanged(nameof(CanLoop));
@@ -2525,7 +2534,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         // W trybie serwerowym okno główne jest ukryte — nie wyciągaj go na wierzch projekcji.
         if (AppModeRules.ShouldActivateMainWindow(AppMode.Current))
             Application.Current.MainWindow.Activate();
-        _projection.ApplySettings(_db.GetSettings());
+        _projection.ApplySettings(SettingsOverride ?? _db.GetSettings());
         _projection.SetBlanked(ScreenBlanked);
         if (CurrentSlideIndex >= 0 && CurrentSlideIndex < _slides.Count)
             _projection.SetSlide(_slides[CurrentSlideIndex]);

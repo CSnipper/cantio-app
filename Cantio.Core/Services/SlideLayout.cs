@@ -60,8 +60,9 @@ public sealed class SlideLayout
 
     private List<string> SplitSegment(string text, SlideLayoutSettings settings)
     {
-        // 10% bufor bezpieczeństwa — off-tree TextBlock może mierzyć niżej niż renderuje (zawijanie, zaokrąglenie pikseli)
-        var availableH = (settings.SlideHeight - 2 * settings.MarginV) * 0.90;
+        // Pełna wysokość między marginesami: o odstępie od krawędzi decyduje tylko margines.
+        // (Dawny bufor 10% nie miał pokrycia — miernik i rysowanie używają tego samego silnika i szerokości.)
+        var availableH = settings.SlideHeight - 2 * settings.MarginV;
 
         text = text.Trim().Replace("\r\n", "\n").Replace("\r", "\n");
         if (MeasureTextHeight(text, settings) <= availableH)
@@ -156,7 +157,7 @@ public sealed class SlideLayout
         if (!settings.AutoFit && !settings.ForceSingleSlide)
             return settings.FontSize;
 
-        double availableH = (settings.SlideHeight - 2 * settings.MarginV) * 0.85;
+        double availableH = settings.SlideHeight - 2 * settings.MarginV;
         double availableW = settings.SlideWidth - 2 * settings.MarginH;
         double minFs = settings.ForceSingleSlide ? 1.0 : settings.FontSize;
         double lo = minFs;
@@ -182,7 +183,9 @@ public sealed class SlideLayout
         if (maxLineW > availableW && maxLineW > 0)
             lo = lo * availableW / maxLineW;
 
-        return Math.Max(minFs, Math.Round(lo, 1));
+        // W dół, nie do najbliższego: zaokrąglenie w górę o 0,05 mogłoby wypchnąć tekst ponad dostępną wysokość.
+        // +0,01 (jednostki 0,1 pt = 0,001 pt czcionki) zbiera niedosyt bisekcji, żeby dokładne dopasowanie dało np. 250,0, a nie 249,9.
+        return Math.Max(minFs, Math.Floor(lo * 10 + 0.01) / 10);
     }
 
     /// <summary>

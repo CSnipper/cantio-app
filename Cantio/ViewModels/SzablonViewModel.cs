@@ -11,6 +11,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 using WpfScreenHelper;
 using WinReg = Microsoft.Win32.Registry;
 
@@ -35,37 +36,95 @@ public partial class SzablonViewModel : ObservableObject
         _ = LoadAsync().ContinueWith(
             t => System.Diagnostics.Debug.WriteLine($"[SzablonViewModel] LoadAsync: {t.Exception}"),
             TaskContinuationOptions.OnlyOnFaulted);
-        PropertyChanged += (_, _) => SyncPreview();
+        PropertyChanged += (_, e) =>
+        {
+            SyncPreview();
+            if (!_loading && e.PropertyName is { } n && _liveNames.Contains(n)) ScheduleLive();
+        };
+    }
+
+    // ─── Podgląd na żywo na rzutniku ─────────────────────────────────────────
+    // Zmiana kontrolki wygląda na projekcji od razu (po krótkim debounce, bo suwak sypie zdarzeniami,
+    // a każda zmiana przebudowuje slajdy). Baza zmienia się dopiero w „Zapisz”; do tego czasu
+    // niezapisany stan żyje w DisplayViewModel.SettingsOverride.
+
+    private static readonly HashSet<string> _liveNames =
+    [
+        nameof(FontFamily), nameof(FontSize), nameof(FontBold), nameof(TextAlign), nameof(LineHeightMultiplier),
+        nameof(TextColor), nameof(ShadowEnabled), nameof(ShadowBlur), nameof(ShadowDepth), nameof(ShadowOpacity),
+        nameof(BackgroundColor), nameof(BackgroundImagePath), nameof(BackgroundImageOpacity),
+        nameof(GradientEnabled), nameof(GradientType), nameof(GradientColor1), nameof(GradientColor2), nameof(GradientAngle),
+        nameof(TextPosition), nameof(TextMarginH), nameof(TextMarginV),
+        nameof(FontAutoFit), nameof(FitScope), nameof(PsalmRefrainScale),
+    ];
+
+    private bool _loading;
+    private DispatcherTimer? _liveTimer;
+
+    private void ScheduleLive()
+    {
+        _liveTimer ??= new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
+        _liveTimer.Tick -= OnLiveTick;
+        _liveTimer.Tick += OnLiveTick;
+        _liveTimer.Stop();
+        _liveTimer.Start();   // restart = debounce
+    }
+
+    private void OnLiveTick(object? sender, EventArgs e)
+    {
+        _liveTimer?.Stop();
+        // Reszta pól (ekran, psalmy, ...) zostaje z bazy — nadpisujemy tylko to, co edytuje ta zakładka.
+        var s = _db.GetSettings();
+        ApplyFields(s);
+        _display.SettingsOverride = s;
+        _projection.ApplySettings(s);
+        _display.RebuildSlides();
+    }
+
+    /// <summary>
+    /// Porzuca niezapisane zmiany: pola wracają do bazy, projekcja do zapisanych ustawień.
+    /// Zakładka nie ma jeszcze przycisku „Anuluj” — to jest jego ciało (do podpięcia).
+    /// </summary>
+    public async Task DiscardChangesAsync()
+    {
+        await ApplyExternalSettingsAsync();
+        _display.RebuildSlides();
+    }
+
+    /// <summary>Wpisuje do <paramref name="s"/> pola edytowane w tej zakładce (reszta bez zmian).</summary>
+    private void ApplyFields(Services.DisplaySettings s)
+    {
+        s.FontFamily            = FontFamily;
+        s.FontSize              = FontSize;
+        s.FontBold              = FontBold;
+        s.LineHeightMultiplier  = LineHeightMultiplier;
+        s.TextAlign             = TextAlign;
+        s.TextColor             = TextColor;
+        s.ShadowEnabled         = ShadowEnabled;
+        s.ShadowBlur            = ShadowBlur;
+        s.ShadowDepth           = ShadowDepth;
+        s.ShadowOpacity         = ShadowOpacity;
+        s.BackgroundColor       = BackgroundColor;
+        s.BackgroundImagePath   = BackgroundImagePath;
+        s.BackgroundImageOpacity = BackgroundImageOpacity;
+        s.GradientEnabled       = GradientEnabled;
+        s.GradientType          = GradientType;
+        s.GradientColor1        = GradientColor1;
+        s.GradientColor2        = GradientColor2;
+        s.GradientAngle         = GradientAngle;
+        s.TextPosition          = TextPosition;
+        s.TextMarginH           = TextMarginH;
+        s.TextMarginV           = TextMarginV;
+        s.TextTags              = TextTags.ToList();
+        s.FontAutoFit           = FontAutoFit;
+        s.FontFitScope          = FitScope;
+        s.PsalmRefrainScale     = PsalmRefrainScale;
     }
 
     private void SyncPreview()
     {
-        var settings = new Services.DisplaySettings
-        {
-            FontFamily            = FontFamily,
-            FontSize              = FontSize,
-            FontBold              = FontBold,
-            LineHeightMultiplier  = LineHeightMultiplier,
-            TextAlign             = TextAlign,
-            TextColor             = TextColor,
-            ShadowEnabled         = ShadowEnabled,
-            ShadowBlur            = ShadowBlur,
-            ShadowDepth           = ShadowDepth,
-            ShadowOpacity         = ShadowOpacity,
-            BackgroundColor       = BackgroundColor,
-            BackgroundImagePath   = BackgroundImagePath,
-            BackgroundImageOpacity = BackgroundImageOpacity,
-            GradientEnabled       = GradientEnabled,
-            GradientType          = GradientType,
-            GradientColor1        = GradientColor1,
-            GradientColor2        = GradientColor2,
-            GradientAngle         = GradientAngle,
-            TextPosition          = TextPosition,
-            TextMarginH           = TextMarginH,
-            TextMarginV           = TextMarginV,
-            TextTags              = TextTags.ToList(),
-            FontAutoFit           = FontAutoFit,
-        };
+        var settings = new Services.DisplaySettings();
+        ApplyFields(settings);
         PreviewProjection.ApplySettings(settings);
 
         var w = _display.ProjectionScreenWidth  > 0 ? _display.ProjectionScreenWidth  : 1920;
@@ -468,6 +527,7 @@ public partial class SzablonViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
+        _liveTimer?.Stop();   // nie dogoni zapisu starym stanem
         await _db.SaveSettingAsync("font_family", FontFamily);
         await _db.SaveSettingAsync("font_size", FontSize.ToString());
         await _db.SaveSettingAsync("font_bold", FontBold ? "true" : "false");
@@ -501,6 +561,7 @@ public partial class SzablonViewModel : ObservableObject
         await _db.SaveSettingAsync(PsalmRefrain.SettingKey, PsalmRefrain.ToSetting(PsalmRefrainScale));
         await _db.SaveTextTagsAsync(TextTags.ToList());
         RebuildCustomTags();
+        _display.SettingsOverride = null;   // od teraz źródłem jest baza
         _projection.ApplySettings(_db.GetSettings());
         Saved?.Invoke();
     }
@@ -773,6 +834,15 @@ public partial class SzablonViewModel : ObservableObject
     // Load
 
     private async Task LoadAsync()
+    {
+        _loading = true;   // wczytanie z bazy to nie edycja — bez podglądu na żywo
+        _liveTimer?.Stop();
+        _display.SettingsOverride = null;
+        try { await LoadCoreAsync(); }
+        finally { _loading = false; }
+    }
+
+    private async Task LoadCoreAsync()
     {
         var s = _db.GetSettings();
         FontFamily = s.FontFamily;
