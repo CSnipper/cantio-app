@@ -47,6 +47,11 @@ SetupIconFile=..\Cantio\cantio.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 WizardStyle=modern
 DisableProgramGroupPage=yes
+#ifdef SIGN
+; Podpis kodem: narzedzie 'cantiosign' podaje build-installer.ps1 -Sign (ISCC /S).
+SignTool=cantiosign
+SignedUninstaller=yes
+#endif
 
 [Languages]
 Name: "polish";  MessagesFile: "compiler:Languages\Polish.isl"

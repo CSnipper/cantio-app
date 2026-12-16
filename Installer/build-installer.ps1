@@ -7,6 +7,10 @@
     3. Runs dotnet publish (self-contained)
     4. Runs Inno Setup compiler (iscc.exe)
     5. Prints path to the produced installer .exe
+.PARAMETER Sign
+    Podpisuje kodem pliki .exe/.dll bez waznego podpisu, instalator i deinstalator (signtool, certyfikat na tokenie).
+.PARAMETER CertThumbprint
+    Odcisk certyfikatu (albo zmienna CANTIO_SIGN_THUMBPRINT). Bez niego signtool wybiera certyfikat automatycznie (/a).
 .PARAMETER Arch
     Target architecture: x64 (default) or x86. Use "both" to build both variants.
 .EXAMPLE
@@ -17,7 +21,9 @@
 
 param(
     [ValidateSet('x64', 'x86', 'both')]
-    [string]$Arch = 'x64'
+    [string]$Arch = 'x64',
+    [switch]$Sign,
+    [string]$CertThumbprint = $env:CANTIO_SIGN_THUMBPRINT
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +64,24 @@ if (-not (Test-Path $IsccExe)) {
     Write-Error "Nie znaleziono Inno Setup: $IsccExe`nZainstaluj Inno Setup 6 ze strony https://jrsoftware.org/isinfo.php"
 }
 
+# ── Podpis kodem ─────────────────────────────────────────────────────────────
+
+$SignArgs = @()
+if ($Sign) {
+    $SignTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+        Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if (-not $SignTool) { Write-Error "Nie znaleziono signtool.exe (Windows SDK)." }
+    $CertSel = if ($CertThumbprint) { @('/sha1', $CertThumbprint) } else { @('/a') }
+    $SignArgs = @('sign', '/fd', 'sha256', '/tr', 'http://time.certum.pl', '/td', 'sha256') + $CertSel
+}
+
+function Assert-Signed([string[]]$Files) {
+    foreach ($f in $Files) {
+        $st = (Get-AuthenticodeSignature $f).Status
+        if ($st -ne 'Valid') { Write-Error "Podpis nieprawidlowy ($st): $f" }
+    }
+}
+
 # ── Helper: build one architecture ───────────────────────────────────────────
 
 function Build-Arch([string]$TargetArch) {
@@ -79,15 +103,32 @@ function Build-Arch([string]$TargetArch) {
 
     Write-Host "Publikowanie $TargetArch`: OK" -ForegroundColor Green
 
+    $IsccArgs = @()
+    if ($Sign) {
+        Write-Host "`nPodpisywanie plikow ($TargetArch)..." -ForegroundColor Yellow
+        $ToSign = @(Get-ChildItem $PublishDir -Recurse -Include *.exe, *.dll -File |
+            Where-Object { $_.Name -eq 'Cantio.exe' -or (Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid' } |
+            Select-Object -ExpandProperty FullName)
+        if ($ToSign.Count -gt 0) {
+            & $SignTool @SignArgs @ToSign
+            if ($LASTEXITCODE -ne 0) { Write-Error "signtool nie powiodl sie (kod: $LASTEXITCODE)" }
+            Assert-Signed $ToSign
+        }
+        Write-Host "Podpisano plikow: $($ToSign.Count)" -ForegroundColor Green
+        # Inno wymaga $q zamiast cudzyslowow wewnatrz /S; $f = plik do podpisu
+        $IsccArgs = @('/DSIGN', "/Scantiosign=`$q$SignTool`$q $($SignArgs -join ' ') `$f")
+    }
+
     Write-Host "`nKompilowanie instalatora ($TargetArch)..." -ForegroundColor Yellow
 
-    & $IsccExe $IssPath /DAppVersion=$Version /DArch=$TargetArch
+    & $IsccExe $IssPath /DAppVersion=$Version /DArch=$TargetArch @IsccArgs
 
     if ($LASTEXITCODE -ne 0) {
         Write-Error "iscc.exe nie powiodło się dla $TargetArch (kod: $LASTEXITCODE)"
     }
 
     $OutputExe = Join-Path $PSScriptRoot "Output\CantioSetup-$Version$Suffix.exe"
+    if ($Sign) { Assert-Signed @($OutputExe) }
     Write-Host "Instalator gotowy: $OutputExe" -ForegroundColor Green
 }
 
