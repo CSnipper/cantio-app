@@ -175,6 +175,14 @@ public class DatabaseService
             db.Songs.AsNoTracking().Include(s => s.Category), query, ct);
     }
 
+    /// <summary>Okno główne: osobne pola „tytuł" i „numer" (warunek łączny) — <see cref="SongSearch"/>.</summary>
+    public async Task<List<Song>> SearchSongsAsync(string title, string number, CancellationToken ct = default)
+    {
+        await using var db = new CantioDbContext();
+        return await SongSearch.SearchAsync(
+            db.Songs.AsNoTracking().Include(s => s.Category), title, number, ct);
+    }
+
     public async Task<Song?> GetSongWithVersesAsync(int songId)
     {
         await using var db = new CantioDbContext();
@@ -188,7 +196,7 @@ public class DatabaseService
         await using var db = new CantioDbContext();
         return await db.Songs.AsNoTracking()
             .Include(s => s.Verses.OrderBy(v => v.Position))
-            .FirstOrDefaultAsync(s => s.Number == songNumber && s.Category.Number == categoryNumber);
+            .FirstOrDefaultAsync(s => s.Number == songNumber && s.Category!.Number == categoryNumber);
     }
 
     public async Task<Song?> GetSongByTitleAsync(string title, int categoryId)
@@ -375,6 +383,7 @@ public class DatabaseService
             existing.Author = song.Author;
             existing.CategoryId = song.CategoryId;
             existing.PlayOrderJson = song.PlayOrderJson;
+            existing.FitVerseOnSlide = song.FitVerseOnSlide;
             existing.UpdatedAt = now;
             song.UpdatedAt = now;
 
@@ -1156,10 +1165,13 @@ public class DatabaseService
         T Get<T>(string key, T def, Func<string, T> parse)
             => pairs.TryGetValue(key, out var v) ? parse(v) : def;
 
+        var legacyMarginH = Get("text_margin_h", 40.0, v => ParseDouble(v, 40));
+        var legacyMarginV = Get("text_margin_v", 20.0, v => ParseDouble(v, 20));
+
         return new DisplaySettings
         {
             FontFamily = Get("font_family", "Segoe UI", v => v),
-            FontSize = Get("font_size", 60.0, v => ParseDouble(v, 60)),
+            FontSize = Get("font_size", 36.0, v => ParseDouble(v, 36)),
             FontBold = Get("font_bold", false, v => v == "true"),
             TextColor = Get("text_color", "#FFFFFF", v => v),
             TextAlign = Get("text_align", "center", v => v),
@@ -1172,8 +1184,11 @@ public class DatabaseService
             BackgroundImagePath = Get("bg_image", (string?)null, v => string.IsNullOrEmpty(v) ? null : v),
             BackgroundImageOpacity = Get("bg_image_opacity", 1.0, v => ParseDouble(v, 1.0)),
             TextPosition = Get("text_position", "center", v => v),
-            TextMarginH = Get("text_margin_h", 40.0, v => ParseDouble(v, 40)),
-            TextMarginV = Get("text_margin_v", 20.0, v => ParseDouble(v, 20)),
+            // Brak nowego klucza (baza sprzed v. z osobnymi marginesami) → wartość starego klucza h/v.
+            TextMarginTop = Get("text_margin_top", legacyMarginV, v => ParseDouble(v, 20)),
+            TextMarginBottom = Get("text_margin_bottom", legacyMarginV, v => ParseDouble(v, 20)),
+            TextMarginLeft = Get("text_margin_left", legacyMarginH, v => ParseDouble(v, 40)),
+            TextMarginRight = Get("text_margin_right", legacyMarginH, v => ParseDouble(v, 40)),
             GradientEnabled = Get("bg_gradient_enabled", false, v => v == "true"),
             GradientType = Get("bg_gradient_type", "linear", v => v),
             GradientColor1 = Get("bg_gradient_color1", "#000000", v => v),
@@ -1183,6 +1198,7 @@ public class DatabaseService
             FontAutoFit = Get("font_auto_fit", true, v => v == "true"),
             FontFitScope = Get(SlideFontFit.SettingKey, FontFitScope.Song, SlideFontFit.Parse),
             PsalmCategoryId = Get("psalm_category_id", 0, v => int.TryParse(v, out var id) ? id : 0),
+            PsalmFullText = Get("psalm_full_text", false, v => v == "true"),
             PsalmRefrainScale = Get(PsalmRefrain.SettingKey, PsalmRefrain.DefaultScale, PsalmRefrain.Parse),
             BlankColor = Get("blank_color", "#000000", v => string.IsNullOrEmpty(v) ? "#000000" : v),
             BlankImagePath = Get("blank_image_path", (string?)null, v => string.IsNullOrEmpty(v) ? null : v),

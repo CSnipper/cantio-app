@@ -20,7 +20,7 @@ public partial class ProjectionViewModel : ObservableObject
     [ObservableProperty] private string _slideText = string.Empty;
     [ObservableProperty] private bool _isBlank = false;
     [ObservableProperty] private FontFamily _fontFamily = new("Segoe UI");
-    [ObservableProperty] private double _fontSize = 60;
+    [ObservableProperty] private double _fontSize = 36;
     [ObservableProperty] private FontWeight _fontWeight = FontWeights.Normal;
     [ObservableProperty] private TextAlignment _textAlignment = TextAlignment.Center;
     [ObservableProperty] private Brush _textBrush = Brushes.White;
@@ -173,7 +173,7 @@ public partial class ProjectionViewModel : ObservableObject
             "bottom" => VerticalAlignment.Bottom,
             _ => VerticalAlignment.Center
         };
-        TextMargin = new Thickness(s.TextMarginH, s.TextMarginV, s.TextMarginH, s.TextMarginV);
+        TextMargin = new Thickness(s.TextMarginLeft, s.TextMarginTop, s.TextMarginRight, s.TextMarginBottom);
         TextTags = new ObservableCollection<TextFormatTag>(s.TextTags);
     }
 

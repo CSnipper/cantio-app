@@ -17,6 +17,7 @@ public partial class ShortcutsViewModel : ObservableObject
     public ICollectionView FilteredView { get; }
 
     [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private bool _letterJump = true;
 
     partial void OnSearchQueryChanged(string value)
     {
@@ -64,6 +65,7 @@ public partial class ShortcutsViewModel : ObservableObject
             (ShortcutService.TabImport,   "Shortcuts.TabImport",   tabs),
             (ShortcutService.SearchOpen,  "Shortcuts.SearchOpen",  search),
             (ShortcutService.SongSearch,  "Shortcuts.SongSearch",  search),
+            (ShortcutService.SongNumberSearch, "Shortcuts.SongNumberSearch", search),
             (ShortcutService.PowerAll,    "Shortcuts.PowerAll",    devs),
         };
 
@@ -83,23 +85,32 @@ public partial class ShortcutsViewModel : ObservableObject
     {
         foreach (var item in Items)
             item.Value = _shortcuts.GetLabel(item.ActionId);
+        LetterJump = _shortcuts.LetterJumpEnabled;
         SearchQuery = string.Empty;
     }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
+        await _db.SaveSettingAsync("letter_jump", LetterJump ? "1" : "0");
+        _shortcuts.LetterJumpEnabled = LetterJump;
         foreach (var item in Items)
         {
+            item.Value = NormalizeForLetterJump(item.Value, LetterJump);
             await _db.SaveSettingAsync($"shortcut_{item.ActionId}", item.Value);
             _shortcuts.SetLabel(item.ActionId, item.Value);
         }
     }
+
+    /// <summary>Skoki literą włączone → skrót będący samą literą (przypisany przy wyłączonych) dostaje Ctrl, jak w KeyComboToLabel.</summary>
+    public static string NormalizeForLetterJump(string label, bool letterJump)
+        => letterJump && label is { Length: 1 } && label[0] is >= 'A' and <= 'Z' ? "Ctrl+" + label : label;
 
     [RelayCommand]
     private void Reset()
     {
         foreach (var item in Items)
             item.Value = ShortcutService.Defaults.GetValueOrDefault(item.ActionId, string.Empty);
+        LetterJump = true;
     }
 }

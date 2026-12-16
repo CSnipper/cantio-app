@@ -166,6 +166,9 @@
 
     <!-- Marcadores de posición -->
     <sys:String x:Key="Placeholder.SearchSongs">Buscar canciones o número...</sys:String>
+    <sys:String x:Key="Search.Label">Buscar:</sys:String>
+    <sys:String x:Key="Placeholder.SearchTitle">título de la canción</sys:String>
+    <sys:String x:Key="Placeholder.SearchNumber">número</sys:String>
     <sys:String x:Key="Placeholder.NewCategory">Nombre de categoría...</sys:String>
     <sys:String x:Key="Placeholder.SetlistGroup">Grupo (opcional)</sys:String>
     <sys:String x:Key="Placeholder.SetlistName">Nombre de la lista (opcional)...</sys:String>
@@ -231,6 +234,8 @@
     <sys:String x:Key="Msg.ImportZipNotADatabase">El archivo cantio.db incluido en el archivo comprimido no es una base de datos de Cantio. La importación se detuvo y no se ha cambiado nada.</sys:String>
     <sys:String x:Key="About.InstallUpdate">Instalar actualización</sys:String>
     <sys:String x:Key="About.Downloading">Descargando...</sys:String>
+    <sys:String x:Key="About.UpdateFailed">No se pudo instalar la actualización.&#10;&#10;{0}</sys:String>
+    <sys:String x:Key="About.BadDownloadUrl">Dirección de descarga o versión de la actualización no válida.</sys:String>
     <sys:String x:Key="About.Changelog">Novedades:</sys:String>
     <sys:String x:Key="Settings.FontFit">Ajuste del tamaño de fuente</sys:String>
     <sys:String x:Key="Settings.FontFitFixed">Tamaño fijo</sys:String>
@@ -240,6 +245,9 @@
     <sys:String x:Key="Settings.ServerModeHint">Para un equipo con una sola pantalla que muestra únicamente la proyección. La ventana de Cantio queda oculta y el servidor del mando se inicia automáticamente. Para recuperar la ventana: Ctrl+Alt+Shift+C.</sys:String>
     <sys:String x:Key="Settings.ServerModeRestart">El cambio de modo se aplicará al reiniciar Cantio.</sys:String>
     <sys:String x:Key="Settings.PsalmCategory">Categoría de salmo responsorial</sys:String>
+    <sys:String x:Key="Editor.FitVerseOnSlide">Cada estrofa en una sola diapositiva</sys:String>
+    <sys:String x:Key="Editor.FitVerseOnSlideTip">Reduce la fuente en lugar de dividir la estrofa en varias diapositivas</sys:String>
+    <sys:String x:Key="Settings.PsalmFullText">Mostrar el salmo completo (no solo el estribillo)</sys:String>
     <sys:String x:Key="Settings.PsalmRefrainScale">Tamaño del estribillo del salmo (%)</sys:String>
     <sys:String x:Key="Settings.PsalmRefrainScaleHint">Estribillo y aclamación en modo salmo: porcentaje del tamaño de fuente. Un estribillo demasiado largo se reduce para caber en una sola diapositiva.</sys:String>
     <sys:String x:Key="Settings.LoopInterval">Bucle de diapositivas — intervalo (segundos, 3–120)</sys:String>
@@ -266,8 +274,10 @@
     <sys:String x:Key="Settings.AlignMiddle">Centro</sys:String>
     <sys:String x:Key="Settings.AlignBottom">Abajo</sys:String>
     <sys:String x:Key="Settings.Margins">Márgenes</sys:String>
-    <sys:String x:Key="Settings.AlignH">Alineación horizontal</sys:String>
-    <sys:String x:Key="Settings.AlignV">Alineación vertical</sys:String>
+    <sys:String x:Key="Settings.MarginTop">Superior</sys:String>
+    <sys:String x:Key="Settings.MarginBottom">Inferior</sys:String>
+    <sys:String x:Key="Settings.MarginLeft">Izquierda</sys:String>
+    <sys:String x:Key="Settings.MarginRight">Derecha</sys:String>
     <sys:String x:Key="Settings.LineSpacing">Espaciado de línea</sys:String>
 
     <!-- Configuración — colores -->
@@ -329,7 +339,12 @@
     <sys:String x:Key="Shortcuts.Search">Búsqueda</sys:String>
     <sys:String x:Key="Shortcuts.SearchOpen">Abrir búsqueda de lista</sys:String>
     <sys:String x:Key="Shortcuts.SongSearch">Ir a búsqueda de canciones</sys:String>
+    <sys:String x:Key="Shortcuts.SongNumberSearch">Ir al campo de número de canción</sys:String>
     <sys:String x:Key="Shortcuts.Devices">Dispositivos</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJump">Saltos con letras en la lista</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJumpTip">Activado: una letra A–Z salta al canto con esa inicial, y un atajo en una letra lleva Ctrl. Desactivado: las letras sin Ctrl quedan libres y se pueden asignar como atajos (p. ej. para un mando con teclas de letras).</sys:String>
+    <sys:String x:Key="Editor.EmptyLine">Línea vacía</sys:String>
+    <sys:String x:Key="Editor.EmptyLineTip">Inserta una línea vacía en pantalla, p. ej. entre dos estrofas en una misma diapositiva</sys:String>
     <sys:String x:Key="Shortcuts.PowerAll">Encender/apagar todos los televisores y proyectores</sys:String>
 
     <!-- Pestaña Presentación — lista -->
@@ -367,6 +382,7 @@
     <sys:String x:Key="Msg.PsalmyImported">Se importaron {0} salmos responsoriales.</sys:String>
     <sys:String x:Key="Msg.PsalmyCategoryMissing">No se encontró la categoría "Psalmy responsoryjne". Créala primero en el editor de categorías.</sys:String>
     <sys:String x:Key="Msg.CategoryNameExists">Ya existe una categoría con este nombre.</sys:String>
+    <sys:String x:Key="Msg.NoChorusRebuild">Esta canción no tiene estribillo (estrofa de tipo c): el orden se ha dispuesto en secuencia.</sys:String>
     <sys:String x:Key="Inline.FontSizeTip">Tamaño de fuente fijo para esta canción</sys:String>
     <sys:String x:Key="Inline.FontSizeHard">fijo</sys:String>
     <sys:String x:Key="Inline.FontSizeHardTip">Activado: ignora el ajuste automático y los ajustes globales, usa el tamaño escrito tal cual. Desactivado: usa los ajustes de la pestaña Apariencia.</sys:String>

@@ -21,8 +21,9 @@ public static class SongSlideBuilder
         double slideWidth, double slideHeight, ITextMeasurer measurer)
     {
         var verses = OrderVerses(song, lectionaryEdition);
-        bool psalm = IsPsalm(song, display.PsalmCategoryId);
-        var slides = BuildSlides(verses, psalm, song.FontSizeOverride, display, slideWidth, slideHeight, new SlideLayout(measurer));
+        bool psalm = IsPsalm(song, display);
+        var slides = BuildSlides(verses, PsalmLayout(song, display), song.FontSizeOverride, display, slideWidth, slideHeight, new SlideLayout(measurer),
+            song.FitVerseOnSlide);
         return new SongSlides(verses, psalm, slides);
     }
 
@@ -52,6 +53,17 @@ public static class SongSlideBuilder
     public static bool IsPsalm(Song song, int psalmCategoryId)
         => psalmCategoryId > 0 && song.CategoryId == psalmCategoryId;
 
+    /// <summary>Tryb psalmu (sam refren) z ustawień: kategoria psalmów i przełącznik „cały psalm" wyłączony.</summary>
+    public static bool IsPsalm(Song song, DisplaySettings display)
+        => !display.PsalmFullText && IsPsalm(song, display.PsalmCategoryId);
+
+    /// <summary>
+    /// Układ slajdów psalmu (refren ze skalą psalm_refrain_scale, każda zwrotka w całości na jednym slajdzie):
+    /// każda pieśń z kategorii psalmów, także przy „cały psalm" — ten przełącznik zmienia tylko to, co idzie
+    /// na projektor (<see cref="IsPsalm(Song, DisplaySettings)"/>), nie rozmiary.
+    /// </summary>
+    public static bool PsalmLayout(Song song, DisplaySettings display) => IsPsalm(song, display.PsalmCategoryId);
+
     /// <summary>Tekst jednorazowy z zestawu: pusta linia rozdziela zwrotki (dalej dzieli już układ jak przy pieśni).</summary>
     public static List<Verse> TextToVerses(string? text)
     {
@@ -72,8 +84,10 @@ public static class SongSlideBuilder
         LineHeightMultiplier = s.LineHeightMultiplier,
         SlideWidth = slideWidth,
         SlideHeight = slideHeight,
-        MarginH = s.TextMarginH,
-        MarginV = s.TextMarginV,
+        MarginTop = s.TextMarginTop,
+        MarginBottom = s.TextMarginBottom,
+        MarginLeft = s.TextMarginLeft,
+        MarginRight = s.TextMarginRight,
         AutoFit = s.FontAutoFit,
         // Zakres wyrównania liczy się tylko przy włączonym auto-dopasowaniu — przy stałej
         // wielkości każdy slajd i tak dostaje rozmiar z ustawień, więc wymuszamy Song
@@ -82,8 +96,13 @@ public static class SongSlideBuilder
     };
 
     /// <param name="fontSizeOverride">Sztywna czcionka WCZYTANEJ pieśni (<c>Song.FontSizeOverride</c>) albo null.</param>
+    /// <param name="fitVerseOnSlide">
+    /// <c>Song.FitVerseOnSlide</c>: każda zwrotka na jednym slajdzie (czcionka maleje zamiast dzielić), jak psalm i typ „p".
+    /// Sztywna czcionka (<paramref name="fontSizeOverride"/>) ma pierwszeństwo: operator świadomie wyłączył dopasowanie,
+    /// więc zwrotka dzieli się normalnie przy stałym rozmiarze.
+    /// </param>
     public static List<Slide> BuildSlides(IReadOnlyList<Verse> verses, bool isPsalmMode, double? fontSizeOverride,
-        DisplaySettings dbSettings, double slideWidth, double slideHeight, SlideLayout layout)
+        DisplaySettings dbSettings, double slideWidth, double slideHeight, SlideLayout layout, bool fitVerseOnSlide = false)
     {
         var settings = BuildLayoutSettings(dbSettings, slideWidth, slideHeight);
         bool hardFont = fontSizeOverride.HasValue;
@@ -110,7 +129,7 @@ public static class SongSlideBuilder
                 FontFamily = settings.FontFamily, FontBold = settings.FontBold,
                 FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
                 SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
+                MarginTop = settings.MarginTop, MarginBottom = settings.MarginBottom, MarginLeft = settings.MarginLeft, MarginRight = settings.MarginRight,
                 ForceSingleSlide = true, AutoFit = settings.AutoFit
             };
             var chorusSettings = new SlideLayoutSettings
@@ -118,7 +137,7 @@ public static class SongSlideBuilder
                 FontFamily = settings.FontFamily, FontBold = settings.FontBold,
                 FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
                 SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
+                MarginTop = settings.MarginTop, MarginBottom = settings.MarginBottom, MarginLeft = settings.MarginLeft, MarginRight = settings.MarginRight,
                 ForceSingleSlide = !hardFont, AutoFit = false
             };
             double chorusCeiling = PsalmRefrain.CeilingFontSize(settings.FontSize, dbSettings.PsalmRefrainScale);
@@ -161,7 +180,7 @@ public static class SongSlideBuilder
                 FontFamily = settings.FontFamily, FontBold = settings.FontBold,
                 FontSize = settings.FontSize, LineHeightMultiplier = settings.LineHeightMultiplier,
                 SlideWidth = settings.SlideWidth, SlideHeight = settings.SlideHeight,
-                MarginH = settings.MarginH, MarginV = settings.MarginV,
+                MarginTop = settings.MarginTop, MarginBottom = settings.MarginBottom, MarginLeft = settings.MarginLeft, MarginRight = settings.MarginRight,
                 ForceSingleSlide = true, AutoFit = settings.AutoFit
             };
             var allSlides = new List<Slide>();
@@ -175,7 +194,7 @@ public static class SongSlideBuilder
                     continue;
                 }
                 var isPrivate = verses[vi].Type == "p";
-                var s = isPrivate ? privateSettings : settings;
+                var s = isPrivate || (fitVerseOnSlide && !hardFont) ? privateSettings : settings;
                 var originalText = verses[vi].Text;
                 var strippedText = previewOnlyTagNames.Count > 0
                     ? SlideText.StripPreviewOnlyTags(originalText, previewOnlyTagNames)
@@ -192,7 +211,7 @@ public static class SongSlideBuilder
                         FontFamily = s.FontFamily, FontBold = s.FontBold,
                         FontSize = s.FontSize, LineHeightMultiplier = s.LineHeightMultiplier,
                         SlideWidth = s.SlideWidth, SlideHeight = s.SlideHeight,
-                        MarginH = s.MarginH, MarginV = s.MarginV,
+                        MarginTop = s.MarginTop, MarginBottom = s.MarginBottom, MarginLeft = s.MarginLeft, MarginRight = s.MarginRight,
                         ForceSingleSlide = true, AutoFit = s.AutoFit
                     };
                     allSlides.Add(new Slide
@@ -213,7 +232,7 @@ public static class SongSlideBuilder
                         FontFamily = s.FontFamily, FontBold = s.FontBold,
                         FontSize = s.FontSize, LineHeightMultiplier = s.LineHeightMultiplier,
                         SlideWidth = s.SlideWidth, SlideHeight = s.SlideHeight,
-                        MarginH = s.MarginH, MarginV = s.MarginV,
+                        MarginTop = s.MarginTop, MarginBottom = s.MarginBottom, MarginLeft = s.MarginLeft, MarginRight = s.MarginRight,
                         ForceSingleSlide = true, AutoFit = s.AutoFit
                     };
                     var hintFontSize = Fit(hint, opSettings);

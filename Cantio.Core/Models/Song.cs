@@ -16,6 +16,12 @@ public class Song
     public Category? Category { get; set; }
     public string? PlayOrderJson { get; set; }
     public double? FontSizeOverride { get; set; }
+    /// <summary>
+    /// Każda zwrotka ma się mieścić na jednym slajdzie (czcionka maleje zamiast dzielić zwrotkę) — jak
+    /// w trybie psalmu. Ustawienie projekcji w pełnym edytorze; protokół WS go nie niesie, więc edycja
+    /// z Pilota musi je zostawić nietknięte (<c>PilotSongEdit</c>).
+    /// </summary>
+    public bool FitVerseOnSlide { get; set; }
     public DateTime? LastUsedAt { get; set; }
     /// <summary>
     /// Znacznik ostatniej zmiany TREŚCI pieśni (UTC) — podstawa wykrywania konfliktów przy

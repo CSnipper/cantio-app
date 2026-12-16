@@ -230,7 +230,7 @@ public partial class AccessibleWindow : Window
         await _vm.OpenPickerAsync();
         // Fokus ląduje w POLU FILTRA, nie na liście: przy kilkuset zestawach filtr jest jedyną
         // realną drogą do zestawu, a lista jest o jedną strzałkę w dół stamtąd.
-        Dispatcher.BeginInvoke(new Action(() =>
+        _ = Dispatcher.BeginInvoke(new Action(() =>
         {
             FilterBox.Focus();
             FilterBox.SelectAll();

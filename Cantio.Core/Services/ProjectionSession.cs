@@ -56,7 +56,9 @@ public sealed class ProjectionSession : IPilotSetlistHost
     private bool _hasSlideSource;        // slajdy pochodzą z pieśni albo tekstu (da się je przebudować)
     private List<Verse> _verses = [];
     private bool _psalm;
+    private bool _psalmLayout;   // układ psalmu (PsalmLayout), także przy „cały psalm"
     private double? _fontOverride;
+    private bool _fitVerse;
     private string _title = "";
     private List<Slide> _slides = [];
     private int _index = -1;
@@ -131,8 +133,9 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _loadedSongId = null;
         _hasSlideSource = false;
         _verses = [];
-        _psalm = false;
+        _psalm = false; _psalmLayout = false;
         _fontOverride = null;
+        _fitVerse = false;
         _title = "";
         _slides = [];
         _index = -1;
@@ -352,9 +355,11 @@ public sealed class ProjectionSession : IPilotSetlistHost
         var display = _db.GetSettings();
         _loadedSongId = song.Id;
         _fontOverride = song.FontSizeOverride;
+        _fitVerse = song.FitVerseOnSlide;
         _title = song.Title;
         _verses = SongSlideBuilder.OrderVerses(song, _lectionary);
-        _psalm = SongSlideBuilder.IsPsalm(song, display.PsalmCategoryId);
+        _psalm = SongSlideBuilder.IsPsalm(song, display);
+        _psalmLayout = SongSlideBuilder.PsalmLayout(song, display);
     }
 
     /// <summary>Przebudowa slajdów z tą samą pozycją (kotwica zwrotka/część); <paramref name="reload"/> zmienia źródło przed budową.</summary>
@@ -424,8 +429,9 @@ public sealed class ProjectionSession : IPilotSetlistHost
             _verses = [];
             _slides = [];
             _index = -1;
-            _psalm = false;
+            _psalm = false; _psalmLayout = false;
             _fontOverride = null;
+            _fitVerse = false;
             _title = "";
             _frame = ImageFrame(item.ImagePath!);
             _slideDirty = _projectionDirty = true;
@@ -437,8 +443,9 @@ public sealed class ProjectionSession : IPilotSetlistHost
             _displayed = item;
             _loadedSongId = null;
             _fontOverride = null;
+            _fitVerse = false;
             _title = item.CustomTitle ?? string.Empty;
-            _psalm = false;
+            _psalm = false; _psalmLayout = false;
             _verses = SongSlideBuilder.TextToVerses(item.CustomText);
             LoadSlides(goToLast, restore: -1);
             return;
@@ -474,7 +481,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
     }
 
     private void BuildSlidesNow()
-        => _slides = SongSlideBuilder.BuildSlides(_verses, _psalm, _fontOverride, _db.GetSettings(), _width, _height, _layout);
+        => _slides = SongSlideBuilder.BuildSlides(_verses, _psalmLayout, _fontOverride, _db.GetSettings(), _width, _height, _layout, _fitVerse);
 
     private void Flush()
     {

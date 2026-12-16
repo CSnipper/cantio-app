@@ -12,7 +12,7 @@ namespace Cantio.Linux;
 /// <summary>
 /// Cała projekcja w jednym <see cref="Render"/>: tło, tekst, obrazek, wygaszenie, komunikat. Tekst rysuje
 /// ten sam <see cref="AvaloniaTextMeasurer.Layout"/>, którym liczony jest podział, w szerokości
-/// <c>Bounds.Width - 2*MarginH</c> — obszar pomiaru = obszar rysowania. Tylko wątek UI.
+/// <c>Bounds.Width - MarginLeft - MarginRight</c> — obszar pomiaru = obszar rysowania. Tylko wątek UI.
 /// </summary>
 internal sealed class ProjectionCanvas : Control
 {
@@ -87,7 +87,7 @@ internal sealed class ProjectionCanvas : Control
     private void DrawText(DrawingContext ctx, Rect area, ProjectorFrame frame, DisplaySettings s)
     {
         var align = s.TextAlign switch { "left" => TextAlignment.Left, "right" => TextAlignment.Right, _ => TextAlignment.Center };
-        double width = Math.Max(1, area.Width - 2 * s.TextMarginH);
+        double width = Math.Max(1, area.Width - s.TextMarginLeft - s.TextMarginRight);
 
         TextLayout make(IBrush brush) => AvaloniaTextMeasurer.Layout(
             frame.Text, s.FontFamily, s.FontBold, frame.FontSize, s.LineHeightMultiplier, width, brush, align, wrap: true);
@@ -95,11 +95,11 @@ internal sealed class ProjectionCanvas : Control
         var layout = make(Solid(s.TextColor, Colors.White));
         double y = s.TextPosition switch
         {
-            "top" => s.TextMarginV,
-            "bottom" => area.Height - s.TextMarginV - layout.Height,
-            _ => (area.Height - layout.Height) / 2,
+            "top" => s.TextMarginTop,
+            "bottom" => area.Height - s.TextMarginBottom - layout.Height,
+            _ => s.TextMarginTop + (area.Height - s.TextMarginTop - s.TextMarginBottom - layout.Height) / 2,
         };
-        var origin = new Point(s.TextMarginH, y);
+        var origin = new Point(s.TextMarginLeft, y);
 
         if (s.ShadowEnabled && s.ShadowDepth > 0 && s.ShadowOpacity > 0)
         {

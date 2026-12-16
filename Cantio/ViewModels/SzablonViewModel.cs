@@ -11,6 +11,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 using WpfScreenHelper;
 using WinReg = Microsoft.Win32.Registry;
 
@@ -35,37 +36,100 @@ public partial class SzablonViewModel : ObservableObject
         _ = LoadAsync().ContinueWith(
             t => System.Diagnostics.Debug.WriteLine($"[SzablonViewModel] LoadAsync: {t.Exception}"),
             TaskContinuationOptions.OnlyOnFaulted);
-        PropertyChanged += (_, _) => SyncPreview();
+        PropertyChanged += (_, e) =>
+        {
+            SyncPreview();
+            if (!_loading && e.PropertyName is { } n && _liveNames.Contains(n)) ScheduleLive();
+        };
+    }
+
+    // ─── Podgląd na żywo na rzutniku ─────────────────────────────────────────
+    // Zmiana kontrolki wygląda na projekcji od razu (po krótkim debounce, bo suwak sypie zdarzeniami,
+    // a każda zmiana przebudowuje slajdy). Baza zmienia się dopiero w „Zapisz”; do tego czasu
+    // niezapisany stan żyje w DisplayViewModel.SettingsOverride.
+
+    private static readonly HashSet<string> _liveNames =
+    [
+        nameof(FontFamily), nameof(FontSize), nameof(FontBold), nameof(TextAlign), nameof(LineHeightMultiplier),
+        nameof(TextColor), nameof(ShadowEnabled), nameof(ShadowBlur), nameof(ShadowDepth), nameof(ShadowOpacity),
+        nameof(BackgroundColor), nameof(BackgroundImagePath), nameof(BackgroundImageOpacity),
+        nameof(GradientEnabled), nameof(GradientType), nameof(GradientColor1), nameof(GradientColor2), nameof(GradientAngle),
+        nameof(TextPosition), nameof(TextMarginTop), nameof(TextMarginBottom), nameof(TextMarginLeft), nameof(TextMarginRight),
+        nameof(FontAutoFit), nameof(FitScope), nameof(PsalmRefrainScale),
+    ];
+
+    private bool _loading;
+    private DispatcherTimer? _liveTimer;
+
+    private void ScheduleLive()
+    {
+        _liveTimer ??= new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
+        _liveTimer.Tick -= OnLiveTick;
+        _liveTimer.Tick += OnLiveTick;
+        _liveTimer.Stop();
+        _liveTimer.Start();   // restart = debounce
+    }
+
+    private void OnLiveTick(object? sender, EventArgs e)
+    {
+        _liveTimer?.Stop();
+        // Reszta pól (ekran, psalmy, ...) zostaje z bazy — nadpisujemy tylko to, co edytuje ta zakładka.
+        var s = _db.GetSettings();
+        ApplyFields(s);
+        _display.SettingsOverride = s;
+        _projection.ApplySettings(s);
+        _display.RebuildSlides();
+    }
+
+    /// <summary>Są niezapisane zmiany wyglądu pokazane na rzutniku (albo czekające na debounce).</summary>
+    public bool HasUnsavedPreview => _display.SettingsOverride != null || _liveTimer?.IsEnabled == true;
+
+    /// <summary>
+    /// Porzuca niezapisane zmiany: pola wracają do bazy, projekcja do zapisanych ustawień.
+    /// Woła je <c>MainWindow.ShowPane</c> przy wyjściu z zakładki WYGLĄD bez „Zapisz”.
+    /// </summary>
+    public async Task DiscardChangesAsync()
+    {
+        await ApplyExternalSettingsAsync();
+        _display.RebuildSlides();
+    }
+
+    /// <summary>Wpisuje do <paramref name="s"/> pola edytowane w tej zakładce (reszta bez zmian).</summary>
+    private void ApplyFields(Services.DisplaySettings s)
+    {
+        s.FontFamily            = FontFamily;
+        s.FontSize              = FontSize;
+        s.FontBold              = FontBold;
+        s.LineHeightMultiplier  = LineHeightMultiplier;
+        s.TextAlign             = TextAlign;
+        s.TextColor             = TextColor;
+        s.ShadowEnabled         = ShadowEnabled;
+        s.ShadowBlur            = ShadowBlur;
+        s.ShadowDepth           = ShadowDepth;
+        s.ShadowOpacity         = ShadowOpacity;
+        s.BackgroundColor       = BackgroundColor;
+        s.BackgroundImagePath   = BackgroundImagePath;
+        s.BackgroundImageOpacity = BackgroundImageOpacity;
+        s.GradientEnabled       = GradientEnabled;
+        s.GradientType          = GradientType;
+        s.GradientColor1        = GradientColor1;
+        s.GradientColor2        = GradientColor2;
+        s.GradientAngle         = GradientAngle;
+        s.TextPosition          = TextPosition;
+        s.TextMarginTop         = TextMarginTop;
+        s.TextMarginBottom      = TextMarginBottom;
+        s.TextMarginLeft        = TextMarginLeft;
+        s.TextMarginRight       = TextMarginRight;
+        s.TextTags              = TextTags.ToList();
+        s.FontAutoFit           = FontAutoFit;
+        s.FontFitScope          = FitScope;
+        s.PsalmRefrainScale     = PsalmRefrainScale;
     }
 
     private void SyncPreview()
     {
-        var settings = new Services.DisplaySettings
-        {
-            FontFamily            = FontFamily,
-            FontSize              = FontSize,
-            FontBold              = FontBold,
-            LineHeightMultiplier  = LineHeightMultiplier,
-            TextAlign             = TextAlign,
-            TextColor             = TextColor,
-            ShadowEnabled         = ShadowEnabled,
-            ShadowBlur            = ShadowBlur,
-            ShadowDepth           = ShadowDepth,
-            ShadowOpacity         = ShadowOpacity,
-            BackgroundColor       = BackgroundColor,
-            BackgroundImagePath   = BackgroundImagePath,
-            BackgroundImageOpacity = BackgroundImageOpacity,
-            GradientEnabled       = GradientEnabled,
-            GradientType          = GradientType,
-            GradientColor1        = GradientColor1,
-            GradientColor2        = GradientColor2,
-            GradientAngle         = GradientAngle,
-            TextPosition          = TextPosition,
-            TextMarginH           = TextMarginH,
-            TextMarginV           = TextMarginV,
-            TextTags              = TextTags.ToList(),
-            FontAutoFit           = FontAutoFit,
-        };
+        var settings = new Services.DisplaySettings();
+        ApplyFields(settings);
         PreviewProjection.ApplySettings(settings);
 
         var w = _display.ProjectionScreenWidth  > 0 ? _display.ProjectionScreenWidth  : 1920;
@@ -78,8 +142,10 @@ public partial class SzablonViewModel : ObservableObject
             LineHeightMultiplier = LineHeightMultiplier,
             SlideWidth           = w,
             SlideHeight          = h,
-            MarginH              = TextMarginH,
-            MarginV              = TextMarginV,
+            MarginTop            = TextMarginTop,
+            MarginBottom         = TextMarginBottom,
+            MarginLeft           = TextMarginLeft,
+            MarginRight          = TextMarginRight,
             AutoFit              = FontAutoFit,
             FitScope             = FontAutoFit ? FitScope : FontFitScope.Song,
         };
@@ -130,7 +196,7 @@ public partial class SzablonViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PreviewFontSize))]
     [NotifyPropertyChangedFor(nameof(PreviewLineHeight))]
-    private double _fontSize = 60;
+    private double _fontSize = 36;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PreviewFontWeight))]
@@ -201,8 +267,10 @@ public partial class SzablonViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(PreviewVerticalAlignment))]
     private string _textPosition = "center";
 
-    [ObservableProperty] private double _textMarginH = 80;
-    [ObservableProperty] private double _textMarginV = 60;
+    [ObservableProperty] private double _textMarginTop = 60;
+    [ObservableProperty] private double _textMarginBottom = 60;
+    [ObservableProperty] private double _textMarginLeft = 80;
+    [ObservableProperty] private double _textMarginRight = 80;
 
     // Ekran
 
@@ -468,6 +536,7 @@ public partial class SzablonViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
+        _liveTimer?.Stop();   // nie dogoni zapisu starym stanem
         await _db.SaveSettingAsync("font_family", FontFamily);
         await _db.SaveSettingAsync("font_size", FontSize.ToString());
         await _db.SaveSettingAsync("font_bold", FontBold ? "true" : "false");
@@ -482,8 +551,13 @@ public partial class SzablonViewModel : ObservableObject
         await _db.SaveSettingAsync("bg_image", BackgroundImagePath ?? "");
         await _db.SaveSettingAsync("bg_image_opacity", BackgroundImageOpacity.ToString());
         await _db.SaveSettingAsync("text_position", TextPosition);
-        await _db.SaveSettingAsync("text_margin_h", TextMarginH.ToString());
-        await _db.SaveSettingAsync("text_margin_v", TextMarginV.ToString());
+        await _db.SaveSettingAsync("text_margin_top", TextMarginTop.ToString());
+        await _db.SaveSettingAsync("text_margin_bottom", TextMarginBottom.ToString());
+        await _db.SaveSettingAsync("text_margin_left", TextMarginLeft.ToString());
+        await _db.SaveSettingAsync("text_margin_right", TextMarginRight.ToString());
+        // Stare klucze (lewo/góra) — dla starego Pilota i starszych ścieżek odczytu.
+        await _db.SaveSettingAsync("text_margin_h", TextMarginLeft.ToString());
+        await _db.SaveSettingAsync("text_margin_v", TextMarginTop.ToString());
         if (SelectedScreen != null)
             await _db.SaveSettingAsync("projection_screen", SelectedScreen.Index.ToString());
         await _db.SaveSettingAsync("bg_gradient_enabled", GradientEnabled ? "true" : "false");
@@ -497,10 +571,12 @@ public partial class SzablonViewModel : ObservableObject
         await _db.SaveSettingAsync("font_auto_fit", FontAutoFit ? "true" : "false");
         await _db.SaveSettingAsync(SlideFontFit.SettingKey, SlideFontFit.ToSetting(FitScope));
         await _db.SaveSettingAsync("psalm_category_id", (SelectedPsalmCategory?.Id ?? 0).ToString());
+        await _db.SaveSettingAsync("psalm_full_text", PsalmFullText ? "true" : "false");
         PsalmsChanged?.Invoke();
         await _db.SaveSettingAsync(PsalmRefrain.SettingKey, PsalmRefrain.ToSetting(PsalmRefrainScale));
         await _db.SaveTextTagsAsync(TextTags.ToList());
         RebuildCustomTags();
+        _display.SettingsOverride = null;   // od teraz źródłem jest baza
         _projection.ApplySettings(_db.GetSettings());
         Saved?.Invoke();
     }
@@ -523,15 +599,15 @@ public partial class SzablonViewModel : ObservableObject
     [RelayCommand]
     private async Task ResetAsync()
     {
-        FontFamily = "Segoe UI"; FontSize = 60; FontBold = false;
-        TextAlign = "center"; LineHeightMultiplier = 1;
+        FontFamily = "Segoe UI"; FontSize = 36; FontBold = false;
+        TextAlign = "center"; LineHeightMultiplier = 1.35;
         TextColor = "#FFFFFF"; ShadowEnabled = true;
         ShadowBlur = 8; ShadowDepth = 2; ShadowOpacity = 0.8;
         BackgroundColor = "#000000"; BackgroundImagePath = null;
         BackgroundImageOpacity = 1.0;
         GradientEnabled = false; GradientType = "linear"; GradientColor1 = "#000000"; GradientColor2 = "#1a1a2e"; GradientAngle = 180;
         TextPosition = "center";
-        TextMarginH = 80; TextMarginV = 60;
+        TextMarginTop = 60; TextMarginBottom = 60; TextMarginLeft = 80; TextMarginRight = 80;
         FontAutoFit = true;
         FitScope = FontFitScope.Song;
         PsalmRefrainScale = PsalmRefrain.DefaultScale;
@@ -757,6 +833,7 @@ public partial class SzablonViewModel : ObservableObject
 
     [ObservableProperty] private ObservableCollection<Category> _psalmCategories = [];
     [ObservableProperty] private Category? _selectedPsalmCategory;
+    [ObservableProperty] private bool _psalmFullText;
 
     /// <summary>
     /// Rozmiar refrenu/aklamacji psalmu w % czcionki (klucz <c>psalm_refrain_scale</c>). Zapisywany
@@ -773,6 +850,15 @@ public partial class SzablonViewModel : ObservableObject
     // Load
 
     private async Task LoadAsync()
+    {
+        _loading = true;   // wczytanie z bazy to nie edycja — bez podglądu na żywo
+        _liveTimer?.Stop();
+        _display.SettingsOverride = null;
+        try { await LoadCoreAsync(); }
+        finally { _loading = false; }
+    }
+
+    private async Task LoadCoreAsync()
     {
         var s = _db.GetSettings();
         FontFamily = s.FontFamily;
@@ -794,8 +880,10 @@ public partial class SzablonViewModel : ObservableObject
         GradientColor2 = s.GradientColor2;
         GradientAngle = s.GradientAngle;
         TextPosition = s.TextPosition;
-        TextMarginH = s.TextMarginH;
-        TextMarginV = s.TextMarginV;
+        TextMarginTop = s.TextMarginTop;
+        TextMarginBottom = s.TextMarginBottom;
+        TextMarginLeft = s.TextMarginLeft;
+        TextMarginRight = s.TextMarginRight;
         TextTags = new ObservableCollection<TextFormatTag>(s.TextTags);
         RebuildCustomTags();
 
@@ -847,6 +935,7 @@ public partial class SzablonViewModel : ObservableObject
         );
         SelectedPsalmCategory = PsalmCategories.FirstOrDefault(c => c.Id == s.PsalmCategoryId) ?? noneCategory;
         PsalmRefrainScale = s.PsalmRefrainScale;
+        PsalmFullText = s.PsalmFullText;
     }
 
     private void LoadScreens()

@@ -68,6 +68,15 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_shortcutService.IsMatch(e.Key, mods, ShortcutService.SongNumberSearch))
+        {
+            ShowPane(PaneShow, TabShow);
+            NumberBoxShow.Focus();
+            NumberBoxShow.SelectAll();
+            e.Handled = true;
+            return;
+        }
+
         // Configured tab / search shortcuts (skip when focus is on text input)
         if (e.OriginalSource is not TextBox && e.OriginalSource is not RichTextBox)
         {
@@ -109,6 +118,19 @@ public partial class MainWindow : Window
         if (_vm.IsPlayOrderPopupOpen && HandlePlayOrderPopupKey(e))
             return;
 
+        // PageUp/PageDown (pilot prezentacyjny) zawsze zmieniają zwrotki — także z fokusem w polu tytułu/numeru
+        // lub na liście pieśni. Inne pola tekstowe (edytory, notatki) zostają edytorskie.
+        if ((e.Key == Key.PageDown || e.Key == Key.PageUp) && mods == ModifierKeys.None
+            && (e.OriginalSource is not TextBox || ReferenceEquals(e.OriginalSource, SearchBoxShow) || ReferenceEquals(e.OriginalSource, NumberBoxShow))
+            && !IsFocusInComboOrSlider(e.OriginalSource as DependencyObject)
+            && !IsFocusInComboOrSlider(Keyboard.FocusedElement as DependencyObject)
+            && e.OriginalSource is not RichTextBox)
+        {
+            e.Handled = _vm.HandleKey(e.Key, mods);
+            if (!e.Handled) base.OnPreviewKeyDown(e);
+            return;
+        }
+
         // Nie przechwytuj gdy fokus jest na polu tekstowym
         if (e.OriginalSource is TextBox || e.OriginalSource is RichTextBox)
         {
@@ -138,7 +160,7 @@ public partial class MainWindow : Window
 
             switch (e.Key)
             {
-                // Natywna nawigacja ListBoksa
+                // Natywna nawigacja ListBoksa; PageUp/PageDown bez modyfikatorów przechwycone wyżej, tu tylko z Ctrl/Shift
                 case Key.Down:
                 case Key.Up:
                 case Key.Home:
@@ -213,6 +235,7 @@ public partial class MainWindow : Window
     /// </summary>
     private bool TryLetterJumpInSetlist(Key key, ModifierKeys mods)
     {
+        if (!_shortcutService.LetterJumpEnabled) return false; // litery wolne jako skróty
         if (key is < Key.A or > Key.Z) return false;
         // Shift wolno (wielka litera to ta sama litera), Ctrl/Alt/Win nie — tam żyją skróty,
         // a prawy Alt (Ctrl+Alt) to polskie diakrytyki z klawiatury.
@@ -313,6 +336,7 @@ public partial class MainWindow : Window
         _szablonVm.Saved += () =>
         {
             _vm.RebuildSlides();
+            _ = _vm.ReloadCurrentSongAsync();   // tryb psalmu (kategoria/„cały psalm") liczy się przy wczytaniu pieśni
             // „ZAPISZ USTAWIENIA" w zakładce WYGLĄD → ten sam komunikat do tabletów, co po
             // zmianie z Pilota. Jeden builder, dwie ścieżki — bez drugiej listy pól.
             // (Pole _remoteControl jest ustawiane niżej w tym samym konstruktorze; Saved
@@ -1072,6 +1096,13 @@ public partial class MainWindow : Window
         var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         _hotkeySource = System.Windows.Interop.HwndSource.FromHwnd(handle);
         _hotkeySource?.AddHook(HotkeyHook);
+        // WindowChrome (CaptionHeight=0) psuje systemowy pasek zminimalizowanego okna — X nie reaguje.
+        // Na czas minimalizacji zdejmujemy go; X wysyła wtedy zwykłe SC_CLOSE → normalne zamknięcie okna.
+        var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+        void SyncChrome() => System.Windows.Shell.WindowChrome.SetWindowChrome(this,
+            WindowState == WindowState.Minimized ? null : chrome);
+        StateChanged += (_, _) => SyncChrome();
+        SyncChrome();
         bool ok = RegisterHotKey(handle, HotkeyId, ModControl | ModAlt | ModShift | ModNoRepeat, VkC);
         AppLog.Write("App", ok
             ? "Tryb serwerowy: skrót Ctrl+Alt+Shift+C przywraca okno główne."
@@ -1141,6 +1172,10 @@ public partial class MainWindow : Window
 
     private void ShowPane(UIElement pane, Button activeTab)
     {
+        // Wyjście z zakładki WYGLĄD bez „Zapisz": rzutnik wraca do zapisanego wyglądu, pola do wartości z bazy
+        if (_activeTab == "template" && pane != PaneTemplate && _szablonVm.HasUnsavedPreview)
+            _ = _szablonVm.DiscardChangesAsync();
+
         // Hide all panes
         PaneShow.Visibility = Visibility.Collapsed;
         PaneTemplate.Visibility = Visibility.Collapsed;
@@ -1195,7 +1230,7 @@ public partial class MainWindow : Window
 
     // Nawigacja strzałką w dół z pola wyszukiwania na listę
 
-    private void SearchBoxShow_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void SearchBoxShow_PreviewKeyDown(object sender, KeyEventArgs e) // wspólne z polem numeru
     {
         if (e.Key != Key.Down) return;
         if (SongListShow.Items.Count == 0) return;
@@ -1377,6 +1412,20 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         InsertTagAroundSelection(tb, tag.Name);
+    }
+
+    // „Pusta linia": wstawia linię z samym „|" w miejscu kursora pola zwrotki (to samo wiązanie Text co przy pisaniu z klawiatury)
+    private void InsertEmptyLine_Click(object sender, RoutedEventArgs e)
+    {
+        // Przycisk leży w siatce „Tło" wewnątrz StackPanelu zwrotki, razem z jej TextBoksem
+        DependencyObject? p = sender as DependencyObject;
+        while (p is not null and not StackPanel) p = VisualTreeHelper.GetParent(p);
+        if (p is not StackPanel sp || sp.Children.OfType<TextBox>().FirstOrDefault() is not { } tb) return;
+
+        var (text, caret) = Services.VerseTextInsert.InsertEmptyLine(tb.Text, tb.SelectionStart);
+        tb.Text = text; // UpdateSourceTrigger=PropertyChanged → ten sam zapis i oznaczenie zmiany co wpisanie znaku
+        tb.Focus();
+        tb.CaretIndex = caret;
     }
 
     // Potrójny klik: zaznacz cały akapit (do najbliższych \n)

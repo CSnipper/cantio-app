@@ -11,7 +11,7 @@ namespace Cantio.Helpers
             if (value == null || parameter == null)
                 return false;
 
-            return value.ToString()
+            return value.ToString()!
                         .Equals(parameter.ToString(), StringComparison.OrdinalIgnoreCase);
         }
 

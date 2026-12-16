@@ -253,6 +253,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     [ObservableProperty] private bool _showSongCategory;
     [ObservableProperty] private Song? _selectedSong;
     [ObservableProperty] private string _searchText = string.Empty;
+    [ObservableProperty] private string _numberSearchText = string.Empty;
 
 
     [ObservableProperty] private Verse? _selectedVerse;
@@ -298,10 +299,9 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         // Ładowanie tylko na jawne polecenie (dwuklik / ikona oka), nie na samo zaznaczenie
     }
 
-    partial void OnSearchTextChanged(string value)
-    {
-        _ = RunDebouncedSearchAsync(value);
-    }
+    partial void OnSearchTextChanged(string value) => _ = RunDebouncedSearchAsync();
+
+    partial void OnNumberSearchTextChanged(string value) => _ = RunDebouncedSearchAsync();
 
     [RelayCommand]
     private void MoveToTop()
@@ -688,6 +688,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     private Song? _editingSong;
     [ObservableProperty] private string _editTitle = string.Empty;
     [ObservableProperty] private string _editNumber = string.Empty;
+    [ObservableProperty] private bool _editFitVerseOnSlide;
     [ObservableProperty] private Category? _editCategory;
     [ObservableProperty] private ObservableCollection<VerseEditorItem> _editingVerses = [];
     [ObservableProperty] private ObservableCollection<PlayOrderEntry> _editPlayOrder = [];
@@ -722,16 +723,17 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     /// <summary>true = trwa przeładowanie listy kategorii; zmiany EditCategory nie są wtedy edycją.</summary>
     private bool _reloadingCategories;
 
-    partial void OnEditTitleChanged(string v) => IsEditDirty = true;
-    partial void OnEditNumberChanged(string v) => IsEditDirty = true;
+    partial void OnEditTitleChanged(string value) => IsEditDirty = true;
+    partial void OnEditNumberChanged(string value) => IsEditDirty = true;
+    partial void OnEditFitVerseOnSlideChanged(bool value) => IsEditDirty = true;
 
-    partial void OnEditCategoryChanged(Category? v)
+    partial void OnEditCategoryChanged(Category? value)
     {
         // ComboBox kategorii NIE ma pozycji „bez kategorii", więc null NIGDY nie jest wyborem
         // operatora — to zawsze WPF czyszczący SelectedItem. Zapamiętujemy wyłącznie wybory
         // rzeczywiste; odczepienie od kategorii następuje jedną drogą: kategoria zniknęła z bazy
         // (obsłużone w LoadCategoriesAsync).
-        if (v != null) _editCategoryId = v.Id;
+        if (value != null) _editCategoryId = value.Id;
         if (!_reloadingCategories) IsEditDirty = true;
     }
 
@@ -956,6 +958,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         _editingSong = new Song { Id = 0 };
         EditTitle = string.Empty;
         EditNumber = string.Empty;
+        EditFitVerseOnSlide = false;
         _editCategoryId = null;
         EditCategory = Categories.FirstOrDefault();   // ustawia też _editCategoryId (gdy niepusta)
         EditingVerses.Clear();
@@ -973,6 +976,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         _editingSong = song;
         EditTitle = song.Title;
         EditNumber = song.Number > 0 ? song.Number.ToString() : string.Empty;
+        EditFitVerseOnSlide = false;   // prawdę o znaczniku niesie pieśń z bazy (`full`), nie wiersz listy/wyszukiwarki
         // Kategoria pieśni jest prawdą z BAZY, nie z listy w pamięci: lista bywa świeżo
         // przeładowana (komenda z tabletu), a przypisanie i tak ma przetrwać zapis.
         _editCategoryId = song.CategoryId;
@@ -982,6 +986,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         var full = await _db.GetSongWithVersesAsync(song.Id);
         if (full != null)
         {
+            EditFitVerseOnSlide = full.FitVerseOnSlide;
             var items = full.Verses.OrderBy(v => v.Position).ToList();
             var counters = new Dictionary<string, int>();
             foreach (var v in items)
@@ -1036,6 +1041,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         // WPF przy podmianie ItemsSource (zob. _editCategoryId). null = pieśń zostaje „bez
         // kategorii" — tak wraca z edytora pieśń odczepiona od skasowanej kategorii.
         _editingSong.CategoryId = _editCategoryId;
+        _editingSong.FitVerseOnSlide = EditFitVerseOnSlide;
         int pos = 0;
         _editingSong.Verses = EditingVerses
             .Select(v => VerseSnapshot.ForSave(v, pos++, _editingSong.Id))
@@ -1205,6 +1211,9 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         {
             foreach (var v in verses) EditPlayOrder.Add(new PlayOrderEntry { Verse = v });
             IsEditDirty = true;
+            if (verses.Count > 0 && CanPrompt("Odbuduj kolejność"))
+                Ask(Loc("Msg.NoChorusRebuild", "Ta pieśń nie ma refrenu (zwrotki typu c) — kolejność ułożona po kolei."),
+                    "Cantio", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         if (verses.IndexOf(chorus) == 0) EditPlayOrder.Add(new PlayOrderEntry { Verse = chorus });
@@ -1309,14 +1318,14 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
 
     [ObservableProperty] private SetlistItem? _selectedSetlistItem;
 
-    private bool _loadingFromSetlist;
-    private bool _loadingVerses;
 
     // Co FAKTYCZNIE jest w slajdach. SelectedSong i SelectedSetlistItem zmienia też samo UI
     // (strzałka po liście, dodanie do zestawu) bez wczytania, więc nie nadają się do pytania „czy to jest na ekranie".
     private int? _loadedSongId;
     // Czcionka WCZYTANEJ pieśni: SelectedSong może wskazywać inną pieśń z listy
     private double? _loadedFontSizeOverride;
+    private bool _loadedFitVerse;
+    private bool _loadedPsalmLayout;   // układ psalmu (SongSlideBuilder.PsalmLayout), także przy „cały psalm"
     private SetlistItem? _displayedSetlistItem;
 
     partial void OnSelectedSetlistItemChanged(SetlistItem? value)
@@ -1560,6 +1569,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         SelectedSong = null;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
+        _loadedFitVerse = false; _loadedPsalmLayout = false;
         _displayedSetlistItem = null;
         IsPsalmMode = false;
         ProjectedSlide = null;
@@ -2054,6 +2064,12 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         if (_shortcuts.IsMatch(key, modifiers, ShortcutService.SlidePrev))
         { PrevSlide(); return true; }
 
+        // PageDown/PageUp: wysyła je pilot prezentacyjny; alias na stałe (jak Spacja), o ile użytkownik nie przypisał ich innej akcji
+        if (modifiers == ModifierKeys.None && key is Key.PageDown or Key.PageUp
+            && !_shortcuts.IsMatch(key, modifiers, ShortcutService.SongNext)
+            && !_shortcuts.IsMatch(key, modifiers, ShortcutService.SongPrev))
+        { if (key == Key.PageDown) NextSlide(); else PrevSlide(); return true; }
+
         if (_shortcuts.IsMatch(key, modifiers, ShortcutService.SongNext))
         { NextSong(); return true; }
 
@@ -2250,7 +2266,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         else if (SelectedCategory != null) await LoadSongsAsync(SelectedCategory.Id);
     }
 
-    private async Task RunDebouncedSearchAsync(string query)
+    private async Task RunDebouncedSearchAsync()
     {
         _searchCts.Cancel();
         _searchCts.Dispose();
@@ -2264,14 +2280,16 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         {
             return;
         }
-        if (string.IsNullOrWhiteSpace(query))
+        var title = SearchText;
+        var number = NumberSearchText;
+        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(number))
         {
             await ReloadCurrentSongListAsync();
             return;
         }
-        var list = await _db.SearchSongsAsync(query, ct);
+        var list = await _db.SearchSongsAsync(title, number, ct);
         // Wyszukiwanie po numerze ma własny porządek (dokładne trafienie pierwsze) — nie przesortowuj
-        var hasNumber = SongSearch.Parse(query).NumberPrefix != null;
+        var hasNumber = !string.IsNullOrWhiteSpace(number);
         ShowSongCategory = true;
         Songs = new ObservableCollection<Song>(hasNumber ? list : SortSongs(list));
     }
@@ -2284,12 +2302,10 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
     private async Task LoadVersesAsync(
         int songId, bool goToLast = false, int restoreSlide = -1, bool keepPosition = false)
     {
-        _loadingVerses = true;
         var song = await _db.GetSongWithVersesAsync(songId);
-        if (song == null) { _loadingVerses = false; return; }
+        if (song == null) return;
         bool otherSong = _loadedSongId != songId; // względem tego, co jest w slajdach, nie zaznaczenia na liście
         SelectedSong = song;
-        _loadingVerses = false;
         _ = _db.TouchSongUsageAsync(songId); // lista „Ostatnie" — fire-and-forget
 
         // Filtr wydania lekcjonarza: psalm-pieśń niesie zwrotki OBU wydań (N/S), pokazujemy tylko
@@ -2297,13 +2313,15 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         var edition = LectionaryFilter.Normalize(await _db.GetSettingAsync("lectionary"));
         List<Verse> ordered = SongSlideBuilder.OrderVerses(song, edition);
 
-        var psalmCategoryId = _db.GetSettings().PsalmCategoryId;
-        IsPsalmMode = SongSlideBuilder.IsPsalm(song, psalmCategoryId);
+        var display = _db.GetSettings();
+        IsPsalmMode = SongSlideBuilder.IsPsalm(song, display);
         ProjectedSlide = null;
 
         // Dopiero tu: await wyżej oddaje sterowanie, a Verses/_slides nadal są poprzedniej pieśni
         _loadedSongId = songId;
         _loadedFontSizeOverride = song.FontSizeOverride;
+        _loadedFitVerse = song.FitVerseOnSlide;
+        _loadedPsalmLayout = SongSlideBuilder.PsalmLayout(song, display);
         Verses = new ObservableCollection<Verse>(ordered);
         // Kotwica zostaje tylko przy keepPosition/restoreSlide; inaczej start od zera (bez mignięcia starej zwrotki)
         RebuildSlides(resetPosition: otherSong || (!keepPosition && restoreSlide < 0));
@@ -2332,6 +2350,9 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         await LoadVersesAsync(loadedId, keepPosition: true);
     }
 
+    /// <summary>Niezapisane ustawienia wyglądu z zakładki WYGLĄD (podgląd na żywo na rzutniku); null = tylko baza.</summary>
+    public DisplaySettings? SettingsOverride { get; set; }
+
     /// <summary>
     /// Przebudowuje listę slajdów i wypycha bieżący slajd na projektor OD RAZU (zmiana wyglądu i poprawka
     /// treści muszą być widoczne natychmiast). Pozycję utrzymuje kotwica zwrotka/część (<see cref="SlideAnchor"/>).
@@ -2344,8 +2365,8 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         var anchor = prevIndex >= 0 && prevIndex < _slides.Count
             ? (_slides[prevIndex].VerseIndex, _slides[prevIndex].PartIndex)
             : (VerseIndex: -1, PartIndex: 0);
-        _slides = SongSlideBuilder.BuildSlides(Verses, IsPsalmMode, _loadedFontSizeOverride,
-            _db.GetSettings(), ProjectionScreenWidth, ProjectionScreenHeight, SlideLayoutService.Layout);
+        _slides = SongSlideBuilder.BuildSlides(Verses, _loadedPsalmLayout, _loadedFontSizeOverride,
+            SettingsOverride ?? _db.GetSettings(), ProjectionScreenWidth, ProjectionScreenHeight, SlideLayoutService.Layout, _loadedFitVerse);
 
         SlideList = new ObservableCollection<Slide>(_slides);
         OnPropertyChanged(nameof(CanLoop));
@@ -2381,10 +2402,8 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         if (!item.SongId.HasValue) return;
         // Slajd wracamy tylko dla tej samej POZYCJI zestawu — ta sama pieśń wpisana drugi raz startuje od początku
         bool sameSong = _loadedSongId == item.SongId.Value && ReferenceEquals(_displayedSetlistItem, item);
-        _loadingFromSetlist = true;
         SelectedSetlistItem = item;
         _displayedSetlistItem = item;
-        _loadingFromSetlist = false;
         _ = LoadVersesAsync(item.SongId.Value, goToLast, restoreSlide: sameSong ? CurrentSlideIndex : -1);
     }
 
@@ -2398,6 +2417,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         _displayedSetlistItem = item;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
+        _loadedFitVerse = false; _loadedPsalmLayout = false;
         // Transient Song (Id = 0, nigdy nie zapisywany) — żeby pasek/pilot pokazały tytuł elementu
         SelectedSong = new Song { Id = 0, Title = item.CustomTitle ?? string.Empty };
         IsPsalmMode = false;
@@ -2417,6 +2437,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         SelectedSong = null;
         _loadedSongId = null;
         _loadedFontSizeOverride = null;
+        _loadedFitVerse = false; _loadedPsalmLayout = false;
         _displayedSetlistItem = item;
         IsPsalmMode = false;
         ProjectedSlide = null;
@@ -2520,7 +2541,7 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         // W trybie serwerowym okno główne jest ukryte — nie wyciągaj go na wierzch projekcji.
         if (AppModeRules.ShouldActivateMainWindow(AppMode.Current))
             Application.Current.MainWindow.Activate();
-        _projection.ApplySettings(_db.GetSettings());
+        _projection.ApplySettings(SettingsOverride ?? _db.GetSettings());
         _projection.SetBlanked(ScreenBlanked);
         if (CurrentSlideIndex >= 0 && CurrentSlideIndex < _slides.Count)
             _projection.SetSlide(_slides[CurrentSlideIndex]);

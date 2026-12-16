@@ -166,6 +166,9 @@
 
     <!-- Placeholders -->
     <sys:String x:Key="Placeholder.SearchSongs">Search songs or number...</sys:String>
+    <sys:String x:Key="Search.Label">Search:</sys:String>
+    <sys:String x:Key="Placeholder.SearchTitle">song title</sys:String>
+    <sys:String x:Key="Placeholder.SearchNumber">number</sys:String>
     <sys:String x:Key="Placeholder.NewCategory">Category name...</sys:String>
     <sys:String x:Key="Placeholder.SetlistGroup">Group (optional)</sys:String>
     <sys:String x:Key="Placeholder.SetlistName">Set name (optional)...</sys:String>
@@ -231,6 +234,8 @@
     <sys:String x:Key="Msg.ImportZipNotADatabase">The cantio.db file in the archive is not a Cantio database. The import was stopped, nothing was changed.</sys:String>
     <sys:String x:Key="About.InstallUpdate">Install update</sys:String>
     <sys:String x:Key="About.Downloading">Downloading...</sys:String>
+    <sys:String x:Key="About.UpdateFailed">Failed to install the update.&#10;&#10;{0}</sys:String>
+    <sys:String x:Key="About.BadDownloadUrl">Invalid update download address or version.</sys:String>
     <sys:String x:Key="About.Changelog">What's new:</sys:String>
     <sys:String x:Key="Settings.FontFit">Font size fitting</sys:String>
     <sys:String x:Key="Settings.FontFitFixed">Fixed size</sys:String>
@@ -240,6 +245,9 @@
     <sys:String x:Key="Settings.ServerModeHint">For a computer with a single screen that shows the projection only. The Cantio window stays hidden and the remote server starts automatically. To bring the window back: Ctrl+Alt+Shift+C.</sys:String>
     <sys:String x:Key="Settings.ServerModeRestart">The mode change takes effect after restarting Cantio.</sys:String>
     <sys:String x:Key="Settings.PsalmCategory">Responsorial psalm category</sys:String>
+    <sys:String x:Key="Editor.FitVerseOnSlide">Each verse on one slide</sys:String>
+    <sys:String x:Key="Editor.FitVerseOnSlideTip">Shrinks the font instead of splitting a verse across several slides</sys:String>
+    <sys:String x:Key="Settings.PsalmFullText">Show the whole psalm (not only the refrain)</sys:String>
     <sys:String x:Key="Settings.PsalmRefrainScale">Psalm refrain size (%)</sys:String>
     <sys:String x:Key="Settings.PsalmRefrainScaleHint">Refrain and acclamation in psalm mode: percent of the font size. A refrain that is too long shrinks to fit on a single slide.</sys:String>
     <sys:String x:Key="Settings.LoopInterval">Slide loop — interval (seconds, 3–120)</sys:String>
@@ -266,8 +274,10 @@
     <sys:String x:Key="Settings.AlignMiddle">Middle</sys:String>
     <sys:String x:Key="Settings.AlignBottom">Bottom</sys:String>
     <sys:String x:Key="Settings.Margins">Margins</sys:String>
-    <sys:String x:Key="Settings.AlignH">Horizontal alignment</sys:String>
-    <sys:String x:Key="Settings.AlignV">Vertical alignment</sys:String>
+    <sys:String x:Key="Settings.MarginTop">Top</sys:String>
+    <sys:String x:Key="Settings.MarginBottom">Bottom</sys:String>
+    <sys:String x:Key="Settings.MarginLeft">Left</sys:String>
+    <sys:String x:Key="Settings.MarginRight">Right</sys:String>
     <sys:String x:Key="Settings.LineSpacing">Line spacing</sys:String>
 
     <!-- Settings — colors -->
@@ -329,7 +339,12 @@
     <sys:String x:Key="Shortcuts.Search">Search</sys:String>
     <sys:String x:Key="Shortcuts.SearchOpen">Open set search</sys:String>
     <sys:String x:Key="Shortcuts.SongSearch">Focus song search</sys:String>
+    <sys:String x:Key="Shortcuts.SongNumberSearch">Focus song number field</sys:String>
     <sys:String x:Key="Shortcuts.Devices">Devices</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJump">Letter jumps in the setlist</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJumpTip">On: a letter A–Z jumps to the song with that initial, and a shortcut on a letter gets Ctrl. Off: letters without Ctrl are free and can be assigned as shortcuts (e.g. for a remote with letter keys).</sys:String>
+    <sys:String x:Key="Editor.EmptyLine">Empty line</sys:String>
+    <sys:String x:Key="Editor.EmptyLineTip">Inserts an empty line on screen, e.g. between two verses on one slide</sys:String>
     <sys:String x:Key="Shortcuts.PowerAll">Power all TVs/projectors on/off</sys:String>
 
     <!-- Display tab — setlist -->
@@ -367,6 +382,7 @@
     <sys:String x:Key="Msg.PsalmyImported">Imported {0} responsorial psalms.</sys:String>
     <sys:String x:Key="Msg.PsalmyCategoryMissing">Category "Psalmy responsoryjne" not found. Please create it first in the category editor.</sys:String>
     <sys:String x:Key="Msg.CategoryNameExists">A category with this name already exists.</sys:String>
+    <sys:String x:Key="Msg.NoChorusRebuild">This song has no chorus (verse of type c) — the order was arranged sequentially.</sys:String>
     <sys:String x:Key="Inline.FontSizeTip">Fixed font size for this song</sys:String>
     <sys:String x:Key="Inline.FontSizeHard">fixed</sys:String>
     <sys:String x:Key="Inline.FontSizeHardTip">On: ignores auto-fit and global settings, uses the typed size as-is. Off: uses settings from the Appearance tab.</sys:String>

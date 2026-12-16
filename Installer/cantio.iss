@@ -79,6 +79,9 @@ spanish.ModeDualDesc=El operador está frente al equipo y la proyección va a la
 spanish.ModeServer=Servidor para CantioPilot (mini PC, una pantalla)
 spanish.ModeServerDesc=La pantalla muestra solo la proyección; todo se controla desde una tableta con CantioPilot.
 spanish.ModeServerNote=En modo servidor Cantio se inicia con Windows, su ventana queda oculta y el servidor del mando se inicia automáticamente. Para recuperar la ventana: Ctrl+Alt+Shift+C.
+polish.UninstallDataPrompt=Usunąć też bazę pieśni, zestawy i ustawienia (folder %1)?%n%nTej operacji nie można cofnąć. Wybierz Nie, jeśli zamierzasz zainstalować Cantio ponownie.
+english.UninstallDataPrompt=Also delete the song database, sets and settings (folder %1)?%n%nThis cannot be undone. Choose No if you plan to reinstall Cantio.
+spanish.UninstallDataPrompt=¿Eliminar también la base de canciones, los repertorios y la configuración (carpeta %1)?%n%nEsta acción no se puede deshacer. Elija No si piensa reinstalar Cantio.
 
 [Files]
 ; Application binaries (self-contained publish output)
@@ -356,4 +359,20 @@ begin
   if WizardIsTaskSelected('accessibleshell') then AccessibleCode := '1' else AccessibleCode := '0';
   if AccessibleCode <> ExistingAccessibleCode then
     SaveStringToFile(AccessibleFilePath, AccessibleCode, False);
+end;
+
+{ Deinstalacja: pytamy, czy usunąć dane użytkownika. Domyślnie Nie; cicha deinstalacja nie pyta
+  i nic nie usuwa. LocalAppData = profil użytkownika uruchamiającego deinstalator. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: string;
+begin
+  if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
+  begin
+    DataDir := ExpandConstant('{localappdata}\Cantio');
+    if DirExists(DataDir) and
+       (MsgBox(FmtMessage(CustomMessage('UninstallDataPrompt'), [DataDir]),
+               mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+      DelTree(DataDir, True, True, True);
+  end;
 end;

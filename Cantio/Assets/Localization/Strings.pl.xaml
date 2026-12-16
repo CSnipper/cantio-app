@@ -166,6 +166,9 @@
 
     <!-- Placeholdery -->
     <sys:String x:Key="Placeholder.SearchSongs">Szukaj pieśni lub numeru...</sys:String>
+    <sys:String x:Key="Search.Label">Szukaj:</sys:String>
+    <sys:String x:Key="Placeholder.SearchTitle">tytuł pieśni</sys:String>
+    <sys:String x:Key="Placeholder.SearchNumber">numer</sys:String>
     <sys:String x:Key="Placeholder.NewCategory">Nazwa kategorii...</sys:String>
     <sys:String x:Key="Placeholder.SetlistGroup">Grupa (opcjonalnie)</sys:String>
     <sys:String x:Key="Placeholder.SetlistName">Nazwa zestawu (opcjonalna)...</sys:String>
@@ -232,6 +235,8 @@
     <sys:String x:Key="Msg.ImportZipNotADatabase">Plik cantio.db w archiwum nie jest bazą danych Cantio. Import przerwano, niczego nie zmieniono.</sys:String>
     <sys:String x:Key="About.InstallUpdate">Zainstaluj aktualizację</sys:String>
     <sys:String x:Key="About.Downloading">Pobieranie...</sys:String>
+    <sys:String x:Key="About.UpdateFailed">Nie udało się zainstalować aktualizacji.&#10;&#10;{0}</sys:String>
+    <sys:String x:Key="About.BadDownloadUrl">Niepoprawny adres pobierania lub wersja aktualizacji.</sys:String>
     <sys:String x:Key="About.Changelog">Co nowego:</sys:String>
     <sys:String x:Key="Settings.FontFit">Dopasowanie rozmiaru czcionki</sys:String>
     <sys:String x:Key="Settings.FontFitFixed">Stała wielkość</sys:String>
@@ -241,6 +246,9 @@
     <sys:String x:Key="Settings.ServerModeHint">Dla komputera z jednym ekranem, który pokazuje wyłącznie projekcję. Okno Cantio jest ukryte, serwer pilota startuje automatycznie. Powrót do okna: Ctrl+Alt+Shift+C.</sys:String>
     <sys:String x:Key="Settings.ServerModeRestart">Zmiana trybu zadziała po ponownym uruchomieniu Cantio.</sys:String>
     <sys:String x:Key="Settings.PsalmCategory">Kategoria psalmu responsoryjnego</sys:String>
+    <sys:String x:Key="Editor.FitVerseOnSlide">Każda zwrotka na jednym slajdzie</sys:String>
+    <sys:String x:Key="Editor.FitVerseOnSlideTip">Zmniejsza czcionkę zamiast dzielić zwrotkę na kilka slajdów</sys:String>
+    <sys:String x:Key="Settings.PsalmFullText">Wyświetlaj cały psalm (nie tylko refren)</sys:String>
     <sys:String x:Key="Settings.PsalmRefrainScale">Rozmiar refrenu psalmu (%)</sys:String>
     <sys:String x:Key="Settings.PsalmRefrainScaleHint">Refren i aklamacja w trybie psalmu: procent rozmiaru czcionki. Za długi refren zmniejsza się tak, by zmieścił się na jednym slajdzie.</sys:String>
     <sys:String x:Key="Settings.LoopInterval">Pętla slajdów — odstęp (sekundy, 3–120)</sys:String>
@@ -267,8 +275,10 @@
     <sys:String x:Key="Settings.AlignMiddle">Środek</sys:String>
     <sys:String x:Key="Settings.AlignBottom">Dół</sys:String>
     <sys:String x:Key="Settings.Margins">Marginesy</sys:String>
-    <sys:String x:Key="Settings.AlignH">Wyrównanie poziome</sys:String>
-    <sys:String x:Key="Settings.AlignV">Wyrównanie pionowe</sys:String>
+    <sys:String x:Key="Settings.MarginTop">Góra</sys:String>
+    <sys:String x:Key="Settings.MarginBottom">Dół</sys:String>
+    <sys:String x:Key="Settings.MarginLeft">Lewo</sys:String>
+    <sys:String x:Key="Settings.MarginRight">Prawo</sys:String>
     <sys:String x:Key="Settings.LineSpacing">Odstęp między wierszami</sys:String>
 
     <!-- Ustawienia — kolory -->
@@ -330,7 +340,12 @@
     <sys:String x:Key="Shortcuts.Search">Wyszukiwarka</sys:String>
     <sys:String x:Key="Shortcuts.SearchOpen">Otwórz wyszukiwarkę zestawu</sys:String>
     <sys:String x:Key="Shortcuts.SongSearch">Skocz do wyszukiwarki pieśni</sys:String>
+    <sys:String x:Key="Shortcuts.SongNumberSearch">Skocz do pola numeru pieśni</sys:String>
     <sys:String x:Key="Shortcuts.Devices">Urządzenia</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJump">Skoki literą po zestawie</sys:String>
+    <sys:String x:Key="Shortcuts.LetterJumpTip">Włączone: litera A–Z skacze do pieśni o takim tytule, a skrót na literze dostaje Ctrl. Wyłączone: litery bez Ctrl są wolne i można je przypisać jako skróty (np. dla pilota z klawiszami-literami).</sys:String>
+    <sys:String x:Key="Editor.EmptyLine">Pusta linia</sys:String>
+    <sys:String x:Key="Editor.EmptyLineTip">Wstawia pustą linię na ekranie — np. między dwiema zwrotkami na jednym slajdzie</sys:String>
     <sys:String x:Key="Shortcuts.PowerAll">Włącz/wyłącz wszystkie TV i projektory</sys:String>
 
     <!-- Zakładka Wyświetlanie — zestaw -->
@@ -368,6 +383,7 @@
     <sys:String x:Key="Msg.PsalmyImported">Zaimportowano {0} psalmów responsoryjnych.</sys:String>
     <sys:String x:Key="Msg.PsalmyCategoryMissing">Nie znaleziono kategorii „Psalmy responsoryjne". Utwórz ją najpierw w edytorze kategorii.</sys:String>
     <sys:String x:Key="Msg.CategoryNameExists">Kategoria o tej nazwie już istnieje.</sys:String>
+    <sys:String x:Key="Msg.NoChorusRebuild">Ta pieśń nie ma refrenu (zwrotki typu c) — kolejność ułożona po kolei.</sys:String>
     <sys:String x:Key="Inline.FontSizeTip">Sztywny rozmiar czcionki dla tej pieśni</sys:String>
     <sys:String x:Key="Inline.FontSizeHard">dopasowanie</sys:String>
     <sys:String x:Key="Inline.FontSizeHardTip">Włączone: pomija auto-fit i ustawienia globalne, używa wpisanego rozmiaru sztywno. Wyłączone: używa ustawień z zakładki Wygląd.</sys:String>

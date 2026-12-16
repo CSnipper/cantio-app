@@ -20,12 +20,13 @@ public class ShortcutService
     public const string TabImport   = "tab_import";
     public const string SearchOpen  = "search_open";
     public const string SongSearch  = "song_search";
+    public const string SongNumberSearch = "song_number_search";
     public const string PowerAll    = "power_all";
 
     public static readonly IReadOnlyList<string> AllActions =
     [
         SlideNext, SlidePrev, SongNext, SongPrev, Blank, SetlistShow,
-        TabShow, TabTemplate, TabImport, SearchOpen, SongSearch,
+        TabShow, TabTemplate, TabImport, SearchOpen, SongSearch, SongNumberSearch,
         PowerAll
     ];
 
@@ -42,6 +43,7 @@ public class ShortcutService
         [TabImport]   = string.Empty,
         [SearchOpen]  = string.Empty,
         [SongSearch]  = "Ctrl+F",
+        [SongNumberSearch] = "Ctrl+G",
         [PowerAll]    = string.Empty,
     };
 
@@ -65,6 +67,7 @@ public class ShortcutService
             if (!string.IsNullOrEmpty(label))
                 _map[actionId] = ParseLabel(label);
         }
+        LetterJumpEnabled = await db.GetSettingAsync("letter_jump") != "0";
     }
 
     public string GetLabel(string actionId)
@@ -90,14 +93,18 @@ public class ShortcutService
     // Label ↔ Key conversion
 
     /// <summary>Converts a captured key+modifiers to a display label like "Ctrl+F" or "Escape".</summary>
-    public static string KeyComboToLabel(Key key, ModifierKeys modifiers)
+    public static string KeyComboToLabel(Key key, ModifierKeys modifiers, bool letterJump = true)
     {
         var label = KeyToLabel(key);
         if (string.IsNullOrEmpty(label)) return string.Empty;
         bool ctrl = modifiers.HasFlag(ModifierKeys.Control);
-        bool isLetter = key >= Key.A && key <= Key.Z;
+        // Przy włączonych skokach literą sama litera należy do nawigacji po zestawie — skrót dostaje Ctrl.
+        bool isLetter = letterJump && key >= Key.A && key <= Key.Z;
         return (ctrl || isLetter) ? "Ctrl+" + label : label;
     }
+
+    /// <summary>Skoki literą po zestawie (A–Z). Wyłączone = litery bez modyfikatorów są wolne jako skróty.</summary>
+    public bool LetterJumpEnabled { get; set; } = true;
 
     public static string KeyToLabel(Key key) => key switch
     {
