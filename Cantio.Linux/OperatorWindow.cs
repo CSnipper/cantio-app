@@ -59,7 +59,12 @@ internal sealed class OperatorWindow : Window
         FontSize = 14;
         Width = 1500; Height = 900; MinWidth = 1000; MinHeight = 600;
         WindowState = WindowState.Maximized;
-        AddHandler(KeyDownEvent, (_, e) => e.Handled = HandleKey(e, fromProjection: false), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            double t0 = Perf.On ? Perf.Ms : 0;
+            e.Handled = HandleKey(e, fromProjection: false);
+            if (e.Handled && Perf.On) Perf.KeyToFrame(this, $"klawisz {e.Key}", t0);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         foreach (var l in new[] { _songs, _items, _slides })
         {
@@ -93,7 +98,7 @@ internal sealed class OperatorWindow : Window
                 Panel("PODGLĄD", 3, Rows("Auto,Auto,Auto", _live,
                     // Podgląd o proporcjach slajdu (płótno w rozmiarze sesji), wyśrodkowany u góry kolumny.
                     new Border { Background = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Child = new Viewbox { Stretch = Stretch.Uniform, Child = _preview } },
-                    Buttons(Btn("◀", () => _s?.PrevSlide()), _toggle, Btn("▶", () => _s?.NextSlide(), "NextSlide")))),
+                    Buttons(Btn("◀", () => Timed("klik ◀", () => _s?.PrevSlide())), _toggle, Btn("▶", () => Timed("klik ▶", () => _s?.NextSlide()), "NextSlide")))),
             },
         };
         var bar = new Border
@@ -147,6 +152,31 @@ internal sealed class OperatorWindow : Window
         var b = new Button { Content = text, Padding = new Thickness(12, 6), Name = name };
         b.Click += (_, _) => click();
         return b;
+    }
+
+    /// <summary>CANTIO_PERF: akcja + czas do następnej klatki; bez zmiennej tylko akcja.</summary>
+    private void Timed(string label, Action action)
+    {
+        double t0 = Perf.On ? Perf.Ms : 0;
+        action();
+        if (Perf.On) Perf.KeyToFrame(this, label, t0);
+    }
+
+    // Dla PerfScenario (CANTIO_PERF=auto): lista pieśni i wybór największej kategorii, żeby było co przewijać.
+    internal ListBox SongsBox => _songs;
+    internal IReadOnlyList<Song> SongList => _songList;
+
+    internal async Task PickLargestCategoryAsync()
+    {
+        if (_db == null) return;
+        CatItem? best = null; int max = -1;
+        foreach (var c in _cat.Items.OfType<CatItem>())
+        {
+            int n = (c.Id == 0 ? await _db.GetUncategorizedSongsAsync() : await _db.GetSongsByCategoryAsync(c.Id)).Count;
+            if (n > max) { max = n; best = c; }
+        }
+        if (best != null) _cat.SelectedItem = best;
+        await SearchAsync();
     }
 
     /// <summary>Handler async void z logiem: wyjątek z bazy nie może zabić programu w trakcie mszy.</summary>

@@ -36,6 +36,8 @@ internal sealed class App : Application
                 window.Cursor = new Cursor(StandardCursorType.None);
             }
 
+            Perf.Mark("Avalonia gotowa");
+            Perf.Hook(window, "projekcja");
             if (AppMode.Current == AppModeKind.Dual)
             {
                 StartDesktop(desktop, window, canvas);
@@ -68,6 +70,7 @@ internal sealed class App : Application
         Resources["SystemAccentColor"] = Color.Parse("#c9a84c");
 
         var op = new OperatorWindow { Exit = code => desktop.Shutdown(code) };
+        Perf.Hook(op, "operator");
         desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
         desktop.MainWindow = op;
         projection.ShowActivated = false;

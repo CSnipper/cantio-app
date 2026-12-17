@@ -158,7 +158,13 @@ internal static class Startup
         }
         else AppLog.Write("Linux", $"Zestaw {setlistId} \"{session.LoadedSetlistName}\": {session.SetlistItems.Count} pozycji, {session.Slides.Count} slajdów pierwszej");
         if (_operator != null) await _operator.AttachAsync(session, db);
+        Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
+        if (Perf.Auto)
+        {
+            if (_operator != null) _ = PerfScenario.RunAsync(_operator, session, db);
+            else AppLog.Write("Perf", "CANTIO_PERF=auto działa tylko w trybie desktop - pominięto.");
+        }
     }
 
     private static async Task StartServerAsync(DatabaseService db, ProjectionSession session)

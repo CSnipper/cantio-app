@@ -34,6 +34,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        Perf.Mark("Main");
         string? db = null;
         for (int i = 0; i < args.Length; i++)
         {
@@ -83,8 +84,21 @@ internal static class Program
             e.SetObserved();
         };
 
-        return AppBuilder.Configure<App>()
-            .UsePlatformDetect()
-            .StartWithClassicDesktopLifetime(args);
+        var builder = AppBuilder.Configure<App>().UsePlatformDetect();
+        // Diagnostyka (etap 5b): CANTIO_RENDER=glx|egl|software wymusza tryb rysowania X11 (z Software jako awaryjnym); brak zmiennej = domyślny dobór Avalonii.
+        var render = Environment.GetEnvironmentVariable("CANTIO_RENDER");
+        if (!string.IsNullOrEmpty(render))
+        {
+            X11RenderingMode? first = render.ToLowerInvariant() switch
+            { "glx" => X11RenderingMode.Glx, "egl" => X11RenderingMode.Egl, "software" => X11RenderingMode.Software, _ => null };
+            if (first is null) AppLog.Write("Linux", $"CANTIO_RENDER={render}: nieznana wartość (glx|egl|software) - tryb domyślny.");
+            else
+            {
+                AppLog.Write("Linux", $"CANTIO_RENDER={render}: tryb rysowania X11 {first}" + (first == X11RenderingMode.Software ? "" : " z awaryjnym Software"));
+                builder = builder.With(new X11PlatformOptions
+                { RenderingMode = first == X11RenderingMode.Software ? [X11RenderingMode.Software] : [first.Value, X11RenderingMode.Software] });
+            }
+        }
+        return builder.StartWithClassicDesktopLifetime(args);
     }
 }
