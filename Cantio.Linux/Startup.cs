@@ -13,8 +13,9 @@ namespace Cantio.Linux;
 
 /// <summary>
 /// Start bezpieczny: baza TYLKO istniejąca (nigdy nie tworzymy pustej), odmowa dla bazy nowszej niż program,
-/// migracje starszej z kopią zapasową, tryb pracy z bazy tylko logowany (Linux zawsze = projekcja + serwer Pilota),
-/// zestaw z <c>last_setlist_id</c>. Każda porażka: komunikat na ekranie + log, program czeka na zamknięcie.
+/// migracje starszej z kopią zapasową, tryb pracy rozstrzygnięty wcześniej w <c>Program</c> (serwer albo desktop z oknem
+/// operatora), zestaw z <c>last_setlist_id</c>. Każda porażka: komunikat (serwer: na ekranie projekcji, desktop: w pasku
+/// operatora) + log, program czeka na zamknięcie.
 /// </summary>
 internal static class Startup
 {
@@ -26,6 +27,8 @@ internal static class Startup
 
     private static ProjectionCanvas _canvas = null!;
     private static Window? _window;
+    private static OperatorWindow? _operator;   // null = tryb serwerowy; komunikaty i PIN idą wtedy na ekran projekcji (D4)
+    private static ProjectionSession? _session;
     private static RemoteControlServer? _server;
     private static string _notice = "";
     private static string _pin = "";
@@ -33,11 +36,12 @@ internal static class Startup
     private static Timer? _retryTimer;
     private static readonly HashSet<System.Net.WebSockets.WebSocket> Connected = [];
 
-    public static async Task RunAsync(Window window, ProjectionCanvas canvas)
+    public static async Task RunAsync(Window window, ProjectionCanvas canvas, OperatorWindow? op = null)
     {
         _canvas = canvas;
         _window = window;
-        window.Closed += (_, _) => { _retryTimer?.Dispose(); _server?.Stop(); NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged; AppLog.Write("Linux", "Zamknięto."); };
+        _operator = op;
+        (op ?? window).Closed += (_, _) => { _retryTimer?.Dispose(); _server?.Stop(); NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged; AppLog.Write("Linux", "Zamknięto."); };
         AppLog.WriteSessionStart();
         try { await BootAsync(window, canvas); }
         catch (Exception ex)
@@ -58,7 +62,8 @@ internal static class Startup
         AppLog.Write("Linux", message.Replace("\n", " "));
         Running = false; // Esc zamyka program także w pełnym ekranie
         Failed = true;
-        _canvas.SetOverlay(message + "\n\nEsc zatrzymuje program (Alt+F4 zamyka go, ale pętla nadzorcza uruchomi go ponownie).");
+        if (_operator != null) _operator.SetStatus(message + "\n\nEsc lub Ctrl+Q zatrzymuje program, X też (kod stop).", null, error: true);
+        else _canvas.SetOverlay(message + "\n\nEsc zatrzymuje program (Alt+F4 zamyka go, ale pętla nadzorcza uruchomi go ponownie).");
     }
 
     private static async Task BootAsync(Window window, ProjectionCanvas canvas)
@@ -66,7 +71,7 @@ internal static class Startup
         var dbPath = AppPaths.DbPath;
         AppLog.Write("Linux", $"Baza: {dbPath}");
 
-        // PRZED jakimkolwiek new CantioDbContext(): SQLite sam utworzyłby pusty plik.
+        // Baza startowa z paczki została skopiowana w Program.Main (tryb zależy od bazy). PRZED jakimkolwiek new CantioDbContext(): SQLite sam utworzyłby pusty plik.
         if (!File.Exists(dbPath))
         {
             var dir = Path.GetDirectoryName(dbPath) ?? ".";
@@ -115,26 +120,30 @@ internal static class Startup
         }
 
         var db = new DatabaseService();
-        var mode = await db.GetSettingAsync(AppMode.SettingKey);
-        AppLog.Write("Linux", $"app_mode w bazie = \"{mode}\" - zignorowane (Linux: zawsze projekcja + serwer Pilota)");
-        AppMode.Initialize(AppModeKind.Server);
-        PilotSystemSettings.ForcedMode = AppModeKind.Server;
+        PilotSystemSettings.ForcedMode = AppMode.Current;   // tryb ustalony w Program.Main; Pilot go nie zmienia (unavailable)
         MaintenanceOps.DeferRestore = true;   // restore_db z Pilota: podmiana przy następnym starcie (zob. ApplyPendingRestore)
         // Autostart robi instalator (autostart Openboxa) - wartość stała true, zapis = unavailable.
         PilotSystemSettings.RunOnStartup = new PilotSystemSettings.RunOnStartupPort(() => true, _ => { }, Writable: false);
 
-        // Obszar pomiaru = obszar rysowania; dopasuje go Resized, gdy system zmieni rozmiar okna.
-        var size = canvas.Bounds.Size;
-        if (size.Width < 1 || size.Height < 1) size = window.ClientSize;
-        if (size.Width < 1 || size.Height < 1) size = new Avalonia.Size(1920, 1080);
-        var session = new ProjectionSession(db, new AvaloniaTextMeasurer(), size.Width, size.Height);
+        // Ekran projekcji z bazy (jak WPF: indeks poza zakresem = ostatni ekran); serwer bez ustawienia zostaje, gdzie okno dał system,
+        // desktop domyślnie ekran 1 (WPF: projection_screen ?? 1; operator jest na głównym).
+        int? startScreen = int.TryParse(await db.GetSettingAsync("projection_screen"), out var ps) ? ps : _operator != null ? 1 : null;
+
+        Avalonia.Size size;
+        if (_operator != null) size = ProjectionSize(startScreen ?? 1);   // zminimalizowane okno ma 0x0, więc rozmiar bierzemy z ekranu
+        else
+        {
+            // Obszar pomiaru = obszar rysowania; dopasuje go Resized, gdy system zmieni rozmiar okna.
+            size = canvas.Bounds.Size;
+            if (size.Width < 1 || size.Height < 1) size = window.ClientSize;
+            if (size.Width < 1 || size.Height < 1) size = new Avalonia.Size(1920, 1080);
+        }
+        var session = _session = new ProjectionSession(db, new AvaloniaTextMeasurer(), size.Width, size.Height);
         canvas.Attach(session, db);
-        canvas.Resized += s => { if (s.Width >= 1 && s.Height >= 1) session.Resize(s.Width, s.Height); };
+        if (_operator == null) canvas.Resized += s => { if (s.Width >= 1 && s.Height >= 1) session.Resize(s.Width, s.Height); };
         Running = true;
 
-        // Ekran projekcji z bazy (jak WPF: indeks poza zakresem = ostatni ekran); bez ustawienia okno zostaje, gdzie je system dał.
-        if (!Program.Windowed && int.TryParse(await db.GetSettingAsync("projection_screen"), out var startScreen))
-            await MoveToScreenAsync(startScreen);
+        if (!Program.Windowed && startScreen is int screenIndex) await MoveToScreenAsync(screenIndex);
 
         await StartServerAsync(db, session);
 
@@ -148,6 +157,7 @@ internal static class Startup
             AddNotice($"Nie ma zestawu o id {setlistId} (last_setlist_id).");
         }
         else AppLog.Write("Linux", $"Zestaw {setlistId} \"{session.LoadedSetlistName}\": {session.SetlistItems.Count} pozycji, {session.Slides.Count} slajdów pierwszej");
+        if (_operator != null) await _operator.AttachAsync(session, db);
         RefreshOverlay();
     }
 
@@ -189,6 +199,7 @@ internal static class Startup
                 DateOnly.FromDateTime(DateTime.Today), PilotPinWeek.Days, await PilotPinWeek.DioceseAsync(db));
             captions = list.Where(s => map.ContainsKey(s.Id)).Select(s => new KeyValuePair<int, string>(s.Id, map[s.Id])).ToList();
             if (broadcast) _ = server.BroadcastJsonAsync(PilotPinWeek.BuildCelebrationsJson(captions));
+            if (broadcast && _operator is { } op) await Dispatcher.UIThread.InvokeAsync(op.ReloadPinnedAsync);   // lista zestawów w oknie operatora (wątek UI)
         }
         var callbacks = new PilotHostCallbacks
         {
@@ -205,10 +216,10 @@ internal static class Startup
             // Linux: projekcja otwarta = ekran niewygaszony; wygaszenie zastępuje „zdjęcie z ekranu".
             Status = () => new PilotStatusInfo(
                 Version:          PilotStatus.AppVersion(),
-                Mode:             AppMode.ToSettingValue(AppModeKind.Server),
+                Mode:             AppMode.ToSettingValue(AppMode.Current),
                 ProjectionOpen:   !session.ScreenBlanked,
                 ProjectionScreen: session.ScreenBlanked ? -1 : CurrentScreenIndex(),
-                ScreenCount:      Math.Max(1, _window?.Screens?.ScreenCount ?? 1),
+                ScreenCount:      Math.Max(1, ScreenSource?.Screens?.ScreenCount ?? 1),
                 PairedDevices:    server.Tokens.Count,
                 UptimeSeconds:    PilotStatus.UptimeSeconds()),
             Projection       = open => { session.SetBlanked(!open); return Task.CompletedTask; },
@@ -330,6 +341,9 @@ internal static class Startup
         }, null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
     }
 
+    /// <summary>Źródło listy ekranów: w desktopie operator (okno projekcji może nie być pokazane przy jednym ekranie).</summary>
+    private static Window? ScreenSource => (Window?)_operator ?? _window;
+
     private static int _restarting;
 
     /// <summary>Restart = zamknięcie programu kodem 3 (pętla <c>cantio-run.sh</c> podniesie go po 2 s, bez Process.Start); tylko raz.</summary>
@@ -350,7 +364,7 @@ internal static class Startup
     private static IReadOnlyList<PilotSystemSettings.ScreenInfo> BuildScreenList() =>
         Dispatcher.UIThread.Invoke(() =>
         {
-            var all = _window?.Screens?.All;
+            var all = ScreenSource?.Screens?.All;
             if (all == null) return (IReadOnlyList<PilotSystemSettings.ScreenInfo>)[];
             return all.Select((s, i) => new PilotSystemSettings.ScreenInfo(i,
                 $"Ekran {i + 1}{(s.IsPrimary ? " (główny)" : "")}  {s.Bounds.Width}×{s.Bounds.Height}",
@@ -359,11 +373,32 @@ internal static class Startup
 
     private static int CurrentScreenIndex()
     {
-        var all = _window?.Screens?.All;
-        var cur = _window?.Screens?.ScreenFromWindow(_window);
+        var all = ScreenSource?.Screens?.All;
+        var cur = _window == null ? null : ScreenSource?.Screens?.ScreenFromWindow(_window is { IsVisible: true } ? _window : ScreenSource!);
         if (all == null || cur == null) return 0;
         for (int i = 0; i < all.Count; i++) if (all[i].Bounds == cur.Bounds) return i;
         return 0;
+    }
+
+    /// <summary>Indeks ekranu projekcji: poza zakresem = ostatni (jak WPF); w desktopie przy 2+ ekranach nigdy główny (tam jest operator) - pierwszy niegłówny.</summary>
+    private static int PickScreen(IReadOnlyList<Avalonia.Platform.Screen> all, int index)
+    {
+        int i = Math.Clamp(index, 0, all.Count - 1);
+        if (_operator != null && all.Count > 1 && all[i].IsPrimary)
+        {
+            for (int k = 0; k < all.Count; k++) if (!all[k].IsPrimary) return k;
+        }
+        return i;
+    }
+
+    /// <summary>Rozmiar slajdu desktopu: okno próbne 1280x720, inaczej wymiary ekranu projekcji w DIP.</summary>
+    private static Avalonia.Size ProjectionSize(int index)
+    {
+        if (Program.Windowed) return new Avalonia.Size(1280, 720);
+        var all = ScreenSource?.Screens?.All;
+        if (all == null || all.Count == 0) return new Avalonia.Size(1920, 1080);
+        var scr = all[PickScreen(all, index)];
+        return new Avalonia.Size(scr.Bounds.Width / scr.Scaling, scr.Bounds.Height / scr.Scaling);
     }
 
     /// <summary>Przenosi okno na ekran o indeksie (poza zakresem = ostatni, jak WPF); pełny ekran wraca na nowym ekranie.</summary>
@@ -372,12 +407,14 @@ internal static class Startup
         var w = _window;
         var all = w?.Screens?.All;
         if (w == null || all == null || all.Count == 0) return Task.CompletedTask;
-        var target = all[Math.Clamp(index, 0, all.Count - 1)];
+        index = PickScreen(all, index);
+        var target = all[index];
         bool full = w.WindowState == WindowState.FullScreen;
         if (full) w.WindowState = WindowState.Normal;
         w.Position = target.WorkingArea.Position;
         if (full) w.WindowState = WindowState.FullScreen;
-        AppLog.Write("Linux", $"Okno na ekranie {Math.Clamp(index, 0, all.Count - 1)} ({target.Bounds.Width}x{target.Bounds.Height})");
+        if (_operator != null && _session != null) { var size = ProjectionSize(index); _session.Resize(size.Width, size.Height); }
+        AppLog.Write("Linux", $"Okno na ekranie {index} ({target.Bounds.Width}x{target.Bounds.Height})");
         return Task.CompletedTask;
     }
 
@@ -387,6 +424,15 @@ internal static class Startup
         var lines = new List<string>();
         if (_notice.Length > 0) lines.Add(_notice);
         if (_serverFailure != null) lines.Add(_serverFailure);
+        if (_operator != null)
+        {
+            // Desktop (D4/D5): komunikaty, adres i PIN tylko w pasku operatora - projekcja nigdy ich nie dostaje.
+            string? pilot = _server is { IsRunning: true } srv
+                ? $"Pilot: {string.Join(", ", LocalIps().Select(ip => $"{ip}:{srv.Port}"))}   PIN: {_pin}   Połączone: {Connected.Count}" : null;
+            _operator.SetStatus(string.Join("\n", lines), pilot, error: _serverFailure != null);
+            return;
+        }
+
         if (_server is { IsRunning: true } s && Connected.Count == 0)
         {
             if (lines.Count > 0) lines.Add("");

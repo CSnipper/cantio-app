@@ -198,6 +198,44 @@ public sealed class ProjectionSession : IPilotSetlistHost
         Flush();
     }
 
+    /// <summary>Skok do N-tej zwrotki (bez refrenów, jak klawisze cyfr w WPF). Brak takiej zwrotki = bez zmian.</summary>
+    public void GoToVerse(int number)
+    {
+        int idx = SlideJump.IndexForVerse(_slides, number);
+        if (idx >= 0) GoTo(idx);
+        Flush();
+    }
+
+    /// <summary>
+    /// Zapis bieżącego zestawu (reguły jak WPF <c>SaveSetlistAsync</c>/<c>SaveAsNewAsync</c>): pusta nazwa → „Zestaw dd.MM HH:mm";
+    /// <paramref name="asNew"/> = false i wczytany zestaw istnieje w bazie → nadpisanie (nazwa z parametru, Group bez zmian),
+    /// inaczej nowy rekord. Pozycje i nazwa są zbierane SYNCHRONICZNIE przed pierwszym await — Pilot może w trakcie
+    /// zapisu zmienić zestaw, do bazy idzie stan z chwili wywołania. Tożsamość sesji zmienia się tylko, gdy w trakcie
+    /// zapisu Pilot nie wczytał innego zestawu. Zwraca id zapisanego zestawu.
+    /// </summary>
+    public async Task<int> SaveSetlistAsync(string? name, bool asNew)
+    {
+        var snapshot = SetlistSnapshot.ForSave(_items);
+        var finalName = string.IsNullOrWhiteSpace(name) ? $"Zestaw {DateTime.Now:dd.MM HH:mm}" : name.Trim();
+        int idBefore = _setlistId;
+
+        var setlist = !asNew && idBefore != 0 ? await _db.GetSetlistAsync(idBefore) : null;
+        if (setlist != null) setlist.Name = finalName;
+        else setlist = new Setlist { Name = finalName, CreatedAt = DateTime.UtcNow };
+        await _db.SaveSetlistAsync(setlist);
+        await _db.SaveSetlistItemsAsync(setlist.Id, snapshot);
+
+        if (_setlistId == idBefore)
+        {
+            _setlistId = setlist.Id;
+            _setlistName = finalName;
+            _setlistDirty = true;
+            await _db.SaveSettingAsync("last_setlist_id", setlist.Id.ToString()); // tylko gdy Pilot nie wczytał innego
+        }
+        Flush();
+        return setlist.Id;
+    }
+
     /// <summary>Pokazuje pozycję zestawu od slajdu 0 (ta sama pozycja ponownie: zostaje na bieżącym slajdzie). Poza zakresem = bez zmian.</summary>
     public void ShowSetlistItem(int index)
     {

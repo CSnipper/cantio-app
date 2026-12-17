@@ -62,10 +62,16 @@ if ($LASTEXITCODE -ne 0) { throw 'dotnet publish nie powiodl sie' }
 if (-not (Test-Path (Join-Path $pub 'Cantio.Linux'))) { throw 'publish nie dal pliku Cantio.Linux' }
 $utf8 = New-Object Text.UTF8Encoding $false
 # skrypty do paczki z koncami linii LF (git na Windowsie moze dac CRLF)
-$t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'cantio-run.sh')) -replace "`r`n", "`n"
-[IO.File]::WriteAllText((Join-Path $pub 'cantio-run.sh'), $t, $utf8)
+foreach ($n in 'cantio-run.sh', 'cantio-start') {
+    $t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $n)) -replace "`r`n", "`n"
+    [IO.File]::WriteAllText((Join-Path $pub $n), $t, $utf8)
+}
 $wersja = if ((Get-Content -Raw (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj')) -match '<Version>([^<]+)</Version>') { $Matches[1] } else { '?' }
 [IO.File]::WriteAllText((Join-Path $pub 'wersja.txt'), "Cantio.Linux $wersja zbudowano $(Get-Date -Format 'yyyy-MM-dd HH:mm')`n", $utf8)
+# baza startowa jak w instalatorze Windows (cantio.iss): program kopiuje ja do katalogu danych przy braku bazy
+$start = Join-Path $repo 'Cantio.db'
+if (-not (Test-Path -LiteralPath $start -PathType Leaf)) { throw "Brak bazy startowej: $start" }
+Copy-Item -LiteralPath $start -Destination (Join-Path $pub 'cantio.db') -Force
 # tar z System32 (bsdtar); tar z Git Bash (GNU) bierze "H:" za nazwe hosta
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
 if (-not (Test-Path $tar)) { $tar = 'tar' }
@@ -131,7 +137,7 @@ mkdir "$APP.new"
 if ! tar -xzf cantio-paczka.tar.gz -C "$APP.new"; then rm -rf "$APP.new"; echo 'BLAD: rozpakowanie nie powiodlo sie, ~/cantio bez zmian'; exit 1; fi
 if [ ! -f "$APP.new/Cantio.Linux" ] || [ ! -f "$APP.new/cantio-run.sh" ]; then rm -rf "$APP.new"; echo 'BLAD: paczka niekompletna, ~/cantio bez zmian'; exit 1; fi
 rm -f "$APP.new/install.sh" "$APP.new/cantio-tryb"
-chmod +x "$APP.new/Cantio.Linux" "$APP.new/cantio-run.sh"
+chmod +x "$APP.new/Cantio.Linux" "$APP.new/cantio-run.sh" "$APP.new/cantio-start"
 chmod -R go-w "$APP.new"
 if [ -n "$(pgrep -f "$PAT" || true)" ]; then PETLA=1; else PETLA=0; fi
 OLDPID=$(pgrep -x Cantio.Linux | head -n1 || true)

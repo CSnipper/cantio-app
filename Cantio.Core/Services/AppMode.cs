@@ -40,6 +40,12 @@ public static class AppMode
             ? AppModeKind.Server
             : AppModeKind.Dual;
 
+    /// <summary>Tryb na Linuxie wyznacza wyłącznie plik z install.sh (app_mode z bazy jest pomijany). Wartość pliku: tylko jawne "dual" = Dual, wszystko inne (też brak) = Server — istniejące minipc bez pliku mają zostać serwerem.</summary>
+    public static AppModeKind ParseLinux(string? fileValue) =>
+        string.Equals(fileValue?.Trim(), "dual", StringComparison.OrdinalIgnoreCase)
+            ? AppModeKind.Dual
+            : AppModeKind.Server;
+
     public static string ToSettingValue(AppModeKind mode) =>
         mode == AppModeKind.Server ? "server" : "dual";
 

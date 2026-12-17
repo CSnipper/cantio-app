@@ -8,6 +8,11 @@
 # domowym uzytkownika tworzone jest jako on sam (runuser), nie przez root.
 # Idempotentny: kolejne uruchomienia nic nie zmieniaja i nie dubluja wpisow.
 #
+# Tryb pracy Cantio (jak na Windowsie): --tryb=serwer (sam ekran projekcji, sterowanie z Pilota) albo
+# --tryb=desktop (okno operatora + projekcja). Bez parametru skrypt pyta (Enter = obecny tryb albo serwer);
+# wybor trafia do ~/.local/share/Cantio/initial_mode.cfg (server/dual) i jest zapisywany tylko przy zmianie.
+# Inny argument = blad (bez zmian w systemie).
+#
 # Zmienne (domyslnie puste = prawdziwy system; uzywane przez test-install.sh):
 #   CANTIO_USER         uzytkownik kiosku (domyslnie cantio)
 #   CANTIO_ROOT_PREFIX  prefiks dla /etc i /opt
@@ -50,9 +55,19 @@ as_user() {
   if [ -n "$TEST" ]; then echo "$*" >> "${CANTIO_USERLOG:-/dev/null}"; "$@"; else runuser -u "$USR" -- "$@"; fi
 }
 
+TRYB_ARG=""
+for a in "$@"; do
+  case "$a" in
+    --tryb=serwer) TRYB_ARG=server ;;
+    --tryb=desktop) TRYB_ARG=dual ;;
+    *) die "nieznany argument: $a (dozwolone: --tryb=serwer albo --tryb=desktop)" ;;
+  esac
+done
+
 [ -n "$TEST" ] || [ "$(id -u)" -eq 0 ] || die "uruchom jako root: sudo ./install.sh"
 [ -f "$SRC/Cantio.Linux" ] || die "w $SRC brak pliku Cantio.Linux (uruchom z rozpakowanej paczki)"
 [ -f "$SRC/cantio-run.sh" ] || die "w $SRC brak pliku cantio-run.sh"
+[ -f "$SRC/cantio-start" ] || die "w $SRC brak pliku cantio-start"
 [ -f "$SRC/cantio-tryb" ] || die "w $SRC brak pliku cantio-tryb (uruchom z rozpakowanej paczki instalacyjnej)"
 # katalog z paczka musi lezec pod /root (domyslnie nieosiagalny dla innych kont, wiec nadrzedne katalogi sa zaufane)
 if [ -z "$TEST" ]; then
@@ -79,13 +94,35 @@ if [ -z "$TEST" ]; then
 fi
 
 DEST="$HOME_DIR/cantio"
+DATA="$HOME_DIR/.local/share/Cantio"
 AUTO="$HOME_DIR/.config/openbox/autostart"
+MENU="$HOME_DIR/.config/openbox/menu.xml"
 check_links() {
-  for p in "$HOME_DIR/.config" "$HOME_DIR/.config/openbox" "$AUTO" "$DEST"; do
+  for p in "$HOME_DIR/.config" "$HOME_DIR/.config/openbox" "$AUTO" "$MENU" "$DEST" "$HOME_DIR/.local" "$HOME_DIR/.local/share" "$DATA"; do
     [ ! -L "$p" ] || die "$p jest dowiazaniem symbolicznym - przerywam bez zmian"
   done
 }
 check_links
+
+# --- tryb pracy: pytanie przed jakakolwiek zmiana w systemie (zla odpowiedz = die) ---
+CUR=$(as_user cat "$DATA/initial_mode.cfg" 2>/dev/null | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' || true)
+case "$CUR" in dual|server) ;; *) CUR="" ;; esac
+if [ -n "$TRYB_ARG" ]; then
+  WANT=$TRYB_ARG
+else
+  DEF=${CUR:-server}
+  printf 'Tryb pracy Cantio:\n  1) serwer  - sam ekran projekcji, sterowanie z Pilota (minipc bez klawiatury)\n  2) desktop - okno operatora (klawiatura i mysz) + projekcja na drugim ekranie\n'
+  printf 'UWAGA: tryb pracy ustawiasz teraz, przy instalacji. Zmienisz go tylko ponownym uruchomieniem:\n  sudo ./install.sh --tryb=serwer  albo  sudo ./install.sh --tryb=desktop\n(Pilot ani baza danych go nie zmieniaja.)\n'
+  printf 'Wybierz 1 lub 2 [Enter = %s]: ' "$([ "$DEF" = dual ] && echo desktop || echo serwer)"
+  read -r ANS || true  # EOF bez konca linii: ANS zawiera to, co przeczytano
+  echo
+  case "$ANS" in
+    1) WANT=server ;;
+    2) WANT=dual ;;
+    "") WANT=$DEF ;;
+    *) die "nieprawidlowy wybor: $ANS (wpisz 1, 2 albo Enter) - przerywam bez zmian" ;;
+  esac
+fi
 
 # --- 1. pakiety ---
 if [ -z "$TEST" ]; then
@@ -107,8 +144,16 @@ if [ "$(bash -c "$SUMS" _ "$SRC")" != "$(as_user bash -c "$SUMS" _ "$DEST" 2>/de
   tar -C "$SRC" --exclude=./install.sh --exclude=./cantio-tryb -cf - . | as_user tar -C "$DEST" -xf -
   note "program skopiowany do $DEST"
 fi
-as_user chmod +x "$DEST/Cantio.Linux" "$DEST/cantio-run.sh"
+as_user chmod +x "$DEST/Cantio.Linux" "$DEST/cantio-run.sh" "$DEST/cantio-start"
 as_user chmod -R go-w "$DEST"
+
+# --- 2b. tryb pracy w katalogu danych (zapis tylko przy roznicy) ---
+check_links
+as_user mkdir -p -m 700 "$DATA"   # -m tylko dla nowego katalogu (D1a); istniejącego nie ruszamy
+if [ "$CUR" != "$WANT" ]; then
+  printf '%s\n' "$WANT" | as_user tee "$DATA/initial_mode.cfg" >/dev/null
+  note "tryb pracy: $([ "$WANT" = dual ] && echo desktop || echo serwer)"
+fi
 
 # --- 3. autostart Openbox (kazdy wpis tylko, jesli go brak) ---
 check_links   # powtornie tuz przed dotknieciem autostartu (od pierwszego sprawdzenia minelo apt-get)
@@ -133,6 +178,21 @@ add_line '^xset s noblank'           'xset s noblank'
 add_line '^xsetroot '                'xsetroot -solid black'
 add_line '^unclutter'                'unclutter -idle 1 &'
 add_line '^[^#]*cantio-run\.sh'      'CANTIO_BIN="$HOME/cantio/Cantio.Linux" "$HOME/cantio/cantio-run.sh" &'
+# menu pulpitu (prawy klik): "Uruchom Cantio" po Ctrl+Q. Wlasny menu.xml zastepuje domyslne menu Openboxa,
+# wiec pozycje dopisujemy na gorze KOPII domyslnego (terminal i reszta zostaja); istniejacy menu.xml uzytkownika
+# dostaje tylko te pozycje (gdy jej brak). Bez domyslnego menu (brak Openboxa): male menu z terminalem.
+check_links
+if ! as_user grep -q 'cantio-start' "$MENU" 2>/dev/null; then
+  ITEM='<item label="Uruchom Cantio"><action name="Execute"><command>'"$DEST/cantio-start"'</command></action></item><separator/>'
+  if as_user test -f "$MENU"; then BASE=$(as_user cat "$MENU")
+  elif [ -f "$R/etc/xdg/openbox/menu.xml" ]; then BASE=$(cat "$R/etc/xdg/openbox/menu.xml")
+  else BASE=$'<openbox_menu>\n<menu id="root-menu" label="Openbox">\n<item label="Terminal"><action name="Execute"><command>x-terminal-emulator</command></action></item>\n</menu>\n</openbox_menu>'; fi
+  NEW=$(printf '%s\n' "$BASE" | sed -E "0,/<menu id=\"root-menu\"[^>]*>/s||&\n$ITEM|")
+  if [ "$NEW" != "$BASE" ]; then
+    printf '%s\n' "$NEW" | as_user tee "$MENU" >/dev/null
+    note "menu pulpitu Openbox: pozycja Uruchom Cantio (prawy klik)"
+  else MANUAL+=("$MENU nie ma menu root-menu - dopisz recznie pozycje: exec $DEST/cantio-start"); fi
+fi
 [ ! -e "$R/opt/cantio" ] || MANUAL+=("mozna usunac stara instalacje: sudo rm -rf /opt/cantio (po restarcie minipc; dziala juz kopia w ~$USR/cantio)")
 
 # --- 4. cichy start: GRUB (zapis atomowy, walidacja skladni) ---
@@ -248,7 +308,7 @@ else
 fi
 [ -n "$TEST" ] || command -v openbox >/dev/null 2>&1 || MANUAL+=("brak Openboxa: sudo apt install xorg openbox lightdm, potem ponownie ten skrypt")
 
-MANUAL+=("wgraj baze: ~/.local/share/Cantio/cantio.db (i katalog images) jako $USR albo przez aktualizuj-minipc.ps1 -Baza")
+MANUAL+=("baza startowa jest w paczce - program skopiuje ja przy pierwszym starcie; wlasna baze mozna wgrac przez aktualizuj-minipc.ps1 -Baza")
 MANUAL+=("uruchom ponownie (sudo reboot); BIOS: opcja AC Back / Power On after Power Failure = Always On")
 MANUAL+=("awaryjnie: GRUB jest ukryty (czas 0). Esc/Shift zaraz po logo bywa zawodny na UEFI - miej pod reka pendrive ratunkowy (live Debian) albo przy sprawnym systemie zmien GRUB_TIMEOUT w /etc/default/grub")
 MANUAL+=("w kosciele (hotspot dla Pilota): sudo cantio-tryb kosciol; powrot: sudo cantio-tryb dom; stan: sudo cantio-tryb")
@@ -256,5 +316,6 @@ MANUAL+=("w kosciele (hotspot dla Pilota): sudo cantio-tryb kosciol; powrot: sud
 echo
 echo "=== Zrobione ==="
 if [ "${#DONE[@]}" -eq 0 ]; then echo "(nic - wszystko bylo juz ustawione)"; else printf ' - %s\n' "${DONE[@]}"; fi
+echo "Tryb pracy: $([ "$WANT" = dual ] && echo desktop || echo serwer) - zmiana tylko przez install.sh --tryb=serwer|desktop"
 echo "=== Zostalo recznie ==="
 printf ' - %s\n' "${MANUAL[@]}"

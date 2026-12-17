@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Reczne uruchomienie Cantio po Ctrl+Q (menu pulpitu Openbox: prawy klik -> Uruchom Cantio).
+# Jesli petla cantio-run.sh juz dziala dla tego uzytkownika - nic nie robi.
+if pgrep -u "$(id -u)" -f 'cantio-run\.sh' >/dev/null 2>&1; then exit 0; fi
+# tak samo jak autostart Openboxa, odlaczone od menu (log pisze sama petla)
+CANTIO_BIN="$HOME/cantio/Cantio.Linux" nohup setsid "$HOME/cantio/cantio-run.sh" >/dev/null 2>&1 </dev/null &
