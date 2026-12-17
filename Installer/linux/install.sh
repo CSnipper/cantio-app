@@ -67,6 +67,7 @@ done
 [ -n "$TEST" ] || [ "$(id -u)" -eq 0 ] || die "uruchom jako root: sudo ./install.sh"
 [ -f "$SRC/Cantio.Linux" ] || die "w $SRC brak pliku Cantio.Linux (uruchom z rozpakowanej paczki)"
 [ -f "$SRC/cantio-run.sh" ] || die "w $SRC brak pliku cantio-run.sh"
+[ -f "$SRC/cantio-start" ] || die "w $SRC brak pliku cantio-start"
 [ -f "$SRC/cantio-tryb" ] || die "w $SRC brak pliku cantio-tryb (uruchom z rozpakowanej paczki instalacyjnej)"
 # katalog z paczka musi lezec pod /root (domyslnie nieosiagalny dla innych kont, wiec nadrzedne katalogi sa zaufane)
 if [ -z "$TEST" ]; then
@@ -95,8 +96,9 @@ fi
 DEST="$HOME_DIR/cantio"
 DATA="$HOME_DIR/.local/share/Cantio"
 AUTO="$HOME_DIR/.config/openbox/autostart"
+MENU="$HOME_DIR/.config/openbox/menu.xml"
 check_links() {
-  for p in "$HOME_DIR/.config" "$HOME_DIR/.config/openbox" "$AUTO" "$DEST" "$HOME_DIR/.local" "$HOME_DIR/.local/share" "$DATA"; do
+  for p in "$HOME_DIR/.config" "$HOME_DIR/.config/openbox" "$AUTO" "$MENU" "$DEST" "$HOME_DIR/.local" "$HOME_DIR/.local/share" "$DATA"; do
     [ ! -L "$p" ] || die "$p jest dowiazaniem symbolicznym - przerywam bez zmian"
   done
 }
@@ -142,7 +144,7 @@ if [ "$(bash -c "$SUMS" _ "$SRC")" != "$(as_user bash -c "$SUMS" _ "$DEST" 2>/de
   tar -C "$SRC" --exclude=./install.sh --exclude=./cantio-tryb -cf - . | as_user tar -C "$DEST" -xf -
   note "program skopiowany do $DEST"
 fi
-as_user chmod +x "$DEST/Cantio.Linux" "$DEST/cantio-run.sh"
+as_user chmod +x "$DEST/Cantio.Linux" "$DEST/cantio-run.sh" "$DEST/cantio-start"
 as_user chmod -R go-w "$DEST"
 
 # --- 2b. tryb pracy w katalogu danych (zapis tylko przy roznicy) ---
@@ -176,6 +178,21 @@ add_line '^xset s noblank'           'xset s noblank'
 add_line '^xsetroot '                'xsetroot -solid black'
 add_line '^unclutter'                'unclutter -idle 1 &'
 add_line '^[^#]*cantio-run\.sh'      'CANTIO_BIN="$HOME/cantio/Cantio.Linux" "$HOME/cantio/cantio-run.sh" &'
+# menu pulpitu (prawy klik): "Uruchom Cantio" po Ctrl+Q. Wlasny menu.xml zastepuje domyslne menu Openboxa,
+# wiec pozycje dopisujemy na gorze KOPII domyslnego (terminal i reszta zostaja); istniejacy menu.xml uzytkownika
+# dostaje tylko te pozycje (gdy jej brak). Bez domyslnego menu (brak Openboxa): male menu z terminalem.
+check_links
+if ! as_user grep -q 'cantio-start' "$MENU" 2>/dev/null; then
+  ITEM='<item label="Uruchom Cantio"><action name="Execute"><command>'"$DEST/cantio-start"'</command></action></item><separator/>'
+  if as_user test -f "$MENU"; then BASE=$(as_user cat "$MENU")
+  elif [ -f "$R/etc/xdg/openbox/menu.xml" ]; then BASE=$(cat "$R/etc/xdg/openbox/menu.xml")
+  else BASE=$'<openbox_menu>\n<menu id="root-menu" label="Openbox">\n<item label="Terminal"><action name="Execute"><command>x-terminal-emulator</command></action></item>\n</menu>\n</openbox_menu>'; fi
+  NEW=$(printf '%s\n' "$BASE" | sed -E "0,/<menu id=\"root-menu\"[^>]*>/s||&\n$ITEM|")
+  if [ "$NEW" != "$BASE" ]; then
+    printf '%s\n' "$NEW" | as_user tee "$MENU" >/dev/null
+    note "menu pulpitu Openbox: pozycja Uruchom Cantio (prawy klik)"
+  else MANUAL+=("$MENU nie ma menu root-menu - dopisz recznie pozycje: exec $DEST/cantio-start"); fi
+fi
 [ ! -e "$R/opt/cantio" ] || MANUAL+=("mozna usunac stara instalacje: sudo rm -rf /opt/cantio (po restarcie minipc; dziala juz kopia w ~$USR/cantio)")
 
 # --- 4. cichy start: GRUB (zapis atomowy, walidacja skladni) ---
