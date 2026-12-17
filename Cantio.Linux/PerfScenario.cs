@@ -47,7 +47,8 @@ internal static class PerfScenario
             AppLog.Write("Perf", "Scenariusz auto: start");
             await PrepareAsync(op, s, db);
 
-            await Phase(op, "spoczynek 60 s", async _ => await Task.Delay(TimeSpan.FromSeconds(60)));
+            // Spoczynek bez Samplera: łańcuch RequestAnimationFrame zawyżałby CPU (klatek nie liczymy, tylko CPU i RSS).
+            await Phase(op, "spoczynek 60 s", async _ => await Task.Delay(TimeSpan.FromSeconds(60)), sample: false);
 
             var sv = op.SongsBox.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             double max = sv == null ? 0 : sv.Extent.Height - sv.Viewport.Height;
@@ -66,9 +67,9 @@ internal static class PerfScenario
             sv?.Offset = default;
 
             s.ShowSetlistItem(0);
-            await Phase(op, "20 x następny slajd", async _ => await Repeat(op, 20, () => s.NextSlide()));
+            await Phase(op, "20 x następny slajd", async _ => await Repeat(op, s, 20, () => s.NextSlide(), atEnd: true));
             await Phase(op, "20 x następna pozycja zestawu", async _ =>
-                await Repeat(op, 20, () => s.ShowSetlistItem((s.ActiveSetlistIndex + 1) % Math.Max(1, s.SetlistItems.Count))));
+                await Repeat(op, s, 20, () => s.ShowSetlistItem((s.ActiveSetlistIndex + 1) % Math.Max(1, s.SetlistItems.Count)), atEnd: false));
             AppLog.Write("Perf", "Scenariusz auto: koniec");
         }
         catch (Exception ex) { AppLog.Write("Perf", $"Scenariusz auto: BŁĄD {ex}"); }
@@ -92,32 +93,45 @@ internal static class PerfScenario
     }
 
     /// <summary>Wywołuje akcję n razy co 1 s i dla każdej mierzy czas do następnej klatki.</summary>
-    private static async Task Repeat(OperatorWindow op, int n, Action action)
+    private static async Task Repeat(OperatorWindow op, ProjectionSession s, int n, Action action, bool atEnd)
     {
+        int empty = 0;
         for (int i = 0; i < n; i++)
         {
+            // koniec zestawu: powrót na początek poza pomiarem
+            if (atEnd && s.ActiveSetlistIndex == s.SetlistItems.Count - 1 && s.CurrentSlideIndex >= s.Slides.Count - 1) s.ShowSetlistItem(0);
+            var (slide, item) = (s.CurrentSlideIndex, s.ActiveSetlistIndex);
             double t0 = Perf.Ms;
             action();
-            Perf.KeyToFrame(op, "", t0);
+            if ((s.CurrentSlideIndex, s.ActiveSetlistIndex) == (slide, item)) empty++; // nic się nie zmieniło: bez statystyki
+            else Perf.KeyToFrame(op, "", t0);
             await Task.Delay(1000);
         }
+        AppLog.Write("Perf", $"Kroki puste (bez zmiany slajdu i pozycji, pominięte w statystyce): {empty} z {n}");
     }
 
     private sealed class FrameHook { public Action<int>? Fn; public void Set(Action<int> f) => Fn = f; }
 
-    private static async Task Phase(OperatorWindow op, string name, Func<FrameHook, Task> body)
+    private static async Task Phase(OperatorWindow op, string name, Func<FrameHook, Task> body, bool sample = true)
     {
         var hook = new FrameHook();
         var keys = Perf.KeySink = [];
-        var sampler = new Sampler(op, n => hook.Fn?.Invoke(n)).Start();
+        var p = Process.GetCurrentProcess();
+        var cpu0 = p.TotalProcessorTime;
+        var sampler = new Sampler(op, n => hook.Fn?.Invoke(n));
+        if (sample) sampler.Start();
         var sw = Stopwatch.StartNew();
         await body(hook);
         sampler.Stop();
+        p.Refresh();
+        double cpu = (p.TotalProcessorTime - cpu0).TotalSeconds / sw.Elapsed.TotalSeconds * 100; // % jednego rdzenia
+        double secs = sw.Elapsed.TotalSeconds;
         await Task.Delay(100); // ostatnie wywołania klatek
         Perf.KeySink = null;
-        var p = Process.GetCurrentProcess();
         p.Refresh();
         string keyInfo = keys.Count > 0 ? $"; klawisz->klatka: n={keys.Count}, mediana {Median(keys):F1} ms, max {keys.Max():F1} ms" : "";
-        AppLog.Write("Perf", $"Faza \"{name}\" ({sw.Elapsed.TotalSeconds:F0} s): klatek {sampler.Deltas.Count}, czas klatki mediana {Median(sampler.Deltas):F1} ms, max {(sampler.Deltas.Count > 0 ? sampler.Deltas.Max() : 0):F1} ms{keyInfo}; RSS {p.WorkingSet64 / 1048576.0:F0} MB");
+        AppLog.Write("Perf", $"Faza \"{name}\" ({secs:F0} s): CPU {cpu:F1}% jednego rdzenia, "
+            + (sample ? $"klatek {sampler.Deltas.Count}, czas klatki mediana {Median(sampler.Deltas):F1} ms, max {(sampler.Deltas.Count > 0 ? sampler.Deltas.Max() : 0):F1} ms" : "bez pomiaru klatek")
+            + $"{keyInfo}; RSS {p.WorkingSet64 / 1048576.0:F0} MB");
     }
 }

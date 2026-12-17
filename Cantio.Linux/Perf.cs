@@ -17,7 +17,7 @@ internal static class Perf
     public static bool Fps { get; } = Environment.GetEnvironmentVariable("CANTIO_FPS") == "1";
 
     private static readonly Stopwatch Sw = Stopwatch.StartNew();
-    private static readonly double Offset = StartOffset();
+    private static readonly double Offset = On ? StartOffset() : 0; // bez zmiennych żadnego Process.GetCurrentProcess()
 
     /// <summary>Odbiornik czasów klawisz→klatka (ustawia scenariusz auto, żeby policzyć medianę/max fazy).</summary>
     public static List<double>? KeySink;

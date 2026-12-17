@@ -8,6 +8,9 @@ internal static class Program
     /// <summary>--okno: zwykłe okno 1280x720 z ramką (próby); domyślnie pełny ekran bez ramki i kursora.</summary>
     public static bool Windowed { get; private set; }
 
+    /// <summary>--db wskazuje plik w katalogu o nazwie "pomiar": jedyne miejsce, w którym CANTIO_PERF=auto rusza zestaw i zdarzenia sesji.</summary>
+    public static bool MeasurementCopy { get; private set; }
+
     private static FileStream? _lock; // trzymany do końca procesu (blokada cantio.lock)
 
     /// <summary>Surowy odczyt klucza app_mode (tylko do odczytu, bez puli): nie tworzy bazy ani nie dotyka migracji; błąd/brak = null.</summary>
@@ -48,6 +51,7 @@ internal static class Program
         }
         // Zawsze jawna ścieżka: CantioDbContext bez niej robi CreateDirectory i podałby SQLite do utworzenia pliku.
         CantioDbContext.DbPathOverride = Path.GetFullPath(db ?? Helpers.AppPaths.DbPath);
+        MeasurementCopy = db != null && Path.GetFileName(Path.GetDirectoryName(CantioDbContext.DbPathOverride)) == "pomiar";
 
         // D11: blokada PRZED serwerem, kopią i bazą; druga kopia kończy się kodem 11. Uchwyt żyje do końca procesu.
         var (held, handle) = InstanceLock.TryAcquire(Path.GetDirectoryName(CantioDbContext.DbPathOverride) ?? ".");

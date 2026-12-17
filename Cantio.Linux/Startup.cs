@@ -162,7 +162,8 @@ internal static class Startup
         RefreshOverlay();
         if (Perf.Auto)
         {
-            if (_operator != null) _ = PerfScenario.RunAsync(_operator, session, db);
+            if (!Program.MeasurementCopy) AppLog.Write("Perf", "CANTIO_PERF=auto pominięte – tylko na kopii w katalogu pomiar (--db <katalog>/pomiar/cantio.db).");
+            else if (_operator != null) _ = PerfScenario.RunAsync(_operator, session, db);
             else AppLog.Write("Perf", "CANTIO_PERF=auto działa tylko w trybie desktop - pominięto.");
         }
     }
