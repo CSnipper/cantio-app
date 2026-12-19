@@ -1,7 +1,7 @@
 <!-- Okno operatora (tryb desktop) = pasek górny i zakładka WYŚWIETLANIE z Cantio/MainWindow.xaml (l.643-2960), bez ViewModelu:
      wartości i stany ustawia kod (OperatorWindow.axaml.cs) ze zdarzeń ProjectionSession. Style i kolory: OperatorStyles.axaml + Themes/*.axaml.
-     Krok 3a: pasek górny + siatka 4 kolumn; 3b: szablony wierszy list, TYDZIEŃ/STAŁE; nakładki i pętla: 3c.
-     Elementy "Wkrótce" = IsEnabled=False + ToolTip (Q2). Do 3c zostają tymczasowo: lista "Otwórz zestaw..." i "Zapisz jako nowy". -->
+     Krok 3a: pasek górny + siatka 4 kolumn; 3b: szablony wierszy list, TYDZIEŃ/STAŁE; 3c: nakładki (Overlay na końcu, nie Popup - P3) i pętla.
+     Elementy "Wkrótce" = IsEnabled=False + ToolTip (Q2). -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:Cantio.Linux"
@@ -16,14 +16,14 @@
         <!-- Kafelek przypiętego zestawu (TYDZIEŃ / STAŁE): klik = wczytaj, ✕ = odepnij; drugi wiersz = obchód dnia (nie część nazwy) -->
         <DataTemplate x:Key="PinTile" x:DataType="local:PinRow">
             <Grid Margin="0,0,0,4" ColumnDefinitions="*,Auto">
-                <Button Grid.Column="0" Classes="PinnedSetBtn" Click="OnPinLoadClick" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ToolTip.Tip="{Binding Name}">
+                <Button Grid.Column="0" AutomationProperties.AutomationId="PinLoad" Classes="PinnedSetBtn" Click="OnPinLoadClick" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ToolTip.Tip="{Binding Name}">
                     <StackPanel>
                         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
                         <TextBlock Text="{Binding Celebration}" IsVisible="{Binding HasCelebration}" FontSize="11"
                                    Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </Button>
-                <Button Grid.Column="1" Classes="OutlineBtn" Click="OnPinUnpinClick" VerticalAlignment="Stretch" Margin="3,0,0,0" Padding="5,0" FontSize="11" ToolTip.Tip="Odepnij">
+                <Button Grid.Column="1" AutomationProperties.AutomationId="PinUnpin" Classes="OutlineBtn" Click="OnPinUnpinClick" VerticalAlignment="Stretch" Margin="3,0,0,0" Padding="5,0" FontSize="11" ToolTip.Tip="Odepnij">
                     <Path Classes="Icon" Width="10" Height="10" Data="{DynamicResource Icon.Close}"/>
                 </Button>
             </Grid>
@@ -51,15 +51,15 @@
                                    Foreground="{DynamicResource Brush.Accent}" TextTrimming="CharacterEllipsis"/>
                         <TextBlock x:Name="TxtLitSeason" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,-2,0,0"/>
                     </StackPanel>
-                    <Button x:Name="BtnLitFormularies" Classes="OutlineBtn" IsVisible="False" IsEnabled="False" ToolTip.Tip="Wkrótce"
+                    <Button x:Name="BtnLitFormularies" AutomationProperties.AutomationId="BtnLitFormularies" Classes="OutlineBtn" IsVisible="False"
                             Padding="6,1" Margin="8,0,0,0" FontSize="14" VerticalAlignment="Center">
                         <Path Classes="IconFill" Data="{DynamicResource Icon.ChevronDown}"/>
                     </Button>
                     <Button x:Name="Psalm" AutomationProperties.AutomationId="Psalm" Classes="OutlineBtn" Content="Psalm" IsVisible="False"
                             ToolTip.Tip="Dodaj psalm responsoryjny dnia do zestawu"
                             Padding="6,1" Margin="8,0,0,0" FontSize="14" VerticalAlignment="Center"/>
-                    <Button x:Name="BtnOperatorNote" Classes="SmallIconBtn" IsEnabled="False" ToolTip.Tip="Wkrótce"
-                            Background="{DynamicResource Brush.BgSelected}" Padding="8,4" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <Button x:Name="BtnOperatorNote" AutomationProperties.AutomationId="BtnOperatorNote" Classes="SmallIconBtn NoteBtn"
+                            ToolTip.Tip="Notatka — krótka wiadomość dla innych organistów" Padding="8,4" Margin="10,0,0,0" VerticalAlignment="Center">
                         <Path Classes="Icon" Data="{DynamicResource Icon.Note}"/>
                     </Button>
                 </StackPanel>
@@ -100,7 +100,7 @@
                     </StackPanel>
                 </Viewbox>
 
-                <!-- ✕ okna (w 3a jak dotychczasowe X; nakładka potwierdzenia Q14 = 3c). ⎯ celowo nie ma: Openbox bez paska zadań (P7). -->
+                <!-- ✕ okna: nakładka "Zamknąć okno operatora?" (Q14). ⎯ celowo nie ma: Openbox bez paska zadań (P7). -->
                 <Button x:Name="BtnClose" Grid.Column="3" AutomationProperties.AutomationId="BtnWinClose" Classes="TabBtn" Height="56" MinWidth="60" Padding="0"
                         ToolTip.Tip="Zamknij">
                     <Path Classes="Icon" Width="14" Height="14" Data="{DynamicResource Icon.Close}"/>
@@ -202,8 +202,8 @@
                                     Padding="6,4" Margin="0,0,4,0" FontSize="12" ToolTip.Tip="Sortuj według numeru"/>
                             <Button x:Name="SortAlpha" AutomationProperties.AutomationId="SortAlpha" Grid.Column="3" Classes="OutlineBtn" Content="A-Z"
                                     Padding="6,4" Margin="0,0,6,0" FontSize="12" ToolTip.Tip="Sortuj alfabetycznie"/>
-                            <Button Grid.Column="4" Classes="OutlineBtn" Padding="7,4" Margin="0,0,6,0" FontSize="14"
-                                    IsEnabled="False" ToolTip.Tip="Wkrótce">
+                            <Button x:Name="BtnRecentSongs" AutomationProperties.AutomationId="BtnRecentSongs" Grid.Column="4" Classes="OutlineBtn" Padding="7,4" Margin="0,0,6,0" FontSize="14"
+                                    ToolTip.Tip="Ostatnio wyświetlane">
                                 <Path Classes="Icon" Data="{DynamicResource Icon.Recent}"/>
                             </Button>
                             <Button Grid.Column="5" Classes="GoldBtn" Content="NOWA PIEŚŃ" Padding="8,4"
@@ -269,15 +269,16 @@
 
                     <Border Grid.Row="1" Background="{DynamicResource Brush.BgPanel}" Padding="6">
                         <Grid ColumnDefinitions="*,2*,*,*">
-                            <Button x:Name="PrevSlide" AutomationProperties.AutomationId="PrevSlide" Grid.Column="0" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48">
+                            <Button x:Name="PrevSlide" AutomationProperties.AutomationId="PrevSlide" Grid.Column="0" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch">
                                 <Path Classes="IconFill" Width="24" Height="24" Data="{DynamicResource Icon.Prev}"/>
                             </Button>
                             <Button x:Name="Toggle" AutomationProperties.AutomationId="Toggle" Grid.Column="1" Classes="BlankBtn" Margin="6,0,0,0" Height="48"
                                     HorizontalAlignment="Stretch" Content="WYGAŚ"/>
-                            <Button x:Name="NextSlide" AutomationProperties.AutomationId="NextSlide" Grid.Column="2" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48">
+                            <Button x:Name="NextSlide" AutomationProperties.AutomationId="NextSlide" Grid.Column="2" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch">
                                 <Path Classes="IconFill" Width="24" Height="24" Data="{DynamicResource Icon.Next}"/>
                             </Button>
-                            <Button Grid.Column="3" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                            <Button x:Name="BtnLoop" AutomationProperties.AutomationId="BtnLoop" Grid.Column="3" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch" IsEnabled="False"
+                                    ToolTip.Tip="Pętla slajdów — automatyczne przewijanie w kółko (dowolna akcja operatora przerywa)">
                                 <Path Classes="Icon" Width="24" Height="24" Data="{DynamicResource Icon.Loop}"/>
                             </Button>
                         </Grid>
@@ -304,8 +305,7 @@
                     <TextBlock Grid.Row="1" HorizontalAlignment="Center" Text="STAŁE" FontFamily="{DynamicResource HeaderFont}" FontWeight="Light" FontSize="20"
                                Foreground="{DynamicResource Brush.Accent}" Margin="0,10,0,6"/>
                     <DockPanel Grid.Row="2">
-                        <Button DockPanel.Dock="Bottom" Classes="OutlineBtn" Margin="0,8,0,0" Padding="6,5" MinHeight="44" FontSize="16" HorizontalAlignment="Stretch"
-                                IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="BtnPinPermanent" AutomationProperties.AutomationId="BtnPinPermanent" DockPanel.Dock="Bottom" Classes="OutlineBtn" Margin="0,8,0,0" Padding="6,5" MinHeight="44" FontSize="16" HorizontalAlignment="Stretch">
                             <Grid ColumnDefinitions="Auto,*">
                                 <Path Classes="Icon" Margin="0,0,4,0" VerticalAlignment="Center" Data="{DynamicResource Icon.Pin}"/>
                                 <TextBlock Grid.Column="1" Text="Przypnij stały" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
@@ -319,17 +319,17 @@
             </Border>
 
             <!-- Kolumna 3: ZESTAW -->
-            <Grid Grid.Column="3" Background="{DynamicResource Brush.BgApp}" ClipToBounds="True" RowDefinitions="Auto,*,Auto,Auto,Auto">
+            <Grid Grid.Column="3" Background="{DynamicResource Brush.BgApp}" ClipToBounds="True" RowDefinitions="Auto,*,Auto,Auto">
                 <Border Grid.Row="0" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
                         BorderThickness="1,0,0,1" Padding="12,8">
                     <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                         <TextBlock Grid.Column="0" Text="ZESTAW" FontFamily="{DynamicResource HeaderFont}" FontSize="20" FontWeight="Light"
                                    Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center"/>
                         <Border Grid.Column="1" Background="{DynamicResource Brush.BgSelected}" Padding="8,2" VerticalAlignment="Center">
-                            <TextBlock x:Name="SetlistCount" Text="0" Foreground="{DynamicResource Brush.TextMuted}" FontSize="10"/>
+                            <TextBlock x:Name="SetlistCount" AutomationProperties.AutomationId="SetlistCount" Text="0" Foreground="{DynamicResource Brush.TextMuted}" FontSize="10"/>
                         </Border>
-                        <Button Grid.Column="3" Classes="SmallIconBtn" Content="⊞ Otwórz" Background="{DynamicResource Brush.BgSelected}"
-                                FontSize="13" Padding="10,5" VerticalAlignment="Center" IsEnabled="False" ToolTip.Tip="Wkrótce"/>
+                        <Button x:Name="BtnOpenSetlist" AutomationProperties.AutomationId="BtnOpenSetlist" Grid.Column="3" Classes="SmallIconBtn" Content="⊞ Otwórz" Background="{DynamicResource Brush.BgSelected}"
+                                FontSize="13" Padding="10,5" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
 
@@ -380,23 +380,7 @@
                     </ListBox>
                 </Border>
 
-                <!-- 3c: „Otwórz” (nakładka) i „zapisz jako nowy” (okno nadpisania). Do tego czasu 5a-owe kontrolki zostają tymczasowo (AutomationId OpenSetlist, SaveAsNew). -->
                 <Border Grid.Row="2" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
-                        BorderThickness="1,1,0,0" Padding="6">
-                    <StackPanel Spacing="6">
-                        <Grid>
-                            <ComboBox x:Name="OpenSetlistCombo" AutomationProperties.AutomationId="OpenSetlist" Classes="DarkCombo" HorizontalAlignment="Stretch"
-                                      Height="34" Padding="8,4" FontSize="14"/>
-                            <!-- Combo po wyborze wraca na -1, więc napis stoi zawsze -->
-                            <TextBlock Text="Otwórz zestaw..." Foreground="{DynamicResource Brush.TextMuted}" FontSize="14" Margin="10,0,0,0"
-                                       IsHitTestVisible="False" VerticalAlignment="Center"/>
-                        </Grid>
-                        <Button x:Name="SaveAsNew" AutomationProperties.AutomationId="SaveAsNew" Classes="OutlineBtn" Content="Zapisz jako nowy"
-                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="14" Padding="6,4"/>
-                    </StackPanel>
-                </Border>
-
-                <Border Grid.Row="3" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
                         BorderThickness="1,1,0,0" Padding="6">
                     <Grid ColumnDefinitions="*,*,*,*,*,*">
                         <Button x:Name="MoveTop" AutomationProperties.AutomationId="MoveTop" Grid.Column="0" Classes="SmallIconBtn" Height="36" HorizontalAlignment="Stretch" ToolTip.Tip="Przesuń na górę">
@@ -420,7 +404,7 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Row="4" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
+                <Border Grid.Row="3" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
                         BorderThickness="1,1,0,0" Padding="8">
                     <Grid RowDefinitions="Auto,Auto,Auto,Auto">
                         <Button Grid.Row="0" Classes="GoldBtn" Content="Zarządzanie grupami" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -461,5 +445,121 @@
                 <TextBlock x:Name="StatusMessage" AutomationProperties.AutomationId="StatusMessage" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}"/>
             </DockPanel>
         </Border>
+
+        <!-- ===== NAKŁADKI (3c, P3): panele na wierzchu okna, NIE Popup/Flyout (osobny TopLevel gubiłby klawisze). Jedna naraz;
+             Scrim łapie klik poza panelem (jak StaysOpen=False w WPF). Pozycję i widoczność ustawia kod (OpenOverlay). ===== -->
+        <Grid x:Name="Overlay" Grid.RowSpan="3" IsVisible="False">
+            <Border x:Name="Scrim" Background="Transparent"/>
+
+            <!-- ▾ formularze dnia (WPF LitPopup) -->
+            <Border x:Name="PanelLit" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Padding="8" MinWidth="280" MaxWidth="420">
+                <ItemsControl x:Name="LitFormItems">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:LitFormRow">
+                            <Button AutomationProperties.AutomationId="LitFormItem" Classes="OutlineBtn" Content="{Binding Label}" Click="OnLitFormClick"
+                                    Margin="0,0,0,4" Padding="10,6" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" FontSize="14"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+
+            <!-- 📝 notatka dla zmienników (WPF: popup 320 px, pole 140 px; zapis przy zamknięciu) -->
+            <Border x:Name="PanelNote" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Padding="10" Width="320">
+                <StackPanel>
+                    <TextBlock Text="Notatka dla zmienników" FontFamily="{DynamicResource HeaderFont}" FontSize="16" FontWeight="Medium"
+                               Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,8"/>
+                    <TextBox x:Name="NoteText" AutomationProperties.AutomationId="NoteText" Classes="DarkTextBox" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalAlignment="Top" Height="140" FontSize="14" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 🕘 ostatnio wyświetlane (WPF: 10 pieśni, klik = pokaż) -->
+            <Border x:Name="PanelRecent" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Padding="8" MinWidth="312" MaxWidth="456">
+                <StackPanel>
+                    <TextBlock AutomationProperties.AutomationId="RecentTitle" Text="Ostatnio wyświetlane" FontFamily="{DynamicResource HeaderFont}" FontSize="16" FontWeight="Medium"
+                               Foreground="{DynamicResource Brush.Accent}" Margin="2,0,0,8"/>
+                    <ItemsControl x:Name="RecentItems">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="local:RecentRow">
+                                <Button AutomationProperties.AutomationId="RecentItem" Classes="OutlineBtn" Click="OnRecentClick" Margin="0,0,0,4" Padding="10,6"
+                                        HorizontalContentAlignment="Left" HorizontalAlignment="Stretch">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontSize="22" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Category}" FontSize="13" FontFamily="{DynamicResource BodyFont}" FontWeight="Normal"
+                                                   Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="RecentEmpty" Text="Brak ostatnio wyświetlanych pieśni." IsVisible="False"
+                               Foreground="{DynamicResource Brush.TextMuted}" FontSize="13" Margin="2,2,0,2"/>
+                </StackPanel>
+            </Border>
+
+            <!-- „Przypnij stały": szukaj i przypnij (WPF PinPickerPopup 300 px, nad przyciskiem) -->
+            <Border x:Name="PanelPin" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Width="300" MaxHeight="400">
+                <Grid Margin="8" RowDefinitions="Auto,*">
+                    <TextBox x:Name="PinSearch" AutomationProperties.AutomationId="PinSearch" Grid.Row="0" Classes="DarkTextBox" FontSize="15" Padding="8,6" Margin="0,0,0,6"
+                             PlaceholderText="Szukaj zestawu…"/>
+                    <ListBox x:Name="PinList" AutomationProperties.AutomationId="PinList" Grid.Row="1" Classes="DarkListItem" Background="Transparent" BorderThickness="0"
+                             MaxHeight="340" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:SetlistRow">
+                                <Button AutomationProperties.AutomationId="PinItem" Classes="OutlineBtn" Content="{Binding Name}" Click="OnPinPickClick" Padding="6,6"
+                                        HorizontalContentAlignment="Left" HorizontalAlignment="Stretch"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- ⊞ Otwórz zestaw: szukaj, Otwórz / Dołącz / ✕ (Wkrótce) / 📌 (WPF SetlistSearchPopup 340 px) -->
+            <Border x:Name="PanelOpen" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Width="340" MaxHeight="400">
+                <Grid Margin="8" RowDefinitions="Auto,*">
+                    <TextBox x:Name="OpenSearch" AutomationProperties.AutomationId="OpenSearch" Grid.Row="0" Classes="DarkTextBox" FontSize="15" Padding="8,6" Margin="0,0,0,6"
+                             PlaceholderText="Szukaj zestawu…"/>
+                    <ListBox x:Name="OpenList" AutomationProperties.AutomationId="OpenList" Grid.Row="1" Classes="DarkListItem" Background="Transparent" BorderThickness="0"
+                             MaxHeight="340" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:SetlistRow">
+                                <Grid Margin="4" ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <TextBlock Text="{Binding Name}" FontSize="15" Foreground="{DynamicResource Brush.TextMain}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Group}" IsVisible="{Binding HasGroup}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" AutomationProperties.AutomationId="OpenItem" Classes="OvBtn" Content="Otwórz" Margin="0,0,4,0" Click="OnOpenLoadClick"/>
+                                    <Button Grid.Column="2" AutomationProperties.AutomationId="AppendItem" Classes="OvBtn" Content="Dołącz" Margin="0,0,4,0" Click="OnOpenAppendClick"/>
+                                    <Button Grid.Column="3" AutomationProperties.AutomationId="DeleteItem" Classes="OvBtn del" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                                        <Path Classes="Icon" Width="10" Height="10" Data="{DynamicResource Icon.Close}"/>
+                                    </Button>
+                                    <Button Grid.Column="4" AutomationProperties.AutomationId="PinOpenItem" Classes="OvBtn pin" Margin="4,0,0,0" ToolTip.Tip="Przypnij zestaw" Click="OnOpenPinClick">
+                                        <Path Classes="Icon" Width="12" Height="12" Data="{DynamicResource Icon.Pin}"/>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- Okno Tak/Nie: „Zamknąć okno operatora?" (Q14, domyślnie Nie) i „Nadpisać zestaw" (WPF ConfirmOverwriteWindow). Enter nigdy nie zatwierdza (P3). -->
+            <Border x:Name="PanelDialog" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource Brush.BgApp}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" Width="400" Padding="20,16">
+                <StackPanel>
+                    <TextBlock x:Name="DialogText" AutomationProperties.AutomationId="DialogText" FontSize="15" TextWrapping="Wrap" MinHeight="60" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                        <Button x:Name="DialogNo" AutomationProperties.AutomationId="DialogNo" Classes="DlgBtn" Content="Nie" Width="70" Margin="0,0,8,0" Click="OnDialogNoClick"/>
+                        <Button x:Name="DialogNew" AutomationProperties.AutomationId="DialogNew" Classes="DlgBtn" Content="Dodaj nowy" Width="110" Margin="0,0,8,0" Click="OnDialogNewClick"/>
+                        <Button x:Name="DialogYes" AutomationProperties.AutomationId="DialogYes" Classes="DlgBtn" Content="Tak" Width="70" Click="OnDialogYesClick"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

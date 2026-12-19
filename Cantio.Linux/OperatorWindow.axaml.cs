@@ -22,7 +22,6 @@ namespace Cantio.Linux;
 internal sealed partial class OperatorWindow : Window
 {
     private sealed record CatItem(int Id, string Text) { public override string ToString() => Text; }
-    private sealed record SetItem(Setlist Setlist, string Text) { public override string ToString() => Text; }
 
     /// <summary>Zamknięcie programu kodem (Ctrl+Q / Esc przy błędzie startu = 10); ustawia App.</summary>
     public Action<int> Exit { get; set; } = _ => { };
@@ -41,6 +40,13 @@ internal sealed partial class OperatorWindow : Window
     private string _songSort = "number";  // "number" | "alpha"; ustawienie song_sort jak WPF
     private int _metaId = -1;             // zestaw, dla którego znamy grupę i przypięcie
     private bool _loadedPinned;
+    private SlideLoopGuard? _loop;          // pętla 🔁: stan i stop przy zdarzeniach sesji (Core); tu tylko timer i wygląd przycisku
+    private DispatcherTimer? _loopTimer;
+    private enum Ov { None, Lit, Note, Recent, Pin, Open, Dialog }
+    private Ov _ov;                          // otwarta nakładka (jedna naraz)
+    private string _noteAtOpen = "";
+    private List<SetlistRow> _pinAll = [], _openAll = [];
+    private Func<Task>? _onDialogYes, _onDialogNew;
     private static readonly StringComparer PlComparer = StringComparer.Create(new System.Globalization.CultureInfo("pl-PL"), ignoreCase: true);
 
     public OperatorWindow()
@@ -81,11 +87,14 @@ internal sealed partial class OperatorWindow : Window
             SongsCategory.Text = (Categories.SelectedItem as CatItem)?.Text ?? "";
             Run(SearchAsync);
         };
-        OpenSetlistCombo.SelectionChanged += (_, _) => { if (!_syncing && OpenSetlistCombo.SelectedItem is SetItem si) Run(() => OpenAsync(si)); };
         Psalm.Click += (_, _) => Run(AddPsalmAsync);
-        Toggle.Click += (_, _) => _s?.SetBlanked(!_s.ScreenBlanked);
-        PrevSlide.Click += (_, _) => Timed("klik ◀", () => _s?.PrevSlide());
-        NextSlide.Click += (_, _) => Timed("klik ▶", () => _s?.NextSlide());
+        Toggle.Click += (_, _) => { StopLoop(); _s?.SetBlanked(!_s.ScreenBlanked); };
+        PrevSlide.Click += (_, _) => { StopLoop(); Timed("klik ◀", () => _s?.PrevSlide()); };   // stop także przy no-op na skraju (jak WPF)
+        NextSlide.Click += (_, _) => { StopLoop(); Timed("klik ▶", () => _s?.NextSlide()); };
+        BtnLoop.Click += (_, _) => Run(ToggleLoopAsync);
+        // Klik dowolnej pozycji zestawu / slajdu (także bieżącej: SelectionChanged wtedy nie przychodzi) = akcja operatora = stop pętli
+        SetlistItems.AddHandler(PointerPressedEvent, (_, _) => StopLoop(), RoutingStrategies.Tunnel);
+        Slides.AddHandler(PointerPressedEvent, (_, _) => StopLoop(), RoutingStrategies.Tunnel);
         SortNumber.Click += (_, _) => SetSort("number");
         SortAlpha.Click += (_, _) => SetSort("alpha");
         PinWeek.Click += (_, _) => Run(PinWeekAsync);
@@ -95,9 +104,16 @@ internal sealed partial class OperatorWindow : Window
         MoveDown.Click += (_, _) => MoveActive(1);
         MoveBottom.Click += (_, _) => MoveActiveTo(top: false);
         ClearSetlist.Click += (_, _) => _s?.Clear();
-        SaveSetlist.Click += (_, _) => Run(() => SaveAsync(false));
-        SaveAsNew.Click += (_, _) => Run(() => SaveAsync(true));
-        BtnClose.Click += (_, _) => Close(); // 3a: jak X okna; nakładka potwierdzenia (Q14) w 3c
+        SaveSetlist.Click += (_, _) => Run(SaveAsync);
+        BtnClose.Click += (_, _) => ShowDialog("Zamknąć okno operatora?", yes: () => { Close(); return Task.CompletedTask; }, yesPrimary: false); // Q14; Close() = jak dotychczasowe X (ten sam kod wyjścia)
+        BtnLitFormularies.Click += (_, _) => Run(OpenLitAsync);
+        BtnOperatorNote.Click += (_, _) => Run(OpenNoteAsync);
+        BtnRecentSongs.Click += (_, _) => Run(OpenRecentAsync);
+        BtnPinPermanent.Click += (_, _) => Run(OpenPinPickerAsync);
+        BtnOpenSetlist.Click += (_, _) => Run(OpenSetlistPanelAsync);
+        Scrim.PointerPressed += (_, e) => { CloseOverlay(); e.Handled = true; };
+        PinSearch.TextChanged += (_, _) => PinList.ItemsSource = FilterPin();
+        OpenSearch.TextChanged += (_, _) => OpenList.ItemsSource = FilterOpen();
         PreviewHost.SizeChanged += (_, _) => FitPreview();
         Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -166,10 +182,13 @@ internal sealed partial class OperatorWindow : Window
     {
         _s = session; _db = db; _host = host;
         PinWeek.IsEnabled = host != null;
+        BtnPinPermanent.IsEnabled = host != null;
         _songSort = await db.GetSettingAsync("song_sort") == "alpha" ? "alpha" : "number";
         SortNumber.Classes.Set("active", _songSort == "number");
         SortAlpha.Classes.Set("active", _songSort == "alpha");
         Preview.Attach(session, db);
+        _loop = new SlideLoopGuard(session);
+        _loop.Stopped += OnLoopStopped;
         session.SetlistStateChanged += Sync;
         session.SlideStateChanged += Sync;
         session.ProjectionChanged += Sync;
@@ -181,12 +200,13 @@ internal sealed partial class OperatorWindow : Window
         finally { _syncing = false; }
         await ReloadPinnedAsync();
         RefreshLitDay();
+        SetNoteUnread((await OperatorNote.LoadAsync(db)).Unread);
         Body.IsEnabled = true;
         Sync();
         await SearchAsync();
     }
 
-    /// <summary>Kafelki TYDZIEŃ / STAŁE (z obchodem) i lista „Otwórz zestaw" (przypięte na górze, potem reszta); woła Startup po każdej zmianie przypięć.</summary>
+    /// <summary>Kafelki TYDZIEŃ / STAŁE (z obchodem) i PRZYPNIJ/ODEPNIJ; woła Startup po każdej zmianie przypięć.</summary>
     public async Task ReloadPinnedAsync()
     {
         if (_db == null) return;
@@ -199,13 +219,6 @@ internal sealed partial class OperatorWindow : Window
         PinnedWeekly.ItemsSource = tiles.Where(t => t.Setlist.IsWeekly).ToList();
         PinnedPermanent.ItemsSource = tiles.Where(t => !t.Setlist.IsWeekly).OrderBy(t => t.Name, PlComparer).ToList();
         await RefreshMetaAsync(); // PRZYPNIJ/ODEPNIJ dla wczytanego zestawu (też po przypięciu z Pilota)
-        var list = pinned.Select(p => new SetItem(p,
-            $"★ {(p.IsWeekly ? "tydzień" : "stały")}: {p.Name}{(captions.TryGetValue(p.Id, out var c) ? " - " + c : "")}")).ToList();
-        foreach (var s in await _db.GetAllSetlistsAsync())
-            if (pinned.All(p => p.Id != s.Id)) list.Add(new SetItem(s, s.Name));
-        _syncing = true;
-        try { OpenSetlistCombo.ItemsSource = list; OpenSetlistCombo.SelectedIndex = -1; }
-        finally { _syncing = false; }
     }
 
     // ─── synchronizacja list ze zdarzeń sesji ─────────────────────────────────────────────────────────────
@@ -236,6 +249,7 @@ internal sealed partial class OperatorWindow : Window
             LiveFrame.IsVisible = !off;
             Toggle.Content = off ? "POKAŻ" : "WYGAŚ";
             Toggle.Classes.Set("blanked", off);
+            BtnLoop.IsEnabled = SlideLoop.CanLoop(s.IsPsalm, s.Slides.Count);
             if (s.SlideWidth >= 1 && (Preview.Width != s.SlideWidth || Preview.Height != s.SlideHeight))
             { Preview.Width = s.SlideWidth; Preview.Height = s.SlideHeight; FitPreview(); }
         }
@@ -419,17 +433,19 @@ internal sealed partial class OperatorWindow : Window
         if (_s is { } s && s.ActiveSetlistIndex >= 0) s.Move(s.ActiveSetlistIndex, top ? 0 : s.SetlistItems.Count - 1);
     }
 
-    private async Task OpenAsync(SetItem item)
-    {
-        if (_s != null) await _s.OpenSetlistAsync(item.Setlist);
-        _syncing = true;
-        try { OpenSetlistCombo.SelectedIndex = -1; } finally { _syncing = false; }
-    }
-
-    private async Task SaveAsync(bool asNew)
+    /// <summary>ZAPISZ ZESTAW i Ctrl+S: jak WPF - wczytany zestaw (id != 0) pyta "Nadpisać zestaw?" (Nie / Dodaj nowy / Tak), inaczej zapis jako nowy.</summary>
+    private async Task SaveAsync()
     {
         if (_s == null) return;
-        var name = SaveName.Text;
+        var name = SaveName.Text;   // nazwa z chwili kliknięcia, nie z chwili odpowiedzi
+        if (_s.LoadedSetlistId == 0) { await SaveCoreAsync(name, asNew: true); return; }
+        ShowDialog($"Nadpisać zestaw \"{_s.LoadedSetlistName}\"?", yes: () => SaveCoreAsync(name, asNew: false), yesPrimary: true,
+            addNew: () => SaveCoreAsync(name, asNew: true));
+    }
+
+    private async Task SaveCoreAsync(string? name, bool asNew)
+    {
+        if (_s == null) return;
         if (!asNew && string.IsNullOrWhiteSpace(name)) name = _s.LoadedSetlistName; // puste pole nie zmienia nazwy nadpisywanego zestawu
         await _s.SaveSetlistAsync(name, asNew);
         SetStatus($"Zapisano zestaw „{_s.LoadedSetlistName}”.", null, error: false);
@@ -447,33 +463,36 @@ internal sealed partial class OperatorWindow : Window
     {
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         if (ctrl && e.Key == Key.Q) { Exit(Startup.StopExitCode); return true; }
+        if (_ov != Ov.None && e.Key == Key.Escape) { CloseOverlay(); return true; }   // Esc zamyka nakładkę (w oknie Tak/Nie = Nie), nie wygasza ekranu
         if (Startup.Failed) { if (e.Key == Key.Escape) { Exit(Startup.StopExitCode); return true; } return false; }
         var s = _s;
         if (s == null) return false;
         var f = fromProjection ? null : FocusManager?.GetFocusedElement();
-        if (ctrl && e.Key == Key.S) { Run(() => SaveAsync(false)); return true; }
+        if (ctrl && e.Key == Key.S) { CloseOverlay(); Run(SaveAsync); return true; }
 
         bool inText = f is TextBox;
         bool inList = f is ListBox or ListBoxItem || (f is ComboBox cb && cb.IsDropDownOpen) || f is ComboBoxItem;
         switch (e.Key)
         {
-            case Key.PageDown: s.NextSlide(); return true;
-            case Key.PageUp: s.PrevSlide(); return true;
-            case Key.Escape: s.SetBlanked(!s.ScreenBlanked); return true;
+            case Key.PageDown: StopLoop(); s.NextSlide(); return true;
+            case Key.PageUp: StopLoop(); s.PrevSlide(); return true;
+            case Key.Escape: StopLoop(); s.SetBlanked(!s.ScreenBlanked); return true;
             case Key.Enter:
+                if (_ov == Ov.Pin && IsIn(f, PinSearch)) { Run(PinPickerEnterAsync); return true; }
                 if (IsIn(f, SearchTitle) || IsIn(f, SearchNumber) || IsIn(f, Songs)) { Run(AddSelectedSongAsync); return true; }
                 if (IsIn(f, SetlistItems)) { ShowItem(SetlistItems.SelectedIndex); return true; }
                 return f is null or Button or CheckBox; // Enter nie „klika" przycisku; ComboBox i inne kontrolki zachowują Enter
         }
         if (inText || inList) return false;
+        if (_ov != Ov.None) return false;   // pod otwartą nakładką strzałki/Spacja/cyfry nie ruszają slajdów pod spodem (PageUp/PageDown tak)
 
         switch (e.Key)
         {
-            case Key.Right or Key.Space: s.NextSlide(); return true;
-            case Key.Left: s.PrevSlide(); return true;
-            case Key.Down: ShowItem(s.ActiveSetlistIndex + 1); return true;
-            case Key.Up: ShowItem(s.ActiveSetlistIndex - 1); return true;
-            case Key.Home: s.GoToSlide(0); return true;
+            case Key.Right or Key.Space: StopLoop(); s.NextSlide(); return true;
+            case Key.Left: StopLoop(); s.PrevSlide(); return true;
+            case Key.Down: StopLoop(); ShowItem(s.ActiveSetlistIndex + 1); return true;
+            case Key.Up: StopLoop(); ShowItem(s.ActiveSetlistIndex - 1); return true;
+            case Key.Home: StopLoop(); s.GoToSlide(0); return true;
             case >= Key.D0 and <= Key.D9 when e.KeyModifiers == KeyModifiers.None: Digit(e.Key - Key.D0); return true;
             case >= Key.NumPad0 and <= Key.NumPad9 when e.KeyModifiers == KeyModifiers.None: Digit(e.Key - Key.NumPad0); return true;
         }
@@ -483,6 +502,7 @@ internal sealed partial class OperatorWindow : Window
     private void Digit(int digit)
     {
         if (_s == null) return;
+        StopLoop();
         var (jump, pending) = SlideJump.Digit(_pending, digit, _s.Slides.Count);
         _pending = pending;
         _pendingAt = DateTime.UtcNow;
@@ -496,6 +516,232 @@ internal sealed partial class OperatorWindow : Window
         _pending = null;
         _s?.GoToVerse(p);
     }
+
+    // ─── pętla slajdów 🔁 (D12/P4): stan w Core (SlideLoopGuard), tu tylko timer z odstępem loop_interval i wygląd przycisku ───
+
+    private void StopLoop() => _loop?.Stop();
+
+    private async Task ToggleLoopAsync()
+    {
+        if (_loop == null || _db == null) return;
+        if (_loop.IsRunning) { _loop.Stop(); return; }
+        int seconds = SlideLoop.ParseInterval(await _db.GetSettingAsync("loop_interval"));   // odczyt przed sprawdzeniem stanu sesji
+        if (!_loop.TryStart()) return;   // jeden slajd / psalm / wygaszony ekran = nie ma co zapętlać
+        _loopTimer ??= CreateLoopTimer();
+        _loopTimer.Interval = TimeSpan.FromSeconds(seconds);
+        _loopTimer.Start();
+        BtnLoop.Classes.Set("looping", true);
+    }
+
+    private DispatcherTimer CreateLoopTimer()
+    {
+        var timer = new DispatcherTimer();
+        timer.Tick += (_, _) => { try { _loop?.Step(); } catch (Exception ex) { AppLog.Write("Linux", $"Pętla slajdów: {ex.Message}"); StopLoop(); } };
+        return timer;
+    }
+
+    private void OnLoopStopped()
+    {
+        _loopTimer?.Stop();
+        BtnLoop.Classes.Set("looping", false);
+    }
+
+    // ─── nakładki (3c, P3): panele w obrębie okna, jedna naraz; zamknięcie zwraca fokus na korzeń (W10) ──────────
+
+    private Border PanelOf(Ov kind) => kind switch
+    {
+        Ov.Lit => PanelLit, Ov.Note => PanelNote, Ov.Recent => PanelRecent, Ov.Pin => PanelPin, Ov.Open => PanelOpen, _ => PanelDialog,
+    };
+
+    /// <summary>Pokazuje panel: pod kotwicą (above = nad nią, alignRight = prawą krawędzią do prawej kotwicy) albo na środku okna (modal, przyciemnienie).</summary>
+    private void OpenOverlay(Ov kind, Control? anchor = null, bool above = false, bool alignRight = false, bool modal = false)
+    {
+        StopLoop();         // otwarcie nakładki = akcja operatora
+        CloseOverlay();
+        _ov = kind;
+        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
+        var panel = PanelOf(kind);
+        Scrim.Background = modal ? new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)) : Brushes.Transparent;
+        if (anchor != null && anchor.TranslatePoint(default, RootGrid) is { } pt)
+        {
+            double w = anchor.Bounds.Width, h = anchor.Bounds.Height, rw = RootGrid.Bounds.Width, rh = RootGrid.Bounds.Height;
+            panel.Margin = new Thickness(alignRight ? 0 : pt.X, above ? 0 : pt.Y + h, alignRight ? Math.Max(0, rw - pt.X - w) : 0, above ? Math.Max(0, rh - pt.Y) : 0);
+        }
+        panel.IsVisible = true;
+        Overlay.IsVisible = true;
+        RootGrid.Focus();   // pola Szukaj pod spodem nie biorą klawiszy; pola nakładki dostają fokus od wołającego
+    }
+
+    /// <summary>Zamyka nakładkę (no-op, gdy żadnej nie ma); notatka zapisuje się przy zamknięciu jak w WPF. Fokus wraca na korzeń okna.</summary>
+    private void CloseOverlay()
+    {
+        var was = _ov;
+        if (was == Ov.None) return;
+        _ov = Ov.None;
+        Overlay.IsVisible = false;
+        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
+        if (was == Ov.Note) { var text = NoteText.Text ?? ""; Run(() => SaveNoteAsync(text)); }
+        RootGrid.Focus();
+    }
+
+    // ▾ formularze dnia (WPF BtnLitFormularies_Click / LitFormItem_Click)
+
+    private Task OpenLitAsync()
+    {
+        if (_ov == Ov.Lit) { CloseOverlay(); return Task.CompletedTask; }   // ponowne dotknięcie przycisku zamyka (jak przełącznik w WPF)
+        var day = LiturgicalCalendarService.GetDay(_clockDate);
+        var rows = new List<LitFormRow> { new(day.SetlistName, day.SetlistName) };
+        rows.AddRange(DiocesanCalendarService.ForDate(_clockDate, _diocese).Select(c => new LitFormRow($"{c.Tytul} · {c.RangaLabel}", c.Tytul)));
+        LitFormItems.ItemsSource = rows;
+        OpenOverlay(Ov.Lit, BtnLitFormularies);
+        return Task.CompletedTask;
+    }
+
+    private void OnLitFormClick(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf<LitFormRow>(sender) is { } r)
+        {
+            DiocesanCalendarService.SetOverride(_clockDate, r.Name);
+            RefreshLitDay();   // dzień liturgiczny w pasku
+        }
+        CloseOverlay();
+    }
+
+    // 📝 notatka dla zmienników (Core: OperatorNote)
+
+    private async Task OpenNoteAsync()
+    {
+        if (_db == null) return;
+        if (_ov == Ov.Note) { CloseOverlay(); return; }
+        var (text, _) = await OperatorNote.LoadAsync(_db);
+        _noteAtOpen = text;
+        NoteText.Text = text;
+        OpenOverlay(Ov.Note, BtnOperatorNote);
+        SetNoteUnread(false);
+        NoteText.Focus();
+        NoteText.CaretIndex = text.Length;
+        await OperatorNote.MarkOpenedAsync(_db);   // otwarcie = przeczytanie
+    }
+
+    private async Task SaveNoteAsync(string text)
+    {
+        if (_db == null) return;
+        SetNoteUnread(await OperatorNote.SaveAsync(_db, text, _noteAtOpen));
+    }
+
+    private void SetNoteUnread(bool unread) => BtnOperatorNote.Classes.Set("unread", unread);
+
+    // 🕘 ostatnio wyświetlane
+
+    private async Task OpenRecentAsync()
+    {
+        if (_db == null) return;
+        if (_ov == Ov.Recent) { CloseOverlay(); return; }
+        var rows = (await _db.GetRecentSongsAsync(10)).Select(s => new RecentRow(s, s.Title, s.Category?.Name ?? "Bez kategorii")).ToList();
+        RecentItems.ItemsSource = rows;
+        RecentEmpty.IsVisible = rows.Count == 0;
+        OpenOverlay(Ov.Recent, BtnRecentSongs);
+    }
+
+    private void OnRecentClick(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf<RecentRow>(sender) is not { } r) return;
+        CloseOverlay();
+        Run(() => ShowSongAsync(r.Song));   // jak WPF DisplayRecentSong: pieśń na ekran (nie do zestawu)
+    }
+
+    // „Przypnij stały" (WPF OpenPinPickerAsync: tylko zestawy bez SeasonKey i nieprzypięte); przypięcie TYLKO przez OperatorHost (P6)
+
+    private async Task OpenPinPickerAsync()
+    {
+        if (_db == null || _host == null) return;
+        if (_ov == Ov.Pin) { CloseOverlay(); return; }
+        _pinAll = (await _db.GetAllSetlistsAsync()).Where(s => s.SeasonKey == null && !s.IsPinned)
+            .OrderBy(s => s.Name, PlComparer).Select(s => new SetlistRow(s, s.Name, s.Group ?? "")).ToList();
+        PinSearch.Text = "";
+        PinList.ItemsSource = _pinAll;
+        OpenOverlay(Ov.Pin, BtnPinPermanent, above: true);
+        PinSearch.Focus();
+    }
+
+    private static readonly System.Globalization.CompareInfo PlCompareInfo = new System.Globalization.CultureInfo("pl-PL").CompareInfo;
+
+    private List<SetlistRow> FilterPin()
+    {
+        var q = (PinSearch.Text ?? "").Trim();
+        return q.Length == 0 ? _pinAll : _pinAll.Where(s => PlCompareInfo.IndexOf(s.Name, q, System.Globalization.CompareOptions.IgnoreCase) >= 0).ToList();
+    }
+
+    /// <summary>Enter w polu szukania: przypina wynik, gdy po filtrze został dokładnie jeden (WPF PinPickerEnter).</summary>
+    private async Task PinPickerEnterAsync()
+    {
+        if (FilterPin() is [{ } only]) await PinFromPickerAsync(only);
+    }
+
+    private void OnPinPickClick(object? sender, RoutedEventArgs e) { if (RowOf<SetlistRow>(sender) is { } r) Run(() => PinFromPickerAsync(r)); }
+
+    private async Task PinFromPickerAsync(SetlistRow row)
+    {
+        CloseOverlay();
+        if (_host == null) return;
+        if (!await _host.SetPinnedAsync(row.Setlist.Id, true)) Say("Tego zestawu już nie ma w bazie.", error: true);
+    }
+
+    // ⊞ Otwórz zestaw: szukaj, Otwórz (wczytaj), Dołącz (na koniec), 📌 przypnij; usuń = Wkrótce
+
+    private async Task OpenSetlistPanelAsync()
+    {
+        if (_db == null) return;
+        if (_ov == Ov.Open) { CloseOverlay(); return; }
+        _openAll = (await _db.GetAllSetlistsAsync()).Select(s => new SetlistRow(s, s.Name, s.Group ?? "")).ToList();
+        OpenSearch.Text = "";
+        OpenList.ItemsSource = _openAll;
+        OpenOverlay(Ov.Open, BtnOpenSetlist, alignRight: true);
+        OpenSearch.Focus();
+    }
+
+    private List<SetlistRow> FilterOpen()
+    {
+        var q = (OpenSearch.Text ?? "").Trim().ToLowerInvariant();
+        return q.Length == 0 ? _openAll : _openAll.Where(s => s.Name.ToLowerInvariant().Contains(q)).ToList();
+    }
+
+    private void OnOpenLoadClick(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf<SetlistRow>(sender) is not { } r || _s == null) return;
+        CloseOverlay();
+        Run(() => _s.OpenSetlistAsync(r.Setlist));
+    }
+
+    private void OnOpenAppendClick(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf<SetlistRow>(sender) is not { } r || _s == null) return;
+        CloseOverlay();
+        Run(async () => { if (!await _s.AppendSetlistAsync(r.Setlist.Id)) Say("Tego zestawu już nie ma w bazie.", error: true); });
+    }
+
+    /// <summary>WPF: pinezka nie zamyka listy; po przypięciu wiersz zostaje.</summary>
+    private void OnOpenPinClick(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf<SetlistRow>(sender) is not { } r || _host == null) return;
+        Run(async () => { if (!await _host.SetPinnedAsync(r.Setlist.Id, true)) Say("Tego zestawu już nie ma w bazie.", error: true); });
+    }
+
+    // okno Tak/Nie: Enter go nie zatwierdza (przyciski bez fokusu, HandleKey), Esc = Nie
+
+    private void ShowDialog(string text, Func<Task> yes, bool yesPrimary, Func<Task>? addNew = null)
+    {
+        DialogText.Text = text;
+        _onDialogYes = yes; _onDialogNew = addNew;
+        DialogNew.IsVisible = addNew != null;
+        DialogYes.Classes.Set("primary", yesPrimary);
+        DialogNo.Classes.Set("primary", !yesPrimary);   // domyślna odpowiedź wyróżniona akcentem (zamknięcie: Nie; nadpisanie: Tak jak w WPF)
+        OpenOverlay(Ov.Dialog, modal: true);
+    }
+
+    private void OnDialogNoClick(object? sender, RoutedEventArgs e) => CloseOverlay();
+    private void OnDialogYesClick(object? sender, RoutedEventArgs e) { var a = _onDialogYes; CloseOverlay(); if (a != null) Run(a); }
+    private void OnDialogNewClick(object? sender, RoutedEventArgs e) { var a = _onDialogNew; CloseOverlay(); if (a != null) Run(a); }
 
     // ─── zegar i dzień liturgiczny (pasek górny; wzór: Cantio/MainWindow.xaml.cs UpdateClock/RefreshLitDay) ─────
 

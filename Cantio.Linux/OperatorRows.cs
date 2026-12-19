@@ -53,3 +53,14 @@ internal sealed record PinRow(Setlist Setlist, string Name, string Celebration)
 {
     public bool HasCelebration => Celebration.Length > 0;
 }
+
+// Wiersze nakładek (3c): formularze dnia, ostatnie, „Otwórz zestaw", „Przypnij stały".
+internal sealed record LitFormRow(string Label, string Name);
+
+internal sealed record RecentRow(Song Song, string Title, string Category);
+
+/// <summary>Zestaw na liście „Otwórz": nazwa i grupa (druga linia).</summary>
+internal sealed record SetlistRow(Setlist Setlist, string Name, string Group)
+{
+    public bool HasGroup => Group.Length > 0;
+}

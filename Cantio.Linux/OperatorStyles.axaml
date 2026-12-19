@@ -262,6 +262,79 @@
         <Setter Property="Opacity" Value="0.8"/>
     </Style>
 
+    <!-- 🔁 w trakcie pętli (DataTrigger IsLooping w WPF): akcent i ramka 2 px; klasę ustawia okno -->
+    <Style Selector="Button.NavBtn.looping">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="BorderThickness" Value="2"/>
+    </Style>
+
+    <!-- 📝 notatki: tło BgSelected, nieprzeczytana = StatusWarning, hover = BorderStrong (hover wygrywa jak Trigger w WPF) -->
+    <Style Selector="Button.NoteBtn">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+    </Style>
+    <Style Selector="Button.NoteBtn.unread">
+        <Setter Property="Background" Value="{DynamicResource Brush.StatusWarning}"/>
+    </Style>
+    <Style Selector="Button.NoteBtn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}"/>
+    </Style>
+
+    <!-- ===== Nakładki okna (3c): małe przyciski listy „Otwórz" i przyciski okien Tak/Nie ===== -->
+    <Style Selector="Button.OvBtn, Button.DlgBtn">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="ToolTip.ShowOnDisabled" Value="True"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Template" Value="{StaticResource OpButtonTemplate}"/>
+    </Style>
+    <Style Selector="Button.OvBtn">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Padding" Value="8,4"/>
+        <Setter Property="CornerRadius" Value="3"/>
+    </Style>
+    <Style Selector="Button.OvBtn.pin">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <Style Selector="Button.OvBtn.del">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+    </Style>
+    <Style Selector="Button.OvBtn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}"/>
+    </Style>
+    <Style Selector="Button.OvBtn.del:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+    </Style>
+    <Style Selector="Button.DlgBtn">
+        <Setter Property="Height" Value="38"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="4"/>
+    </Style>
+    <Style Selector="Button.DlgBtn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+    </Style>
+    <Style Selector="Button.DlgBtn.primary">
+        <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+    <Style Selector="Button.DlgBtn.primary:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}"/>
+    </Style>
+    <Style Selector="Button.OvBtn:disabled /template/ Border#Bd">
+        <Setter Property="Opacity" Value="0.45"/>
+    </Style>
+
     <!-- ===== Pola tekstowe ===== -->
     <Style Selector="TextBox.DarkTextBox, TextBox.SearchBox">
         <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
