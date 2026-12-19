@@ -56,7 +56,7 @@
                               HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
                               VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}">
                     <Panel>
-                        <TextBlock Name="PART_Watermark" Opacity="0.5" Text="{TemplateBinding Watermark}"
+                        <TextBlock Name="PART_Watermark" Foreground="{DynamicResource Brush.TextMuted}" Text="{TemplateBinding PlaceholderText}"
                                    TextWrapping="{TemplateBinding TextWrapping}" HorizontalAlignment="Left" VerticalAlignment="Center"
                                    IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNullOrEmpty}}"/>
                         <TextPresenter Name="PART_TextPresenter"
@@ -93,7 +93,7 @@
     </Style>
 
     <!-- ===== Wspólne dla przycisków: bez fokusu klawiatury, tooltip także na nieaktywnych, bez skali przy wciśnięciu (Fluent) ===== -->
-    <Style Selector="Button.TabBtn, Button.TabBtnActive, Button.OutlineBtn, Button.PinnedSetBtn, Button.SmallIconBtn, Button.GoldBtn, Button.NavBtn, Button.DeviceBarBtn, ToggleButton.PinBtn, Button.RedBtn">
+    <Style Selector="Button.TabBtn, Button.TabBtnActive, Button.OutlineBtn, Button.PinnedSetBtn, Button.SmallIconBtn, Button.GoldBtn, Button.NavBtn, Button.DeviceBarBtn, ToggleButton.PinBtn, Button.RedBtn, Button.BlankBtn">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="ToolTip.ShowOnDisabled" Value="True"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -102,12 +102,12 @@
         <Setter Property="CornerRadius" Value="0"/>
         <Setter Property="Template" Value="{StaticResource OpButtonTemplate}"/>
     </Style>
-    <Style Selector="Button.TabBtn:pressed, Button.TabBtnActive:pressed, Button.OutlineBtn:pressed, Button.PinnedSetBtn:pressed, Button.SmallIconBtn:pressed, Button.GoldBtn:pressed, Button.NavBtn:pressed, Button.DeviceBarBtn:pressed, ToggleButton.PinBtn:pressed, Button.RedBtn:pressed">
+    <Style Selector="Button.TabBtn:pressed, Button.TabBtnActive:pressed, Button.OutlineBtn:pressed, Button.PinnedSetBtn:pressed, Button.SmallIconBtn:pressed, Button.GoldBtn:pressed, Button.NavBtn:pressed, Button.DeviceBarBtn:pressed, ToggleButton.PinBtn:pressed, Button.RedBtn:pressed, Button.BlankBtn:pressed">
         <Setter Property="RenderTransform" Value="none"/>
     </Style>
 
     <!-- Q2: nieaktywne = przygaszone (Border szablonu, więc ikony Path też); decyzja właściciela, WPF tego nie robi -->
-    <Style Selector="Button.TabBtn:disabled /template/ Border#Bd, Button.TabBtnActive:disabled /template/ Border#Bd, Button.OutlineBtn:disabled /template/ Border#Bd, Button.PinnedSetBtn:disabled /template/ Border#Bd, Button.SmallIconBtn:disabled /template/ Border#Bd, Button.GoldBtn:disabled /template/ Border#Bd, Button.NavBtn:disabled /template/ Border#Bd, Button.DeviceBarBtn:disabled /template/ Border#Bd, ToggleButton.PinBtn:disabled /template/ Border#Bd, Button.RedBtn:disabled /template/ Border#Bd">
+    <Style Selector="Button.TabBtn:disabled /template/ Border#Bd, Button.TabBtnActive:disabled /template/ Border#Bd, Button.OutlineBtn:disabled /template/ Border#Bd, Button.PinnedSetBtn:disabled /template/ Border#Bd, Button.SmallIconBtn:disabled /template/ Border#Bd, Button.GoldBtn:disabled /template/ Border#Bd, Button.NavBtn:disabled /template/ Border#Bd, Button.DeviceBarBtn:disabled /template/ Border#Bd, ToggleButton.PinBtn:disabled /template/ Border#Bd, Button.RedBtn:disabled /template/ Border#Bd, Button.BlankBtn:disabled /template/ Border#Bd">
         <Setter Property="Opacity" Value="0.45"/>
     </Style>
 
@@ -215,6 +215,20 @@
         <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.AccentHover}"/>
+    </Style>
+
+    <!-- BlankBtn (POKAŻ/WYGAŚ pod podglądem); stan wygaszony = klasa .blanked ustawiana z kodu okna -->
+    <Style Selector="Button.BlankBtn">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="FontFamily" Value="{DynamicResource HeaderFont}"/>
+        <Setter Property="FontSize" Value="28"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+    <Style Selector="Button.BlankBtn.blanked">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
     </Style>
 
     <!-- NavBtn: 46x40 domyślnie (okno nadpisuje Width/Height), bez paddingu -->
@@ -385,6 +399,28 @@
     </Style>
     <Style Selector="ListBox.DarkListItemGold ListBoxItem:selected">
         <Setter Property="Foreground" Value="{DynamicResource Brush.AccentHover}"/>
+    </Style>
+
+    <!-- Proste wiersze list w kroku 3a (wysokości i czcionki jak szablony WPF: kategoria 44/18, pieśń 22, slajd 64/20, zestaw 44/20); w 3b zastąpią je szablony wierszy -->
+    <Style Selector="ListBox.RowsCategory ListBoxItem">
+        <Setter Property="MinHeight" Value="44"/>
+        <Setter Property="Padding" Value="5,6,0,6"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="Focusable" Value="False"/>
+    </Style>
+    <Style Selector="ListBox.RowsSong ListBoxItem">
+        <Setter Property="Padding" Value="10,12"/>
+        <Setter Property="FontSize" Value="22"/>
+    </Style>
+    <Style Selector="ListBox.RowsSlide ListBoxItem">
+        <Setter Property="MinHeight" Value="64"/>
+        <Setter Property="Padding" Value="14,12,12,12"/>
+        <Setter Property="FontSize" Value="20"/>
+    </Style>
+    <Style Selector="ListBox.RowsSetItem ListBoxItem">
+        <Setter Property="MinHeight" Value="44"/>
+        <Setter Property="Padding" Value="10"/>
+        <Setter Property="FontSize" Value="20"/>
     </Style>
 
     <!-- ===== Przewijanie ===== -->
