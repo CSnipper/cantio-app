@@ -65,6 +65,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
 
     private bool _blanked = true;
     private ProjectorFrame? _frame;
+    private int _projectedIndex = -1;   // slajd NA PROJEKTORZE (nie zaznaczenie); _frame nie jest zerowany, więc osobne pole
 
     private bool _slideDirty, _setlistDirty, _projectionDirty;
 
@@ -89,6 +90,13 @@ public sealed class ProjectionSession : IPilotSetlistHost
     /// </summary>
     public ProjectorFrame? Frame => _frame;
     public bool ScreenBlanked => _blanked;
+
+    /// <summary>
+    /// Indeks slajdu, który jest NA PROJEKTORZE (nie zaznaczenia): -1, gdy projektor pokazuje coś spoza listy
+    /// slajdów (obrazek-pozycja, pieśń z pierwszym slajdem tylko dla operatora, nic).
+    /// </summary>
+    public int ProjectedSlideIndex => _projectedIndex;
+    public bool IsPsalm => _psalm;
     public double SlideWidth => _width;
     public double SlideHeight => _height;
 
@@ -139,8 +147,24 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _title = "";
         _slides = [];
         _index = -1;
+        _projectedIndex = -1;
         _slideDirty = _setlistDirty = true;
         if (_items.Count > 0) ShowItem(_items[0], goToLast: false);
+        Flush();
+        return true;
+    }
+
+    /// <summary>
+    /// Dopisuje pozycje zapisanego zestawu na koniec bieżącego (jak WPF <c>AppendSetlistFromSearchAsync</c>).
+    /// Tożsamość wczytanego zestawu bez zmian, baza nietknięta. false = brak takiego zestawu.
+    /// </summary>
+    public async Task<bool> AppendSetlistAsync(int setlistId)
+    {
+        var full = await _db.GetSetlistWithItemsAsync(setlistId);
+        if (full == null) return false;
+        _items.AddRange(full.Items);
+        Renumber();
+        _setlistDirty = true;
         Flush();
         return true;
     }
@@ -301,6 +325,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _setlistName = "";
         _items.Clear();
         _active = null;
+        _projectedIndex = -1;
         _setlistDirty = true;
         Flush();
     }
@@ -407,8 +432,17 @@ public sealed class ProjectionSession : IPilotSetlistHost
         var anchor = prev >= 0 && prev < _slides.Count
             ? (_slides[prev].VerseIndex, _slides[prev].PartIndex)
             : (VerseIndex: -1, PartIndex: 0);
+        var projAnchor = _projectedIndex >= 0 && _projectedIndex < _slides.Count
+            ? (_slides[_projectedIndex].VerseIndex, _slides[_projectedIndex].PartIndex)
+            : (VerseIndex: -1, PartIndex: 0);
+        int prevProjected = _projectedIndex;
         reload?.Invoke();
         BuildSlidesNow();
+        // slajd z projektora szukany kotwicą; nie ma go albo teraz byłby tylko dla operatora → -1
+        _projectedIndex = prevProjected < 0 ? -1 : SlideAnchor.Resolve(projAnchor.Item1, projAnchor.Item2, prevProjected,
+            _slides.Select(s => (s.VerseIndex, s.PartIndex)).ToList());
+        if (_projectedIndex >= 0 && SlideProjection.Classify(_slides[_projectedIndex], _psalm) == ProjectorAction.OperatorOnly)
+            _projectedIndex = -1;
         int restored = SlideAnchor.Resolve(anchor.Item1, anchor.Item2, prev,
             _slides.Select(s => (s.VerseIndex, s.PartIndex)).ToList());
         _index = -1; // wymuś wypchnięcie (nowe obiekty Slide)
@@ -432,6 +466,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         {
             case ProjectorAction.Image:
                 _frame = ImageFrame(slide.ImagePath!);
+                _projectedIndex = index;
                 _projectionDirty = true;
                 break;
             case ProjectorAction.Text:
@@ -439,6 +474,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
                     SlideText.StripFormatTags(slide.Text), slide.FontSize,
                     string.IsNullOrEmpty(slide.BackgroundImagePath) ? null : ImageStorage.Resolve(slide.BackgroundImagePath),
                     null);
+                _projectedIndex = index;
                 _projectionDirty = true;
                 break;
             // OperatorOnly: projektor trzyma poprzedni slajd
@@ -472,6 +508,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
             _fitVerse = false;
             _title = "";
             _frame = ImageFrame(item.ImagePath!);
+            _projectedIndex = -1;
             _slideDirty = _projectionDirty = true;
             return;
         }
@@ -513,6 +550,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _hasSlideSource = true;
         BuildSlidesNow();
         _index = -1;
+        _projectedIndex = -1; // pierwszy slajd tylko dla operatora: projektor trzyma klatkę poprzedniej pieśni
         _slideDirty = true;
         if (_slides.Count == 0) return;
         SetIndex(restore >= 0 ? Math.Min(restore, _slides.Count - 1) : goToLast ? _slides.Count - 1 : 0);
