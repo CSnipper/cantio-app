@@ -1,0 +1,421 @@
+<!-- Style okna operatora (tryb desktop) = odpowiedniki z Cantio/MainWindow.xaml l.1-636 i App.xaml, na Fluent.
+     Kolory tylko przez DynamicResource do kluczy motywu (Themes/*.axaml). Klasy: Button.OutlineBtn itd.;
+     listy: klasa na ListBox (ListBox.DarkListItem), combo: ComboBox.DarkCombo.
+     Przyciski mają Focusable=False (jak WPF): Enter/Spacja nigdy nie klika przycisku w trakcie mszy.
+     Ikony: Path.Icon (kontur) / Path.IconFill (wypełnienie), kolor z Foreground najbliższego przycisku; Data="{StaticResource Icon.Eye}". -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Styles.Resources>
+        <FontFamily x:Key="HeaderFont">avares://Cantio.Linux/Assets/Fonts#Grenze</FontFamily>
+        <FontFamily x:Key="BodyFont">avares://Cantio.Linux/Assets/Fonts#Lato</FontFamily>
+
+        <!-- Ikony własne, siatka 24x24, proste ścieżki. Klucz = rola; glif WPF w komentarzu. -->
+        <StreamGeometry x:Key="Icon.Eye">M2,12 C5,6.5 8.5,5 12,5 C15.5,5 19,6.5 22,12 C19,17.5 15.5,19 12,19 C8.5,19 5,17.5 2,12 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12 Z</StreamGeometry> <!-- 👁 -->
+        <StreamGeometry x:Key="Icon.Pencil">M4,20 L5,15 L16,4 L20,8 L9,19 Z M13,7 L17,11</StreamGeometry> <!-- ✎ ✏ -->
+        <StreamGeometry x:Key="Icon.Plus">M12,5 L12,19 M5,12 L19,12</StreamGeometry> <!-- + -->
+        <StreamGeometry x:Key="Icon.Close">M6,6 L18,18 M18,6 L6,18</StreamGeometry> <!-- ✕ × (E8BB) -->
+        <StreamGeometry x:Key="Icon.MoveTop">M6,10 L12,4 L18,10 M6,19 L12,13 L18,19</StreamGeometry> <!-- ⏫ -->
+        <StreamGeometry x:Key="Icon.MoveUp">M12,6 L20,18 L4,18 Z</StreamGeometry> <!-- 🔼 (IconFill) -->
+        <StreamGeometry x:Key="Icon.MoveDown">M12,18 L4,6 L20,6 Z</StreamGeometry> <!-- 🔽 (IconFill) -->
+        <StreamGeometry x:Key="Icon.MoveBottom">M6,5 L12,11 L18,5 M6,14 L12,20 L18,14</StreamGeometry> <!-- ⏬ -->
+        <StreamGeometry x:Key="Icon.Loop">M4,11 L4,9 C4,7.3 5.3,6 7,6 L19,6 M16,3 L19,6 L16,9 M20,13 L20,15 C20,16.7 18.7,18 17,18 L5,18 M8,15 L5,18 L8,21</StreamGeometry> <!-- 🔁 -->
+        <StreamGeometry x:Key="Icon.Note">M5,3 L15,3 L19,7 L19,21 L5,21 Z M8,11 L16,11 M8,15 L16,15</StreamGeometry> <!-- 📝 -->
+        <StreamGeometry x:Key="Icon.Image">M3,4 L21,4 L21,20 L3,20 Z M3,16 L9,10 L14,15 L17,12 L21,16</StreamGeometry> <!-- 🖼 -->
+        <StreamGeometry x:Key="Icon.Recent">M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 Z M12,7 L12,12 L16,14</StreamGeometry> <!-- 🕘 -->
+        <StreamGeometry x:Key="Icon.Power">M12,3 L12,12 M7.5,6.5 A8,8 0 1 0 16.5,6.5</StreamGeometry> <!-- ⏻ -->
+        <StreamGeometry x:Key="Icon.Prev">M17,4 L6,12 L17,20 Z</StreamGeometry> <!-- ◀ (IconFill) -->
+        <StreamGeometry x:Key="Icon.Next">M7,4 L18,12 L7,20 Z</StreamGeometry> <!-- ▶ (IconFill) -->
+        <StreamGeometry x:Key="Icon.ChevronDown">M5,9 L19,9 L12,17 Z</StreamGeometry> <!-- ▾ (IconFill) -->
+        <StreamGeometry x:Key="Icon.Minimize">M5,12 L19,12</StreamGeometry> <!-- ⎯ (E921) -->
+        <StreamGeometry x:Key="Icon.Pin">M9,3 L15,3 L14,10 L18,14 L6,14 L10,10 Z M12,14 L12,21</StreamGeometry> <!-- 📌 -->
+        <StreamGeometry x:Key="Icon.Psalm">M12,6 C9,4 5,4 2,5 L2,19 C5,18 9,18 12,20 C15,18 19,18 22,19 L22,5 C19,4 15,4 12,6 Z M12,6 L12,20</StreamGeometry> <!-- przycisk Psalm (tekst w WPF) -->
+        <StreamGeometry x:Key="Icon.OpenEditor">M10,5 L5,5 L5,19 L19,19 L19,14 M14,4 L20,4 L20,10 M20,4 L11,13</StreamGeometry> <!-- E929 -->
+        <StreamGeometry x:Key="Icon.TabDisplay">M3,5 L21,5 L21,17 L3,17 Z M9,21 L15,21 M12,17 L12,21</StreamGeometry> <!-- E7F4 -->
+        <StreamGeometry x:Key="Icon.TabSettings">M4,7 L20,7 M4,12 L20,12 M4,17 L20,17 M9,5 L9,9 M15,10 L15,14 M8,15 L8,19</StreamGeometry> <!-- E713 -->
+        <StreamGeometry x:Key="Icon.TabAppearance">M12,3 C6.5,3 3,7 3,11.5 C3,16 7,19 10,19 C12,19 12,17 12,16 C12,15 13,14.5 14,14.5 L17,14.5 C19.5,14.5 21,13 21,11 C21,6.5 17,3 12,3 Z M7.5,11 L7.6,11 M11,7.5 L11.1,7.5 M15.5,8 L15.6,8</StreamGeometry> <!-- E790 -->
+        <StreamGeometry x:Key="Icon.TabAbout">M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 Z M12,11 L12,17 M12,7.5 L12,7.6</StreamGeometry> <!-- E946 -->
+        <StreamGeometry x:Key="Icon.TabSupport">M4,8 L16,8 L16,15 C16,18 14,20 10,20 C6,20 4,18 4,15 Z M16,10 L18,10 C20,10 20,15 17,15 M7,3 L7,5 M10.5,3 L10.5,5</StreamGeometry> <!-- ☕ -->
+
+        <!-- Wspólny szablon przycisków: Border + ContentPresenter wyśrodkowany (jak szablony WPF); padding/obramowanie z właściwości stylu. -->
+        <ControlTemplate x:Key="OpButtonTemplate" TargetType="Button">
+            <Border Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                    Padding="{TemplateBinding Padding}">
+                <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  Foreground="{TemplateBinding Foreground}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+        </ControlTemplate>
+
+        <!-- Szablon TextBox dla DarkTextBox/SearchBox: Border + ScrollViewer + TextPresenter. -->
+        <ControlTemplate x:Key="OpTextBoxTemplate" TargetType="TextBox">
+            <Border Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                <ScrollViewer Name="PART_ScrollViewer"
+                              HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                              VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}">
+                    <Panel>
+                        <TextBlock Name="PART_Watermark" Opacity="0.5" Text="{TemplateBinding Watermark}"
+                                   TextWrapping="{TemplateBinding TextWrapping}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                   IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNullOrEmpty}}"/>
+                        <TextPresenter Name="PART_TextPresenter"
+                                       Text="{TemplateBinding Text, Mode=TwoWay}"
+                                       CaretIndex="{TemplateBinding CaretIndex}"
+                                       SelectionStart="{TemplateBinding SelectionStart}"
+                                       SelectionEnd="{TemplateBinding SelectionEnd}"
+                                       TextAlignment="{TemplateBinding TextAlignment}"
+                                       TextWrapping="{TemplateBinding TextWrapping}"
+                                       CaretBrush="{TemplateBinding CaretBrush}"
+                                       SelectionBrush="{TemplateBinding SelectionBrush}"
+                                       SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"/>
+                    </Panel>
+                </ScrollViewer>
+            </Border>
+        </ControlTemplate>
+    </Styles.Resources>
+
+    <!-- ===== Ikony ===== -->
+    <Style Selector="Path.Icon">
+        <Setter Property="Width" Value="16"/>
+        <Setter Property="Height" Value="16"/>
+        <Setter Property="Stretch" Value="Uniform"/>
+        <Setter Property="StrokeThickness" Value="2"/>
+        <Setter Property="StrokeLineCap" Value="Round"/>
+        <Setter Property="StrokeJoin" Value="Round"/>
+        <Setter Property="Stroke" Value="{Binding $parent[TemplatedControl].Foreground}"/>
+    </Style>
+    <Style Selector="Path.IconFill">
+        <Setter Property="Width" Value="16"/>
+        <Setter Property="Height" Value="16"/>
+        <Setter Property="Stretch" Value="Uniform"/>
+        <Setter Property="Fill" Value="{Binding $parent[TemplatedControl].Foreground}"/>
+    </Style>
+
+    <!-- ===== Wspólne dla przycisków: bez fokusu klawiatury, tooltip także na nieaktywnych, bez skali przy wciśnięciu (Fluent) ===== -->
+    <Style Selector="Button.TabBtn, Button.TabBtnActive, Button.OutlineBtn, Button.PinnedSetBtn, Button.SmallIconBtn, Button.GoldBtn, Button.NavBtn, Button.DeviceBarBtn, ToggleButton.PinBtn">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="ToolTip.ShowOnDisabled" Value="True"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="Template" Value="{StaticResource OpButtonTemplate}"/>
+    </Style>
+    <Style Selector="Button.TabBtn:pressed, Button.TabBtnActive:pressed, Button.OutlineBtn:pressed, Button.PinnedSetBtn:pressed, Button.SmallIconBtn:pressed, Button.GoldBtn:pressed, Button.NavBtn:pressed, Button.DeviceBarBtn:pressed, ToggleButton.PinBtn:pressed">
+        <Setter Property="RenderTransform" Value="none"/>
+    </Style>
+
+    <!-- TabBtn / TabBtnActive -->
+    <Style Selector="Button.TabBtn, Button.TabBtnActive">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="1,0,0,1"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource HeaderFont}"/>
+        <Setter Property="FontSize" Value="26"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Padding" Value="20,0"/>
+    </Style>
+    <Style Selector="Button.TabBtnActive">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Background" Value="#0Dc9a84c"/>
+        <Setter Property="BorderThickness" Value="1,0,0,3"/>
+    </Style>
+    <Style Selector="Button.TabBtn:pointerover, Button.TabBtnActive:pointerover">
+        <Setter Property="Background" Value="#08ffffff"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+    </Style>
+
+    <!-- OutlineBtn / PinnedSetBtn (jak aktywna pozycja ZESTAW; hover z OutlineBtn) -->
+    <Style Selector="Button.OutlineBtn, Button.PinnedSetBtn">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="FontFamily" Value="{DynamicResource HeaderFont}"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Padding" Value="16,5"/>
+    </Style>
+    <Style Selector="Button.PinnedSetBtn">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+    </Style>
+    <Style Selector="Button.OutlineBtn:pointerover, Button.PinnedSetBtn:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+
+    <!-- SmallIconBtn: bez obramowania i paddingu (szablon WPF ich nie używa), zaokrąglenie 3 -->
+    <Style Selector="Button.SmallIconBtn">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="CornerRadius" Value="3"/>
+    </Style>
+    <Style Selector="Button.SmallIconBtn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+    </Style>
+
+    <!-- GoldBtn -->
+    <Style Selector="Button.GoldBtn">
+        <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="FontFamily" Value="{DynamicResource HeaderFont}"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Padding" Value="18,8"/>
+    </Style>
+    <Style Selector="Button.GoldBtn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}"/>
+    </Style>
+
+    <!-- PinBtn (ToggleButton): hover, potem zaznaczony (zaznaczony wygrywa, jak w WPF) -->
+    <Style Selector="ToggleButton.PinBtn">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="FontFamily" Value="{DynamicResource HeaderFont}"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Padding" Value="14,7"/>
+    </Style>
+    <Style Selector="ToggleButton.PinBtn:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <Style Selector="ToggleButton.PinBtn:checked">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentHover}"/>
+    </Style>
+
+    <!-- NavBtn: 46x40 domyślnie (okno nadpisuje Width/Height), bez paddingu -->
+    <Style Selector="Button.NavBtn">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Width" Value="46"/>
+        <Setter Property="Height" Value="40"/>
+        <Setter Property="FontSize" Value="24"/>
+    </Style>
+    <Style Selector="Button.NavBtn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.FocusRing}"/>
+    </Style>
+
+    <!-- DeviceBarBtn (S-P / S-L / ⏻): kolory z kodu okna, tu tylko kształt; hover 0.8, nieaktywny 0.45 -->
+    <Style Selector="Button.DeviceBarBtn">
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="MinWidth" Value="40"/>
+        <Setter Property="MinHeight" Value="40"/>
+        <Setter Property="Padding" Value="8,4"/>
+        <Setter Property="Margin" Value="0,0,6,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="CornerRadius" Value="4"/>
+    </Style>
+    <Style Selector="Button.DeviceBarBtn:pointerover /template/ Border#Bd">
+        <Setter Property="Opacity" Value="0.8"/>
+    </Style>
+    <Style Selector="Button.DeviceBarBtn:disabled /template/ Border#Bd">
+        <Setter Property="Opacity" Value="0.45"/>
+    </Style>
+
+    <!-- ===== Pola tekstowe ===== -->
+    <Style Selector="TextBox.DarkTextBox, TextBox.SearchBox">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Template" Value="{StaticResource OpTextBoxTemplate}"/>
+    </Style>
+    <Style Selector="TextBox.DarkTextBox">
+        <Setter Property="Padding" Value="2"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <Style Selector="TextBox.SearchBox">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Padding" Value="32,8,10,8"/>
+        <Setter Property="FontFamily" Value="{DynamicResource BodyFont}"/>
+    </Style>
+    <Style Selector="TextBox.SearchBox /template/ ScrollViewer#PART_ScrollViewer">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <!-- Kolejność jak WPF: hover, potem fokus (fokus wygrywa) -->
+    <Style Selector="TextBox.DarkTextBox:pointerover /template/ Border#Bd">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}"/>
+    </Style>
+    <Style Selector="TextBox.DarkTextBox:focus /template/ Border#Bd">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <Style Selector="TextBox.SearchBox:focus /template/ Border#Bd">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.FocusRing}"/>
+    </Style>
+
+    <!-- ===== ComboBox (DarkCombo) ===== -->
+    <Style Selector="ComboBox.DarkCombo">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="30,7"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ComboBox">
+                <Grid>
+                    <Border Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"/>
+                    <ContentPresenter Content="{TemplateBinding SelectionBoxItem}"
+                                      ContentTemplate="{TemplateBinding ItemTemplate}"
+                                      Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                      IsHitTestVisible="False"/>
+                    <Path Name="Arrow" Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource Brush.TextMuted}" StrokeThickness="1.5"
+                          HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False"/>
+                    <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                           PlacementTarget="{TemplateBinding}" Placement="Bottom" IsLightDismissEnabled="True">
+                        <Border Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1" Margin="0,2,0,0" MaxHeight="200"
+                                MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+                            </ScrollViewer>
+                        </Border>
+                    </Popup>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ComboBox.DarkCombo:pointerover /template/ Border#Bd">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}"/>
+    </Style>
+    <Style Selector="ComboBox.DarkCombo:dropdownopen /template/ Border#Bd">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <Style Selector="ComboBox.DarkCombo:dropdownopen /template/ Path#Arrow">
+        <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <Style Selector="ComboBox.DarkCombo ComboBoxItem">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+        <Setter Property="Padding" Value="10,7"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ComboBoxItem">
+                <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Foreground="{TemplateBinding Foreground}"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ComboBox.DarkCombo ComboBoxItem:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+    </Style>
+    <Style Selector="ComboBox.DarkCombo ComboBoxItem:selected">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+
+    <!-- ===== Wiersze list: klasa na ListBox (ListBox.DarkListItem / ListBox.DarkListItemGold) ===== -->
+    <Style Selector="ListBox.DarkListItem ListBoxItem, ListBox.DarkListItemGold ListBoxItem">
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="3,0,0,0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ListBoxItem">
+                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Stretch"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ListBox.DarkListItem ListBoxItem:pointerover, ListBox.DarkListItemGold ListBoxItem:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+    </Style>
+    <Style Selector="ListBox.DarkListItem ListBoxItem:selected, ListBox.DarkListItemGold ListBoxItem:selected">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+    </Style>
+    <Style Selector="ListBox.DarkListItemGold ListBoxItem:selected">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentHover}"/>
+    </Style>
+
+    <!-- ===== Przewijanie ===== -->
+    <Style Selector="ScrollViewer.SlimScrollViewer">
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="HorizontalScrollBarVisibility" Value="Hidden"/>
+    </Style>
+
+    <!-- Wąski ScrollBar globalnie (10 px, kciuk BorderStrong, bez strzałek i bez chowania) -->
+    <Style Selector="ScrollBar:vertical">
+        <Setter Property="Width" Value="10"/>
+        <Setter Property="MinWidth" Value="10"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent">
+                    <Track Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True"
+                           Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}">
+                        <Thumb Name="PART_Thumb">
+                            <Thumb.Template>
+                                <ControlTemplate>
+                                    <Border Background="{DynamicResource Brush.BorderStrong}" CornerRadius="2"/>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                    </Track>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ScrollBar:horizontal">
+        <Setter Property="Height" Value="10"/>
+        <Setter Property="MinHeight" Value="10"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent">
+                    <Track Name="PART_Track" Orientation="Horizontal" IsDirectionReversed="False"
+                           Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}">
+                        <Thumb Name="PART_Thumb">
+                            <Thumb.Template>
+                                <ControlTemplate>
+                                    <Border Background="{DynamicResource Brush.BorderStrong}" CornerRadius="2"/>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                    </Track>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+</Styles>

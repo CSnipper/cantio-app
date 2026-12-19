@@ -16,8 +16,19 @@ internal static class Program
 
     private static FileStream? _lock; // trzymany do końca procesu (blokada cantio.lock)
 
+    /// <summary>Motyw okna operatora (klucz ui_theme: obsidian|sage|monochrome); ustawiany w Main tylko w trybie desktop.</summary>
+    public static string UiTheme { get; private set; } = "Obsidian";
+
+    private static readonly string[] Themes = ["Obsidian", "Sage", "Monochrome"];
+
+    /// <summary>Nazwa pliku motywu dla wartości z bazy; brak/nieznana = Obsidian (jak ThemeManager w WPF; tu bez rozróżniania wielkości liter).</summary>
+    internal static string ResolveTheme(string? value)
+        => Themes.FirstOrDefault(t => t.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? "Obsidian";
+
     /// <summary>Surowy odczyt klucza app_mode (tylko do odczytu, bez puli): nie tworzy bazy ani nie dotyka migracji; błąd/brak = null.</summary>
-    private static string? ReadAppModeSetting(string dbPath)
+    private static string? ReadAppModeSetting(string dbPath) => ReadSetting(dbPath, AppMode.SettingKey);
+
+    private static string? ReadSetting(string dbPath, string key)
     {
         try
         {
@@ -27,12 +38,12 @@ internal static class Program
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT \"Value\" FROM \"Settings\" WHERE \"Key\" = $k LIMIT 1";
-            cmd.Parameters.AddWithValue("$k", AppMode.SettingKey);
+            cmd.Parameters.AddWithValue("$k", key);
             return cmd.ExecuteScalar() as string;
         }
         catch (Exception ex)
         {
-            AppLog.Write("Linux", $"Odczyt app_mode z bazy nie powiódł się ({ex.Message}) - tryb z pliku.");
+            AppLog.Write("Linux", $"Odczyt {key} z bazy nie powiódł się ({ex.Message}).");
             return null;
         }
     }
@@ -82,6 +93,13 @@ internal static class Program
         AppLog.Write("Linux", dbMode is null
             ? $"Tryb pracy: {AppMode.ToSettingValue(mode)} (z install.sh)"
             : $"app_mode w bazie = {dbMode} - na Linuxie pomijany, tryb z install.sh: {AppMode.ToSettingValue(mode)}");
+        // Motyw tylko dla desktopu; serwer nie czyta ui_theme ani nie ładuje stylów. Błąd odczytu = Obsidian (ReadSetting loguje).
+        if (mode == AppModeKind.Dual)
+        {
+            var themeValue = ReadSetting(dbPath, "ui_theme");
+            UiTheme = ResolveTheme(themeValue);
+            AppLog.Write("Linux", $"Motyw okna operatora: {UiTheme} (ui_theme w bazie: {themeValue ?? "brak"})");
+        }
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             AppLog.Write("Linux", $"WYJĄTEK KRYTYCZNY (terminating={e.IsTerminating}): {e.ExceptionObject}");
