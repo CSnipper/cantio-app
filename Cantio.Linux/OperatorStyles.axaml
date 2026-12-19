@@ -401,26 +401,62 @@
         <Setter Property="Foreground" Value="{DynamicResource Brush.AccentHover}"/>
     </Style>
 
-    <!-- Proste wiersze list w kroku 3a (wysokości i czcionki jak szablony WPF: kategoria 44/18, pieśń 22, slajd 64/20, zestaw 44/20); w 3b zastąpią je szablony wierszy -->
+    <!-- Kategoria i ZWROTKI: jak WPF bez fokusu (Focusable=False), żeby po kliknięciu strzałki/Spacja/cyfry dalej prowadziły sesję (D6).
+         Wiersze pieśni i zestawu zostają fokusowalne (strzałki po liście, jak 5a). Szablony wierszy: OperatorWindow.axaml. -->
     <Style Selector="ListBox.RowsCategory ListBoxItem">
         <Setter Property="MinHeight" Value="44"/>
         <Setter Property="Padding" Value="5,6,0,6"/>
         <Setter Property="FontSize" Value="18"/>
+    </Style>
+    <Style Selector="ListBox.RowsCategory ListBoxItem, ListBox.RowsSlide ListBoxItem">
         <Setter Property="Focusable" Value="False"/>
     </Style>
-    <Style Selector="ListBox.RowsSong ListBoxItem">
-        <Setter Property="Padding" Value="10,12"/>
-        <Setter Property="FontSize" Value="22"/>
+
+    <!-- Przyciski ikon w wierszach list (👁 ✎ ✍ ✕): bez tła, hover = akcent; nieaktywne przygaszone (Q2) -->
+    <Style Selector="Button.RowIconBtn, Button.RowAddBtn">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="ToolTip.ShowOnDisabled" Value="True"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="2"/>
+        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        <Setter Property="Template" Value="{StaticResource OpButtonTemplate}"/>
     </Style>
-    <Style Selector="ListBox.RowsSlide ListBoxItem">
-        <Setter Property="MinHeight" Value="64"/>
-        <Setter Property="Padding" Value="14,12,12,12"/>
-        <Setter Property="FontSize" Value="20"/>
+    <Style Selector="Button.RowIconBtn">
+        <Setter Property="Background" Value="Transparent"/>
     </Style>
-    <Style Selector="ListBox.RowsSetItem ListBoxItem">
-        <Setter Property="MinHeight" Value="44"/>
-        <Setter Property="Padding" Value="10"/>
-        <Setter Property="FontSize" Value="20"/>
+    <Style Selector="Button.RowIconBtn:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <Style Selector="Button.RowIconBtn.RowRemove:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+    </Style>
+    <!-- ✎ przy pieśni: widoczny dopiero po najechaniu na wiersz (WPF) -->
+    <Style Selector="ListBox.RowsSong Button.RowEdit">
+        <Setter Property="Foreground" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox.RowsSong ListBoxItem:pointerover Button.RowEdit">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+    <!-- + do zestawu: kwadrat 40x40, hover = akcent -->
+    <Style Selector="Button.RowAddBtn">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+    </Style>
+    <Style Selector="Button.RowAddBtn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}"/>
+    </Style>
+    <Style Selector="Button.RowIconBtn:disabled /template/ Border#Bd, Button.RowAddBtn:disabled /template/ Border#Bd">
+        <Setter Property="Opacity" Value="0.45"/>
+    </Style>
+
+    <!-- Aktywny tryb sortowania pieśni (1-9 / A-Z): akcent jak DataTrigger SongSortMode w WPF -->
+    <Style Selector="Button.OutlineBtn.active">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
     </Style>
 
     <!-- ===== Przewijanie ===== -->
