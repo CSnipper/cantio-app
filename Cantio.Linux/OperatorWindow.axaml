@@ -470,7 +470,7 @@
                 <StackPanel>
                     <TextBlock Text="Notatka dla zmienników" FontFamily="{DynamicResource HeaderFont}" FontSize="16" FontWeight="Medium"
                                Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,8"/>
-                    <TextBox x:Name="NoteText" AutomationProperties.AutomationId="NoteText" Classes="DarkTextBox" AcceptsReturn="True" TextWrapping="Wrap"
+                    <TextBox x:Name="NoteText" MaxLength="4000" AutomationProperties.AutomationId="NoteText" Classes="DarkTextBox" AcceptsReturn="True" TextWrapping="Wrap"
                              VerticalAlignment="Top" Height="140" FontSize="14" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
                 </StackPanel>
             </Border>

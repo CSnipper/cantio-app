@@ -115,6 +115,15 @@ internal sealed partial class OperatorWindow : Window
         PinSearch.TextChanged += (_, _) => PinList.ItemsSource = FilterPin();
         OpenSearch.TextChanged += (_, _) => OpenList.ItemsSource = FilterOpen();
         PreviewHost.SizeChanged += (_, _) => FitPreview();
+        // X, Alt+F4: otwarta notatka i trwający zapis dokończone PRZED zamknięciem (Closing anulowane, potem Close() ponownie)
+        Closing += (_, e) =>
+        {
+            if (_ov != Ov.Note && _noteSave.IsCompleted) return;
+            e.Cancel = true;
+            CloseOverlay();
+            Run(async () => { await _noteSave; Close(); });
+        };
+        Closed += (_, _) => { _loopTimer?.Stop(); _loop?.Dispose(); };
         Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => { FlushPendingDigit(force: false); UpdateClock(); };
@@ -439,8 +448,16 @@ internal sealed partial class OperatorWindow : Window
         if (_s == null) return;
         var name = SaveName.Text;   // nazwa z chwili kliknięcia, nie z chwili odpowiedzi
         if (_s.LoadedSetlistId == 0) { await SaveCoreAsync(name, asNew: true); return; }
-        ShowDialog($"Nadpisać zestaw \"{_s.LoadedSetlistName}\"?", yes: () => SaveCoreAsync(name, asNew: false), yesPrimary: true,
-            addNew: () => SaveCoreAsync(name, asNew: true));
+        // Odpowiedź może przyjść po zmianie zestawu (Pilot wczytał inny): wtedy zapis byłby nie tym zestawem, który wskazało pytanie
+        int askedId = _s.LoadedSetlistId;
+        Task Guarded(bool asNew)
+        {
+            if (_s.LoadedSetlistId == askedId) return SaveCoreAsync(name, asNew);
+            Say("Zapis przerwany: wczytany zestaw zmienił się, zanim odpowiedziano na pytanie. Zapisz jeszcze raz.", error: true);
+            return Task.CompletedTask;
+        }
+        ShowDialog($"Nadpisać zestaw \"{_s.LoadedSetlistName}\"?", yes: () => Guarded(false), yesPrimary: true,
+            addNew: () => Guarded(true));
     }
 
     private async Task SaveCoreAsync(string? name, bool asNew)
@@ -462,8 +479,9 @@ internal sealed partial class OperatorWindow : Window
     private bool HandleKey(KeyEventArgs e, bool fromProjection)
     {
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-        if (ctrl && e.Key == Key.Q) { Exit(Startup.StopExitCode); return true; }
+        if (ctrl && e.Key == Key.Q) { Run(async () => { CloseOverlay(); await _noteSave; Exit(Startup.StopExitCode); }); return true; }   // otwarta notatka zapisana przed końcem programu
         if (_ov != Ov.None && e.Key == Key.Escape) { CloseOverlay(); return true; }   // Esc zamyka nakładkę (w oknie Tak/Nie = Nie), nie wygasza ekranu
+        if (_ov == Ov.Dialog && e.Key is Key.Enter or Key.Space) return true;   // pytanie Tak/Nie nigdy nie dostaje odpowiedzi z Enter/Spacji
         if (Startup.Failed) { if (e.Key == Key.Escape) { Exit(Startup.StopExitCode); return true; } return false; }
         var s = _s;
         if (s == null) return false;
@@ -580,7 +598,7 @@ internal sealed partial class OperatorWindow : Window
         _ov = Ov.None;
         Overlay.IsVisible = false;
         foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
-        if (was == Ov.Note) { var text = NoteText.Text ?? ""; Run(() => SaveNoteAsync(text)); }
+        if (was == Ov.Note && (NoteText.Text ?? "") is var text && text != _noteAtOpen) _noteSave = SaveNoteAsync(text);   // bez zmiany nic nie zapisujemy
         RootGrid.Focus();
     }
 
@@ -613,6 +631,7 @@ internal sealed partial class OperatorWindow : Window
     {
         if (_db == null) return;
         if (_ov == Ov.Note) { CloseOverlay(); return; }
+        await _noteSave;   // poprzedni zapis musi się skończyć, zanim odczytamy treść
         var (text, _) = await OperatorNote.LoadAsync(_db);
         _noteAtOpen = text;
         NoteText.Text = text;
@@ -623,10 +642,17 @@ internal sealed partial class OperatorWindow : Window
         await OperatorNote.MarkOpenedAsync(_db);   // otwarcie = przeczytanie
     }
 
+    private Task _noteSave = Task.CompletedTask;   // ostatni zapis notatki: otwarcie i zamknięcie okna czekają na niego (nic nie ginie)
+
     private async Task SaveNoteAsync(string text)
     {
         if (_db == null) return;
-        SetNoteUnread(await OperatorNote.SaveAsync(_db, text, _noteAtOpen));
+        try { SetNoteUnread(await OperatorNote.SaveAsync(_db, text, _noteAtOpen)); }
+        catch (Exception ex)
+        {
+            AppLog.Write("Linux", $"Zapis notatki: {ex}");
+            SetStatus($"Błąd zapisu notatki: {ex.Message}", null, error: true);
+        }
     }
 
     private void SetNoteUnread(bool unread) => BtnOperatorNote.Classes.Set("unread", unread);
@@ -702,8 +728,8 @@ internal sealed partial class OperatorWindow : Window
 
     private List<SetlistRow> FilterOpen()
     {
-        var q = (OpenSearch.Text ?? "").Trim().ToLowerInvariant();
-        return q.Length == 0 ? _openAll : _openAll.Where(s => s.Name.ToLowerInvariant().Contains(q)).ToList();
+        var q = (OpenSearch.Text ?? "").Trim();
+        return q.Length == 0 ? _openAll : _openAll.Where(s => PlCompareInfo.IndexOf(s.Name, q, System.Globalization.CompareOptions.IgnoreCase) >= 0).ToList();
     }
 
     private void OnOpenLoadClick(object? sender, RoutedEventArgs e)
