@@ -9,11 +9,18 @@ namespace Cantio.Linux;
 /// </summary>
 internal sealed class OperatorHost(DatabaseService db, RemoteControlServer server, Func<bool, Task> reloadPinned)
 {
+    /// <summary>Wysyłka bez czekania: wyjątek idzie do logu, nie ginie w niezaobserwowanym zadaniu.</summary>
+    private async Task BroadcastAsync(string json)
+    {
+        try { await server.BroadcastJsonAsync(json); }
+        catch (Exception ex) { AppLog.Write("Linux", $"Broadcast przypięcia: {ex.Message}"); }
+    }
+
     /// <summary>Przypięcie/odpięcie z okna: zapis (bez UpdatedAt), JEDEN <c>setlist_pinned</c> do klientów (jak <c>SetlistPinChanged</c> w WPF), odświeżenie. false = zestawu już nie ma.</summary>
     public async Task<bool> SetPinnedAsync(int setlistId, bool pinned)
     {
         if (!await db.SetSetlistPinnedAsync(setlistId, pinned)) return false;
-        _ = server.BroadcastJsonAsync(PilotSetlistPin.BuildPinnedJson(setlistId, pinned, await db.IsSetlistWeeklyAsync(setlistId)));
+        _ = BroadcastAsync(PilotSetlistPin.BuildPinnedJson(setlistId, pinned, await db.IsSetlistWeeklyAsync(setlistId)));
         await reloadPinned(true);
         return true;
     }
@@ -23,7 +30,7 @@ internal sealed class OperatorHost(DatabaseService db, RemoteControlServer serve
     {
         var result = await PilotPinWeek.RunAsync(db, DateOnly.FromDateTime(DateTime.Today), await PilotPinWeek.DioceseAsync(db));
         foreach (var id in result.ChangedIds.Concat(result.AlsoBroadcastIds))
-            _ = server.BroadcastJsonAsync(PilotSetlistPin.BuildPinnedJson(id, true, result.WeeklyIds.Contains(id)));
+            _ = BroadcastAsync(PilotSetlistPin.BuildPinnedJson(id, true, result.WeeklyIds.Contains(id)));
         await reloadPinned(true);
         return result;
     }

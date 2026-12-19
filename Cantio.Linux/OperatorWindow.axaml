@@ -352,7 +352,8 @@
                                             <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontSize="20" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0" IsVisible="{Binding IsImage}">
-                                            <Path Classes="Icon" Width="22" Height="22" Margin="0,0,8,0" Data="{DynamicResource Icon.Image}"/>
+                                            <Path Classes="Icon" Width="22" Height="22" Margin="0,0,8,0" IsVisible="{Binding NoThumb}" Data="{DynamicResource Icon.Image}"/>
+                                            <Image Source="{Binding Thumb}" Width="48" Height="32" Stretch="Uniform" Margin="0,0,8,0" IsVisible="{Binding HasThumb}"/>
                                             <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontSize="18" Foreground="{DynamicResource Brush.TextMuted}"
                                                        TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>

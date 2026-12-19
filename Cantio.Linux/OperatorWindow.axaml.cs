@@ -64,8 +64,13 @@ internal sealed partial class OperatorWindow : Window
             if (e.Handled && Perf.On) Perf.KeyToFrame(this, $"klawisz {e.Key}", t0);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
-        Songs.DoubleTapped += (_, _) => Run(AddSelectedSongAsync);
-        SetlistItems.SelectionChanged += (_, _) => { if (!_syncing && _s != null && SetlistItems.SelectedIndex >= 0) _s.ShowSetlistItem(SetlistItems.SelectedIndex); };
+        // Jak WPF (DisplaySongCommand): dwuklik pokazuje pieśń; dodawanie = ＋ i Enter. Zdarzenia z przycisków wiersza pomijamy (szybkie 2 kliki w ＋).
+        Songs.DoubleTapped += (_, e) =>
+        {
+            if ((e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) != null) return;
+            if (SelectedSong is { } song) Run(() => ShowSongAsync(song));
+        };
+        SetlistItems.SelectionChanged += (_, _) => { if (!_syncing && _s != null && SetlistItems.SelectedIndex >= 0) ShowItem(SetlistItems.SelectedIndex); };
         Slides.SelectionChanged += (_, _) => { if (!_syncing && _s != null && Slides.SelectedIndex >= 0) _s.GoToSlide(Slides.SelectedIndex); };
         SearchTitle.TextChanged += (_, _) => Run(SearchAsync);
         SearchNumber.TextChanged += (_, _) => Run(SearchAsync);
@@ -242,9 +247,31 @@ internal sealed partial class OperatorWindow : Window
         box.ItemsSource = rows;
     }
 
+    /// <summary>Pokazanie pozycji zestawu Z OKNA (klik, Enter, strzałki); pieśń zapisuje użycie jak WPF w LoadVersesAsync (P9: nie sesja, nie Pilot).</summary>
+    private void ShowItem(int index)
+    {
+        if (_s is not { } s) return;
+        var song = index >= 0 && index < s.SetlistItems.Count ? s.SetlistItems[index].Song : null;
+        s.ShowSetlistItem(index);
+        if (song != null) _ = TouchUsageAsync(song.Id);
+    }
+
+    private static readonly Dictionary<string, Avalonia.Media.Imaging.Bitmap?> ThumbCache = new();
+
+    /// <summary>Miniatura 48x32 (dekodowana do 96 px szerokości - mało RAM); brak lub zły plik = null (ikona). Cache po ścieżce.</summary>
+    private static Avalonia.Media.Imaging.Bitmap? ThumbOf(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        if (ThumbCache.TryGetValue(path, out var cached)) return cached;
+        Avalonia.Media.Imaging.Bitmap? bmp = null;
+        try { using var fs = File.OpenRead(path); bmp = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(fs, 96); }
+        catch (Exception ex) { AppLog.Write("Linux", $"Miniatura {Path.GetFileName(path)}: {ex.Message}"); }
+        return ThumbCache[path] = bmp;
+    }
+
     private static ItemRow ItemRowOf(SetlistItem i, int index) => new(index,
         i.IsImageItem ? Path.GetFileName(i.ImagePath) ?? "" : i.IsTextItem ? (string.IsNullOrWhiteSpace(i.CustomTitle) ? "Tekst" : i.CustomTitle!) : i.Song?.Title ?? "",
-        i.Notes ?? "", i.IsSongItem, i.IsTextItem, i.IsImageItem);
+        i.Notes ?? "", i.IsSongItem, i.IsTextItem, i.IsImageItem, i.IsImageItem ? ThumbOf(i.ImagePath) : null);
 
     /// <summary>Wiersz slajdu jak WPF: pełny tekst bez znaczników; przygaszone zwrotki psalmu (bez refrenu) i slajdy tylko dla operatora.</summary>
     private static SlideRow SlideRowOf(Slide sl, bool psalm)
@@ -329,7 +356,7 @@ internal sealed partial class OperatorWindow : Window
 
     private void OnSongShowClick(object? sender, RoutedEventArgs e) { if (RowOf<SongRow>(sender) is { } r) Run(() => ShowSongAsync(r.Song)); }
     private void OnSongAddClick(object? sender, RoutedEventArgs e) { if (RowOf<SongRow>(sender) is { } r) Run(async () => { if (await FullAsync(r.Song) is { } song) _s?.AddSong(song); }); }
-    private void OnItemShowClick(object? sender, RoutedEventArgs e) { if (RowOf<ItemRow>(sender) is { } r) _s?.ShowSetlistItem(r.Index); }
+    private void OnItemShowClick(object? sender, RoutedEventArgs e) { if (RowOf<ItemRow>(sender) is { } r) ShowItem(r.Index); }
     private void OnItemRemoveClick(object? sender, RoutedEventArgs e) { if (RowOf<ItemRow>(sender) is { } r) _s?.RemoveAt(r.Index); }
     private void OnPinLoadClick(object? sender, RoutedEventArgs e) { if (RowOf<PinRow>(sender) is { } r && _s != null) Run(() => _s.OpenSetlistAsync(r.Setlist)); }
     private void OnPinUnpinClick(object? sender, RoutedEventArgs e) { if (RowOf<PinRow>(sender) is { } r && _host != null) Run(() => _host.SetPinnedAsync(r.Setlist.Id, false)); }
@@ -433,7 +460,7 @@ internal sealed partial class OperatorWindow : Window
             case Key.Escape: s.SetBlanked(!s.ScreenBlanked); return true;
             case Key.Enter:
                 if (IsIn(f, SearchTitle) || IsIn(f, SearchNumber) || IsIn(f, Songs)) { Run(AddSelectedSongAsync); return true; }
-                if (IsIn(f, SetlistItems)) { s.ShowSetlistItem(SetlistItems.SelectedIndex); return true; }
+                if (IsIn(f, SetlistItems)) { ShowItem(SetlistItems.SelectedIndex); return true; }
                 return f is null or Button or CheckBox; // Enter nie „klika" przycisku; ComboBox i inne kontrolki zachowują Enter
         }
         if (inText || inList) return false;
@@ -442,8 +469,8 @@ internal sealed partial class OperatorWindow : Window
         {
             case Key.Right or Key.Space: s.NextSlide(); return true;
             case Key.Left: s.PrevSlide(); return true;
-            case Key.Down: s.ShowSetlistItem(s.ActiveSetlistIndex + 1); return true;
-            case Key.Up: s.ShowSetlistItem(s.ActiveSetlistIndex - 1); return true;
+            case Key.Down: ShowItem(s.ActiveSetlistIndex + 1); return true;
+            case Key.Up: ShowItem(s.ActiveSetlistIndex - 1); return true;
             case Key.Home: s.GoToSlide(0); return true;
             case >= Key.D0 and <= Key.D9 when e.KeyModifiers == KeyModifiers.None: Digit(e.Key - Key.D0); return true;
             case >= Key.NumPad0 and <= Key.NumPad9 when e.KeyModifiers == KeyModifiers.None: Digit(e.Key - Key.NumPad0); return true;

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Avalonia.Media.Imaging;
 using Cantio.Models;
 
 namespace Cantio.Linux;
@@ -38,9 +39,11 @@ internal sealed record SongRow(Song Song, string Title, string Category, bool Sh
     public override string ToString() => Title;
 }
 
-/// <summary>Pozycja zestawu: pieśń, tekst jednorazowy albo obrazek.</summary>
-internal sealed record ItemRow(int Index, string Title, string Notes, bool IsSong, bool IsText, bool IsImage)
+/// <summary>Pozycja zestawu: pieśń, tekst jednorazowy albo obrazek (Thumb = miniatura 48x32 jak w WPF; null = brak pliku, wtedy ikona).</summary>
+internal sealed record ItemRow(int Index, string Title, string Notes, bool IsSong, bool IsText, bool IsImage, Bitmap? Thumb = null)
 {
+    public bool HasThumb => Thumb != null;
+    public bool NoThumb => Thumb == null;
     public bool HasNotes => Notes.Length > 0;
     public override string ToString() => Title;
 }
