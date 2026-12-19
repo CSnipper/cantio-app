@@ -67,7 +67,9 @@ internal sealed partial class OperatorWindow : Window
         // Jak WPF (DisplaySongCommand): dwuklik pokazuje pieśń; dodawanie = ＋ i Enter. Zdarzenia z przycisków wiersza pomijamy (szybkie 2 kliki w ＋).
         Songs.DoubleTapped += (_, e) =>
         {
-            if ((e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) != null) return;
+            var src = e.Source as Visual;
+            if (src?.FindAncestorOfType<Button>(includeSelf: true) != null) return;
+            if (src?.FindAncestorOfType<ListBoxItem>(includeSelf: true) == null) return; // dwuklik w pustym miejscu listy
             if (SelectedSong is { } song) Run(() => ShowSongAsync(song));
         };
         SetlistItems.SelectionChanged += (_, _) => { if (!_syncing && _s != null && SetlistItems.SelectedIndex >= 0) ShowItem(SetlistItems.SelectedIndex); };
