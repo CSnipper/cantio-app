@@ -21,9 +21,9 @@ internal static class Program
 
     private static readonly string[] Themes = ["Obsidian", "Sage", "Monochrome"];
 
-    /// <summary>Nazwa pliku motywu dla wartości z bazy; brak/nieznana = Obsidian (jak ThemeManager w WPF; tu bez rozróżniania wielkości liter).</summary>
+    /// <summary>Nazwa pliku motywu dla wartości z bazy; brak/nieznana = Obsidian (dokładne dopasowanie małych liter jak ThemeManager w WPF).</summary>
     internal static string ResolveTheme(string? value)
-        => Themes.FirstOrDefault(t => t.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? "Obsidian";
+        => Themes.FirstOrDefault(t => t.ToLowerInvariant() == value) ?? "Obsidian";
 
     /// <summary>Surowy odczyt klucza app_mode (tylko do odczytu, bez puli): nie tworzy bazy ani nie dotyka migracji; błąd/brak = null.</summary>
     private static string? ReadAppModeSetting(string dbPath) => ReadSetting(dbPath, AppMode.SettingKey);

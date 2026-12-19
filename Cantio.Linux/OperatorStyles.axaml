@@ -93,7 +93,7 @@
     </Style>
 
     <!-- ===== Wspólne dla przycisków: bez fokusu klawiatury, tooltip także na nieaktywnych, bez skali przy wciśnięciu (Fluent) ===== -->
-    <Style Selector="Button.TabBtn, Button.TabBtnActive, Button.OutlineBtn, Button.PinnedSetBtn, Button.SmallIconBtn, Button.GoldBtn, Button.NavBtn, Button.DeviceBarBtn, ToggleButton.PinBtn">
+    <Style Selector="Button.TabBtn, Button.TabBtnActive, Button.OutlineBtn, Button.PinnedSetBtn, Button.SmallIconBtn, Button.GoldBtn, Button.NavBtn, Button.DeviceBarBtn, ToggleButton.PinBtn, Button.RedBtn">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="ToolTip.ShowOnDisabled" Value="True"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -102,8 +102,13 @@
         <Setter Property="CornerRadius" Value="0"/>
         <Setter Property="Template" Value="{StaticResource OpButtonTemplate}"/>
     </Style>
-    <Style Selector="Button.TabBtn:pressed, Button.TabBtnActive:pressed, Button.OutlineBtn:pressed, Button.PinnedSetBtn:pressed, Button.SmallIconBtn:pressed, Button.GoldBtn:pressed, Button.NavBtn:pressed, Button.DeviceBarBtn:pressed, ToggleButton.PinBtn:pressed">
+    <Style Selector="Button.TabBtn:pressed, Button.TabBtnActive:pressed, Button.OutlineBtn:pressed, Button.PinnedSetBtn:pressed, Button.SmallIconBtn:pressed, Button.GoldBtn:pressed, Button.NavBtn:pressed, Button.DeviceBarBtn:pressed, ToggleButton.PinBtn:pressed, Button.RedBtn:pressed">
         <Setter Property="RenderTransform" Value="none"/>
+    </Style>
+
+    <!-- Q2: nieaktywne = przygaszone (Border szablonu, więc ikony Path też); decyzja właściciela, WPF tego nie robi -->
+    <Style Selector="Button.TabBtn:disabled /template/ Border#Bd, Button.TabBtnActive:disabled /template/ Border#Bd, Button.OutlineBtn:disabled /template/ Border#Bd, Button.PinnedSetBtn:disabled /template/ Border#Bd, Button.SmallIconBtn:disabled /template/ Border#Bd, Button.GoldBtn:disabled /template/ Border#Bd, Button.NavBtn:disabled /template/ Border#Bd, Button.DeviceBarBtn:disabled /template/ Border#Bd, ToggleButton.PinBtn:disabled /template/ Border#Bd, Button.RedBtn:disabled /template/ Border#Bd">
+        <Setter Property="Opacity" Value="0.45"/>
     </Style>
 
     <!-- TabBtn / TabBtnActive -->
@@ -146,6 +151,22 @@
     <Style Selector="Button.OutlineBtn:pointerover, Button.PinnedSetBtn:pointerover">
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+
+    <!-- RedBtn (WYCZYŚĆ zestaw): jak OutlineBtn, ale hover = tło BgPanelHover + ramka BorderStrong, bez akcentu -->
+    <Style Selector="Button.RedBtn">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMain}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="FontFamily" Value="{DynamicResource HeaderFont}"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Padding" Value="16,5"/>
+    </Style>
+    <Style Selector="Button.RedBtn:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.BgPanelHover}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}"/>
     </Style>
 
     <!-- SmallIconBtn: bez obramowania i paddingu (szablon WPF ich nie używa), zaokrąglenie 3 -->
@@ -225,9 +246,6 @@
     </Style>
     <Style Selector="Button.DeviceBarBtn:pointerover /template/ Border#Bd">
         <Setter Property="Opacity" Value="0.8"/>
-    </Style>
-    <Style Selector="Button.DeviceBarBtn:disabled /template/ Border#Bd">
-        <Setter Property="Opacity" Value="0.45"/>
     </Style>
 
     <!-- ===== Pola tekstowe ===== -->
