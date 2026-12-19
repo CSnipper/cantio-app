@@ -119,12 +119,13 @@ internal sealed partial class OperatorWindow : Window
         Closing += (_, e) =>
         {
             if (_ov != Ov.Note && _noteSave.IsCompleted) return;
+            // zamknięcie systemowe (Shutdown z kodem restartu/stopu, SIGTERM) nie może być wstrzymane ani zmienić kodu wyjścia: zapis tylko „na ile zdąży”
+            if (e.CloseReason != WindowCloseReason.WindowClosing) { if (_ov == Ov.Note) CloseOverlay(); return; }
             e.Cancel = true;
             CloseOverlay();
-            Run(async () => { await _noteSave; Close(); });
+            Run(async () => { await NoteSavedAsync(); Close(); });
         };
-        Closed += (_, _) => { _loopTimer?.Stop(); _loop?.Dispose(); };
-        Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
+        Closed += (_, _) => { _loopTimer?.Stop(); _loop?.Dispose(); };        Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => { FlushPendingDigit(force: false); UpdateClock(); };
         timer.Start();
@@ -479,7 +480,7 @@ internal sealed partial class OperatorWindow : Window
     private bool HandleKey(KeyEventArgs e, bool fromProjection)
     {
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-        if (ctrl && e.Key == Key.Q) { Run(async () => { CloseOverlay(); await _noteSave; Exit(Startup.StopExitCode); }); return true; }   // otwarta notatka zapisana przed końcem programu
+        if (ctrl && e.Key == Key.Q) { Run(async () => { CloseOverlay(); await NoteSavedAsync(); Exit(Startup.StopExitCode); }); return true; }   // otwarta notatka zapisana przed końcem programu
         if (_ov != Ov.None && e.Key == Key.Escape) { CloseOverlay(); return true; }   // Esc zamyka nakładkę (w oknie Tak/Nie = Nie), nie wygasza ekranu
         if (_ov == Ov.Dialog && e.Key is Key.Enter or Key.Space) return true;   // pytanie Tak/Nie nigdy nie dostaje odpowiedzi z Enter/Spacji
         if (Startup.Failed) { if (e.Key == Key.Escape) { Exit(Startup.StopExitCode); return true; } return false; }
@@ -643,6 +644,13 @@ internal sealed partial class OperatorWindow : Window
     }
 
     private Task _noteSave = Task.CompletedTask;   // ostatni zapis notatki: otwarcie i zamknięcie okna czekają na niego (nic nie ginie)
+
+    /// <summary>Zamknięcie czeka na zapis notatki najwyżej 3 s — zablokowana baza nie może zablokować wyjścia w trakcie mszy.</summary>
+    private async Task NoteSavedAsync()
+    {
+        try { await _noteSave.WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (TimeoutException) { AppLog.Write("Linux", "Zapis notatki trwa ponad 3 s — zamykam bez czekania"); }
+    }
 
     private async Task SaveNoteAsync(string text)
     {
