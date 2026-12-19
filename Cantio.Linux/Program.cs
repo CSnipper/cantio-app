@@ -1,4 +1,7 @@
+using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
 using Cantio.Services;
 
 namespace Cantio.Linux;
@@ -103,6 +106,15 @@ internal static class Program
                 { RenderingMode = first == X11RenderingMode.Software ? [X11RenderingMode.Software] : [first.Value, X11RenderingMode.Software] });
             }
         }
+        // SIGTERM (aktualizacja przez sieć, pkill) = zwykłe zamknięcie kodem 0, które pętla cantio-run.sh podnosi po 2 s.
+        // Bez tego od 5a program kończył się kodem 10 ("stop") i pętla wygasała po aktualizacji. Przy wyłączaniu systemu TERM dostaje też pętla i sama kończy pracę.
+        // Przed gotową Avalonią sygnał idzie domyślną drogą .NET.
+        using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx =>
+        {
+            if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+            ctx.Cancel = true;
+            Dispatcher.UIThread.Post(() => desktop.Shutdown(0));
+        });
         return builder.StartWithClassicDesktopLifetime(args);
     }
 }
