@@ -264,7 +264,7 @@ internal sealed partial class OperatorWindow : Window
         if (string.IsNullOrEmpty(path)) return null;
         if (ThumbCache.TryGetValue(path, out var cached)) return cached;
         Avalonia.Media.Imaging.Bitmap? bmp = null;
-        try { using var fs = File.OpenRead(path); bmp = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(fs, 96); }
+        try { using var fs = File.OpenRead(Cantio.Helpers.ImageStorage.Resolve(path)); bmp = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(fs, 96); }
         catch (Exception ex) { AppLog.Write("Linux", $"Miniatura {Path.GetFileName(path)}: {ex.Message}"); }
         return ThumbCache[path] = bmp;
     }
