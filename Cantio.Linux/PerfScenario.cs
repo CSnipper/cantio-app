@@ -48,6 +48,7 @@ internal static class PerfScenario
             AppLog.Write("Perf", "Scenariusz auto: start");
             await PrepareAsync(op, s, db);
             WrapEvents(s);
+            BenchSlides(s, db);
 
             // Spoczynek bez Samplera: łańcuch RequestAnimationFrame zawyżałby CPU (klatek nie liczymy, tylko CPU i RSS).
             await Phase(op, "spoczynek 60 s", async _ => await IdleAsync(), sample: false);
@@ -184,6 +185,54 @@ internal static class PerfScenario
     }
 
     private static readonly Dictionary<string, double> HandlerMs = [];
+
+    /// <summary>Pomiar tekstu z licznikiem; <paramref name="cachedTypeface"/> = ta sama czcionka bez ponownego tworzenia FontFamily/Typeface.</summary>
+    private sealed class BenchMeasurer(bool cachedTypeface) : ITextMeasurer
+    {
+        public int Calls; public double Ms;
+        private readonly Dictionary<(string, bool), Avalonia.Media.Typeface> _tf = [];
+        private Avalonia.Media.TextFormatting.TextLayout L(string text, SlideLayoutSettings st, double maxW, bool wrap)
+        {
+            if (!cachedTypeface) return AvaloniaTextMeasurer.Layout(text, st.FontFamily, st.FontBold, st.FontSize, st.LineHeightMultiplier, maxW, null, Avalonia.Media.TextAlignment.Left, wrap);
+            if (!_tf.TryGetValue((st.FontFamily, st.FontBold), out var tf))
+                _tf[(st.FontFamily, st.FontBold)] = tf = new Avalonia.Media.Typeface(LinuxFonts.Resolve(st.FontFamily), Avalonia.Media.FontStyle.Normal, st.FontBold ? Avalonia.Media.FontWeight.Bold : Avalonia.Media.FontWeight.Normal);
+            double lh = st.FontSize * st.LineHeightMultiplier;
+            return new Avalonia.Media.TextFormatting.TextLayout(text, tf, st.FontSize, null, Avalonia.Media.TextAlignment.Left,
+                wrap ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap, maxWidth: maxW, lineHeight: lh >= 1 ? lh : double.NaN);
+        }
+        public double MeasureTextHeight(string text, SlideLayoutSettings st)
+        { double t = Perf.Ms; Calls++; var h = L(SlideText.StripFormatTags(text), st, Math.Max(1, st.AvailableWidth), true).Height; Ms += Perf.Ms - t; return h; }
+        public double MeasureLineWidth(string line, SlideLayoutSettings st)
+        { double t = Perf.Ms; Calls++; var w = L(line, st, double.PositiveInfinity, false).Width; Ms += Perf.Ms - t; return w; }
+    }
+
+    /// <summary>Budowa slajdów pieśni z zestawu poza sesją: liczba pomiarów tekstu, ich czas, wariant z zapamiętaną czcionką i zgodność wyników.</summary>
+    private static void BenchSlides(ProjectionSession s, DatabaseService db)
+    {
+        var display = db.GetSettings();
+        var songs = s.SetlistItems.Where(i => i.Song != null).Select(i => i.Song!).Take(8).ToList();
+        foreach (var round in new[] { 1, 2 })
+            foreach (var cached in new[] { false, true })
+            {
+                var m = new BenchMeasurer(cached);
+                int slides = 0; bool same = true;
+                var sw = Stopwatch.StartNew();
+                foreach (var song in songs)
+                {
+                    var r = SongSlideBuilder.Build(song, display, null, s.SlideWidth, s.SlideHeight, m).Slides;
+                    slides += r.Count;
+                    if (cached)
+                    {
+                        var a = SongSlideBuilder.Build(song, display, null, s.SlideWidth, s.SlideHeight, new AvaloniaTextMeasurer()).Slides;
+                        same &= a.Count == r.Count && a.Zip(r).All(x => x.First.Text == x.Second.Text && x.First.FontSize == x.Second.FontSize);
+                    }
+                }
+                double total = sw.Elapsed.TotalMilliseconds;
+                AppLog.Write("Perf", $"Budowa slajdów, runda {round}, czcionka {(cached ? "zapamiętana" : "jak w programie")}: {songs.Count} pieśni, {slides} slajdów, "
+                    + $"pomiarów tekstu {m.Calls} ({m.Calls / Math.Max(1, slides)} na slajd), czas pomiarów {m.Ms:F0} ms ({m.Ms / Math.Max(1, m.Calls):F2} ms/pomiar)"
+                    + (cached ? $", wyniki identyczne z programem: {(same ? "tak" : "NIE")}" : $", razem {total:F0} ms"));
+            }
+    }
 
     /// <summary>
     /// Podmienia delegaty zdarzeń sesji na wersję mierzącą każdego odbiorcę osobno (część synchroniczna; async void do pierwszego await).
