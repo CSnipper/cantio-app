@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
@@ -46,6 +47,7 @@ internal static class PerfScenario
         {
             AppLog.Write("Perf", "Scenariusz auto: start");
             await PrepareAsync(op, s, db);
+            WrapEvents(s);
 
             // Spoczynek bez Samplera: łańcuch RequestAnimationFrame zawyżałby CPU (klatek nie liczymy, tylko CPU i RSS).
             await Phase(op, "spoczynek 60 s", async _ => await IdleAsync(), sample: false);
@@ -89,6 +91,9 @@ internal static class PerfScenario
         string? img = Directory.Exists(AppPaths.ImagesFolder) ? Directory.EnumerateFiles(AppPaths.ImagesFolder).FirstOrDefault() : null;
         if (img != null) s.AddImage(img, insertAfterSelected: false); else AppLog.Write("Perf", "Zestaw testowy: bez obrazka (brak plików w magazynie obrazków)");
         s.ShowSetlistItem(0);
+        var gs = Stopwatch.StartNew();
+        for (int i = 0; i < 5; i++) db.GetSettings();
+        AppLog.Write("Perf", $"db.GetSettings(): {gs.Elapsed.TotalMilliseconds / 5:F1} ms na wywołanie (średnio z 5)");
         AppLog.Write("Perf", $"Zestaw testowy: {s.SetlistItems.Count} pozycji, {s.Slides.Count} slajdów pierwszej");
     }
 
@@ -103,6 +108,7 @@ internal static class PerfScenario
             if (atEnd && s.ActiveSetlistIndex == s.SetlistItems.Count - 1 && s.CurrentSlideIndex >= s.Slides.Count - 1) s.ShowSetlistItem(0);
             var (slide, item) = (s.CurrentSlideIndex, s.ActiveSetlistIndex);
             int gc0 = GC.CollectionCount(0), gc2 = GC.CollectionCount(2), jit0 = (int)System.Runtime.JitInfo.GetCompiledMethodCount();
+            HandlerMs.Clear();
             double t0 = Perf.Ms;
             action();
             double act = Perf.Ms - t0; // część synchroniczna: nasz kod + powiązania, przed układem i rysowaniem
@@ -113,7 +119,9 @@ internal static class PerfScenario
                 await Task.Delay(1000);
                 // GC i JIT liczone do końca sekundy po kroku: obejmują też układ i klatkę
                 steps.Add($"{i + 1}: akcja {act:F0} ms, klatka {(Perf.LastKeyToFrame - act):F0} ms, razem {Perf.LastKeyToFrame:F0} ms, "
-                    + $"GC0 +{GC.CollectionCount(0) - gc0}, GC2 +{GC.CollectionCount(2) - gc2}, JIT +{System.Runtime.JitInfo.GetCompiledMethodCount() - jit0}");
+                    + $"GC0 +{GC.CollectionCount(0) - gc0}, GC2 +{GC.CollectionCount(2) - gc2}, JIT +{System.Runtime.JitInfo.GetCompiledMethodCount() - jit0}"
+                    + $" | sesja bez zdarzeń (budowa slajdów) {act - HandlerMs.Values.Sum():F0} ms"
+                    + string.Concat(HandlerMs.OrderByDescending(kv => kv.Value).Select(kv => $", {kv.Key} {kv.Value:F0} ms")));
                 continue;
             }
             await Task.Delay(1000);
@@ -173,6 +181,38 @@ internal static class PerfScenario
             .GroupBy(t => t.Name).Select(g => (Name: g.Key, Ms: g.Sum(t => t.Ms), N: g.Count()))
             .Where(t => t.Ms > 0).OrderByDescending(t => t.Ms).Take(6);
         AppLog.Write("Perf", $"  {label}: " + string.Join(", ", top.Select(t => $"{t.Name}{(t.N > 1 ? $" x{t.N}" : "")} {t.Ms} ms")));
+    }
+
+    private static readonly Dictionary<string, double> HandlerMs = [];
+
+    /// <summary>
+    /// Podmienia delegaty zdarzeń sesji na wersję mierzącą każdego odbiorcę osobno (część synchroniczna; async void do pierwszego await).
+    /// Tylko scenariusz auto: później dodany odbiorca dołącza się normalnie, a `-=` istniejącego już go nie odepnie — po scenariuszu program i tak kończy pracę.
+    /// </summary>
+    private static void WrapEvents(ProjectionSession s)
+    {
+        foreach (var name in new[] { nameof(ProjectionSession.SetlistStateChanged), nameof(ProjectionSession.SlideStateChanged), nameof(ProjectionSession.ProjectionChanged) })
+        {
+            var f = typeof(ProjectionSession).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            if (f?.GetValue(s) is not Action orig) { AppLog.Write("Perf", $"Zdarzenie {name}: brak odbiorców albo pola - bez rozbicia"); continue; }
+            var list = orig.GetInvocationList().Cast<Action>().Select(h => (h, Who: $"{name.Replace("Changed", "")}→{Who(h)}")).ToArray();
+            f.SetValue(s, (Action)(() =>
+            {
+                foreach (var (h, who) in list)
+                {
+                    double t = Perf.Ms;
+                    h();
+                    HandlerMs[who] = HandlerMs.GetValueOrDefault(who) + (Perf.Ms - t);
+                }
+            }));
+        }
+    }
+
+    private static string Who(Action h)
+    {
+        var t = h.Method.DeclaringType;
+        while (t?.DeclaringType != null && t.Name.StartsWith('<')) t = t.DeclaringType; // lambda → klasa, w której ją napisano
+        return $"{t?.Name}.{h.Method.Name}";
     }
 
     private sealed class FrameHook { public Action<int>? Fn; public void Set(Action<int> f) => Fn = f; }
