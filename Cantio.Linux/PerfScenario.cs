@@ -74,6 +74,21 @@ internal static class PerfScenario
             await Phase(op, "20 x następny slajd", async _ => await Repeat(op, s, 20, () => s.NextSlide(), atEnd: true));
             await Phase(op, "20 x następna pozycja zestawu", async _ =>
                 await Repeat(op, s, 20, () => s.ShowSetlistItem((s.ActiveSetlistIndex + 1) % Math.Max(1, s.SetlistItems.Count)), atEnd: false));
+            int setId = s.LoadedSetlistId;
+            if (setId != 0)
+                await Phase(op, "3 x wczytanie zestawu", async _ =>
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        double t0 = Perf.Ms;
+                        await s.LoadSetlistAsync(setId);
+                        double act = Perf.Ms - t0;
+                        Perf.KeyToFrame(op, "", t0);
+                        await Task.Delay(1500);
+                        AppLog.Write("Perf", $"  wczytanie {i + 1}: akcja {act:F0} ms, razem do klatki {Perf.LastKeyToFrame:F0} ms");
+                    }
+                });
+            else AppLog.Write("Perf", "Wczytanie zestawu: zestaw testowy nie jest zapisany - pominięte");
             AppLog.Write("Perf", "Scenariusz auto: koniec");
         }
         catch (Exception ex) { AppLog.Write("Perf", $"Scenariusz auto: BŁĄD {ex}"); }
@@ -111,6 +126,7 @@ internal static class PerfScenario
             var (slide, item) = (s.CurrentSlideIndex, s.ActiveSetlistIndex);
             int gc0 = GC.CollectionCount(0), gc2 = GC.CollectionCount(2), jit0 = (int)System.Runtime.JitInfo.GetCompiledMethodCount();
             HandlerMs.Clear();
+            Perf.Parts.Clear();
             double t0 = Perf.Ms;
             action();
             double act = Perf.Ms - t0; // część synchroniczna: nasz kod + powiązania, przed układem i rysowaniem
@@ -123,7 +139,8 @@ internal static class PerfScenario
                 steps.Add($"{i + 1}: akcja {act:F0} ms, klatka {(Perf.LastKeyToFrame - act):F0} ms, razem {Perf.LastKeyToFrame:F0} ms, "
                     + $"GC0 +{GC.CollectionCount(0) - gc0}, GC2 +{GC.CollectionCount(2) - gc2}, JIT +{System.Runtime.JitInfo.GetCompiledMethodCount() - jit0}"
                     + $" | sesja bez zdarzeń (budowa slajdów) {act - HandlerMs.Values.Sum():F0} ms"
-                    + string.Concat(HandlerMs.OrderByDescending(kv => kv.Value).Select(kv => $", {kv.Key} {kv.Value:F0} ms")));
+                    + string.Concat(HandlerMs.OrderByDescending(kv => kv.Value).Select(kv => $", {kv.Key} {kv.Value:F0} ms"))
+                    + " |" + string.Concat(Perf.Parts.Select(kv => $" {kv.Key} {kv.Value:F0} ms,")));
                 continue;
             }
             await Task.Delay(1000);
