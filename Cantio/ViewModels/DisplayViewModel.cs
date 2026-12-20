@@ -299,9 +299,18 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         // Ładowanie tylko na jawne polecenie (dwuklik / ikona oka), nie na samo zaznaczenie
     }
 
-    partial void OnSearchTextChanged(string value) => _ = RunDebouncedSearchAsync();
+    // Pola tytułu i numeru wykluczają się: stary numer w drugim polu zerowałby wyniki nowego tytułu (i odwrotnie)
+    partial void OnSearchTextChanged(string value)
+    {
+        if (value.Length > 0) NumberSearchText = string.Empty;
+        _ = RunDebouncedSearchAsync();
+    }
 
-    partial void OnNumberSearchTextChanged(string value) => _ = RunDebouncedSearchAsync();
+    partial void OnNumberSearchTextChanged(string value)
+    {
+        if (value.Length > 0) SearchText = string.Empty;
+        _ = RunDebouncedSearchAsync();
+    }
 
     [RelayCommand]
     private void MoveToTop()
