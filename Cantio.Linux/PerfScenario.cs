@@ -48,7 +48,7 @@ internal static class PerfScenario
             await PrepareAsync(op, s, db);
 
             // Spoczynek bez Samplera: łańcuch RequestAnimationFrame zawyżałby CPU (klatek nie liczymy, tylko CPU i RSS).
-            await Phase(op, "spoczynek 60 s", async _ => await Task.Delay(TimeSpan.FromSeconds(60)), sample: false);
+            await Phase(op, "spoczynek 60 s", async _ => await IdleAsync(), sample: false);
 
             var sv = op.SongsBox.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             double max = sv == null ? 0 : sv.Extent.Height - sv.Viewport.Height;
@@ -96,18 +96,83 @@ internal static class PerfScenario
     private static async Task Repeat(OperatorWindow op, ProjectionSession s, int n, Action action, bool atEnd)
     {
         int empty = 0;
+        var steps = new List<string>();
         for (int i = 0; i < n; i++)
         {
             // koniec zestawu: powrót na początek poza pomiarem
             if (atEnd && s.ActiveSetlistIndex == s.SetlistItems.Count - 1 && s.CurrentSlideIndex >= s.Slides.Count - 1) s.ShowSetlistItem(0);
             var (slide, item) = (s.CurrentSlideIndex, s.ActiveSetlistIndex);
+            int gc0 = GC.CollectionCount(0), gc2 = GC.CollectionCount(2), jit0 = (int)System.Runtime.JitInfo.GetCompiledMethodCount();
             double t0 = Perf.Ms;
             action();
-            if ((s.CurrentSlideIndex, s.ActiveSetlistIndex) == (slide, item)) empty++; // nic się nie zmieniło: bez statystyki
-            else Perf.KeyToFrame(op, "", t0);
+            double act = Perf.Ms - t0; // część synchroniczna: nasz kod + powiązania, przed układem i rysowaniem
+            if ((s.CurrentSlideIndex, s.ActiveSetlistIndex) == (slide, item)) { empty++; steps.Add($"{i + 1}: pusty"); }
+            else
+            {
+                Perf.KeyToFrame(op, "", t0);
+                await Task.Delay(1000);
+                // GC i JIT liczone do końca sekundy po kroku: obejmują też układ i klatkę
+                steps.Add($"{i + 1}: akcja {act:F0} ms, klatka {(Perf.LastKeyToFrame - act):F0} ms, razem {Perf.LastKeyToFrame:F0} ms, "
+                    + $"GC0 +{GC.CollectionCount(0) - gc0}, GC2 +{GC.CollectionCount(2) - gc2}, JIT +{System.Runtime.JitInfo.GetCompiledMethodCount() - jit0}");
+                continue;
+            }
             await Task.Delay(1000);
         }
         AppLog.Write("Perf", $"Kroki puste (bez zmiany slajdu i pozycji, pominięte w statystyce): {empty} z {n}");
+        foreach (var line in steps) AppLog.Write("Perf", "  krok " + line);
+    }
+
+    /// <summary>Spoczynek po starcie: CPU co 5 s, JIT i GC, oraz wątki, które najwięcej liczyły (z /proc/self/task) — co pracuje po pierwszej klatce.</summary>
+    private static async Task IdleAsync()
+    {
+        var p = Process.GetCurrentProcess();
+        var threads0 = ThreadTicks();
+        var windows = new List<string>();
+        for (int w = 0; w < 12; w++)
+        {
+            p.Refresh();
+            var cpu0 = p.TotalProcessorTime;
+            long jit0 = System.Runtime.JitInfo.GetCompiledMethodCount();
+            var jitT0 = System.Runtime.JitInfo.GetCompilationTime();
+            int gc0 = GC.CollectionCount(0), gc2 = GC.CollectionCount(2);
+            var sw = Stopwatch.StartNew();
+            await Task.Delay(5000);
+            p.Refresh();
+            windows.Add($"{w * 5,2}-{w * 5 + 5,2} s: CPU {(p.TotalProcessorTime - cpu0).TotalSeconds / sw.Elapsed.TotalSeconds * 100:F0}%, "
+                + $"JIT +{System.Runtime.JitInfo.GetCompiledMethodCount() - jit0} metod ({(System.Runtime.JitInfo.GetCompilationTime() - jitT0).TotalMilliseconds:F0} ms), "
+                + $"GC0 +{GC.CollectionCount(0) - gc0}, GC2 +{GC.CollectionCount(2) - gc2}");
+            if (w == 2) LogThreads("wątki 0-15 s spoczynku", threads0, threads0 = ThreadTicks());
+        }
+        LogThreads("wątki 15-60 s spoczynku", threads0, ThreadTicks());
+        foreach (var line in windows) AppLog.Write("Perf", "  spoczynek " + line);
+    }
+
+    // shortcut: tylko Linux (/proc) i tick = 10 ms (CLK_TCK 100, standard na x86-64); na Windows pusta lista
+    private static Dictionary<string, (string Name, long Ticks)> ThreadTicks()
+    {
+        var r = new Dictionary<string, (string, long)>();
+        if (!Directory.Exists("/proc/self/task")) return r;
+        foreach (var dir in Directory.EnumerateDirectories("/proc/self/task"))
+        {
+            try
+            {
+                string stat = File.ReadAllText(Path.Combine(dir, "stat"));
+                int close = stat.LastIndexOf(')');
+                string name = stat[(stat.IndexOf('(') + 1)..close];
+                var f = stat[(close + 2)..].Split(' '); // f[0] = pole 3 (stan); utime = pole 14, stime = pole 15
+                r[Path.GetFileName(dir)] = (name, long.Parse(f[11]) + long.Parse(f[12]));
+            }
+            catch (IOException) { } // wątek zdążył się zakończyć
+        }
+        return r;
+    }
+
+    private static void LogThreads(string label, Dictionary<string, (string Name, long Ticks)> a, Dictionary<string, (string Name, long Ticks)> b)
+    {
+        var top = b.Select(kv => (kv.Value.Name, Ms: (kv.Value.Ticks - (a.TryGetValue(kv.Key, out var o) ? o.Ticks : 0)) * 10))
+            .GroupBy(t => t.Name).Select(g => (Name: g.Key, Ms: g.Sum(t => t.Ms), N: g.Count()))
+            .Where(t => t.Ms > 0).OrderByDescending(t => t.Ms).Take(6);
+        AppLog.Write("Perf", $"  {label}: " + string.Join(", ", top.Select(t => $"{t.Name}{(t.N > 1 ? $" x{t.N}" : "")} {t.Ms} ms")));
     }
 
     private sealed class FrameHook { public Action<int>? Fn; public void Set(Action<int> f) => Fn = f; }

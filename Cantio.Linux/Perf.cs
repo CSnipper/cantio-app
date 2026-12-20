@@ -22,6 +22,9 @@ internal static class Perf
     /// <summary>Odbiornik czasów klawisz→klatka (ustawia scenariusz auto, żeby policzyć medianę/max fazy).</summary>
     public static List<double>? KeySink;
 
+    /// <summary>Ostatni zmierzony czas klawisz→klatka (ms), dla rozbicia kroku w scenariuszu auto.</summary>
+    public static double LastKeyToFrame;
+
     private static double StartOffset()
     {
         try { return Math.Max(0, (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds); }
@@ -54,6 +57,7 @@ internal static class Perf
         top.RequestAnimationFrame(_ =>
         {
             var d = Ms - t0;
+            LastKeyToFrame = d;
             KeySink?.Add(d);
             if (Auto) return; // scenariusz loguje zbiorczo
             AppLog.Write("Perf", $"{label}->klatka {d:F1} ms");
