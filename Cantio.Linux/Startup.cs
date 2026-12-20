@@ -139,7 +139,7 @@ internal static class Startup
             if (size.Width < 1 || size.Height < 1) size = window.ClientSize;
             if (size.Width < 1 || size.Height < 1) size = new Avalonia.Size(1920, 1080);
         }
-        var session = _session = new ProjectionSession(db, new AvaloniaTextMeasurer(), size.Width, size.Height);
+        var session = _session = new ProjectionSession(db, new AvaloniaTextMeasurer(), size.Width, size.Height, prefetch: true);
         canvas.Attach(session, db);
         if (_operator == null) canvas.Resized += s => { if (s.Width >= 1 && s.Height >= 1) session.Resize(s.Width, s.Height); };
         Running = true;

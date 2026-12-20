@@ -21,14 +21,16 @@ internal static class LinuxFonts
         if (canonical == null)
         {
             canonical = Fallback;
-            if (Warned.Add(name ?? ""))
+            bool first;
+            lock (Warned) first = Warned.Add(name ?? ""); // Resolve woła też budowa slajdów w tle
+            if (first)
                 AppLog.Write("Linux", $"Czcionka \"{name}\" nie jest wbudowana - używam {Fallback}.");
         }
         return new FontFamily($"avares://Cantio.Linux/Assets/Fonts#{canonical}");
     }
 }
 
-/// <summary>Miernik dla <see cref="SlideLayout"/>: ten sam <see cref="TextLayout"/>, którym potem rysujemy. Tylko wątek UI.</summary>
+/// <summary>Miernik dla <see cref="SlideLayout"/>: ten sam <see cref="TextLayout"/>, którym potem rysujemy. Bezstanowy, więc może liczyć też w tle (budowa slajdów z wyprzedzeniem).</summary>
 internal sealed class AvaloniaTextMeasurer : ITextMeasurer
 {
     public static TextLayout Layout(string text, string fontFamily, bool bold, double fontSize, double lineHeightMultiplier,
