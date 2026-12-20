@@ -336,6 +336,10 @@
                 <Border Grid.Row="1" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,0,0">
                     <ListBox x:Name="SetlistItems" AutomationProperties.AutomationId="SetlistItems" Classes="DarkListItemGold"
                              Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <!-- Zapas wierszy poza widokiem: bez niego przewinięcie do zaznaczenia za ekranem tworzyło wiersze od nowa (BRIX 126-222 ms na krok, z zapasem 1-2 ms) -->
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate><VirtualizingStackPanel CacheLength="2"/></ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="local:ItemRow">
                                 <Grid MinHeight="44" ColumnDefinitions="36,*,Auto" RowDefinitions="Auto,Auto">
