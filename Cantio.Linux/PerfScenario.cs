@@ -49,6 +49,7 @@ internal static class PerfScenario
             await PrepareAsync(op, s, db);
             WrapEvents(s);
             BenchSlides(s, db);
+            await BenchBackgroundAsync(s, db);
 
             // Spoczynek bez Samplera: łańcuch RequestAnimationFrame zawyżałby CPU (klatek nie liczymy, tylko CPU i RSS).
             await Phase(op, "spoczynek 60 s", async _ => await IdleAsync(), sample: false);
@@ -232,6 +233,42 @@ internal static class PerfScenario
                     + $"pomiarów tekstu {m.Calls} ({m.Calls / Math.Max(1, slides)} na slajd), czas pomiarów {m.Ms:F0} ms ({m.Ms / Math.Max(1, m.Calls):F2} ms/pomiar)"
                     + (cached ? $", wyniki identyczne z programem: {(same ? "tak" : "NIE")}" : $", razem {total:F0} ms"));
             }
+    }
+
+    /// <summary>
+    /// Czy pomiar tekstu Avalonii działa poza wątkiem UI: 3 wątki w tle i wątek UI budują te same pieśnie naraz (5 rund),
+    /// każdy wynik porównany z budową wzorcową na wątku UI (tekst i rozmiar czcionki co do bitu).
+    /// </summary>
+    private static async Task BenchBackgroundAsync(ProjectionSession s, DatabaseService db)
+    {
+        var display = db.GetSettings();
+        var songs = s.SetlistItems.Where(i => i.Song != null).Select(i => i.Song!).Take(8).ToList();
+        List<List<Slide>> BuildAll() => songs.Select(song =>
+            SongSlideBuilder.Build(song, display, null, s.SlideWidth, s.SlideHeight, new AvaloniaTextMeasurer()).Slides).ToList();
+        bool Same(List<List<Slide>> a, List<List<Slide>> b) => a.Count == b.Count && a.Zip(b).All(p =>
+            p.First.Count == p.Second.Count && p.First.Zip(p.Second).All(x => x.First.Text == x.Second.Text && x.First.FontSize == x.Second.FontSize));
+
+        var reference = BuildAll();
+        int diff = 0, errors = 0, runs = 0;
+        var bgMs = new List<double>();
+        for (int round = 0; round < 5; round++)
+        {
+            var tasks = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+            {
+                var sw = Stopwatch.StartNew();
+                var r = BuildAll();
+                return (r, sw.Elapsed.TotalMilliseconds);
+            })).ToList();
+            var ui = BuildAll(); // wątek UI liczy w tym samym czasie
+            runs++; if (!Same(reference, ui)) diff++;
+            foreach (var t in tasks)
+            {
+                try { var (r, ms) = await t; runs++; bgMs.Add(ms); if (!Same(reference, r)) diff++; }
+                catch (Exception ex) { errors++; AppLog.Write("Perf", $"Budowa w tle: wyjątek {ex.GetType().Name}: {ex.Message}"); }
+            }
+        }
+        AppLog.Write("Perf", $"Budowa w tle (3 wątki + UI naraz, 5 rund, {songs.Count} pieśni): budów {runs}, różnych od wzorca {diff}, wyjątków {errors}, "
+            + $"czas budowy w tle mediana {Median(bgMs):F0} ms, max {(bgMs.Count > 0 ? bgMs.Max() : 0):F0} ms");
     }
 
     /// <summary>
