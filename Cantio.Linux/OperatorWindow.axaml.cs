@@ -241,22 +241,16 @@ internal sealed partial class OperatorWindow : Window
         try
         {
             if (s.LoadedSetlistName != _lastLoadedName) { _lastLoadedName = s.LoadedSetlistName; SaveName.Text = _lastLoadedName; }
-            double t = Perf.Ms;
             Fill(SetlistItems, s.SetlistItems.Select((i, n) => ItemRowOf(i, n)).ToList());
-            t = Perf.Part("Sync: lista zestawu", t);
             SetlistItems.SelectedIndex = s.ActiveSetlistIndex;
-            t = Perf.Part("Sync: zaznaczenie zestawu", t);
             SetlistCount.Text = s.SetlistItems.Count.ToString();
             if (s.LoadedSetlistId != _metaId) { _metaId = s.LoadedSetlistId; Run(RefreshMetaAsync); }
             SlidesTitle.Text = s.Title;
-            t = Perf.Part("Sync: meta", t);
             Fill(Slides, s.Slides.Select(sl => SlideRowOf(sl, s.IsPsalm)).ToList());
-            t = Perf.Part("Sync: lista slajdów", t);
             // Złoty pasek = slajd NA PROJEKTORZE (sesja, P9), nie zaznaczenie; zmiana w miejscu, bez resetu przewijania
             if (Slides.ItemsSource is List<SlideRow> slideRows)
                 for (int i = 0; i < slideRows.Count; i++) slideRows[i].Projected = i == s.ProjectedSlideIndex;
             Slides.SelectedIndex = s.CurrentSlideIndex;
-            t = Perf.Part("Sync: zaznaczenie slajdu", t);
             bool off = s.ScreenBlanked;
             LiveState.Text = off ? "WYGASZONE" : "NA ŻYWO";
             LiveState.Foreground = off ? Res("Brush.TextMuted", Brushes.Gray) : Res("Brush.TextMain", Brushes.White);

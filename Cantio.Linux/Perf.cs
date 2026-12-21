@@ -25,16 +25,6 @@ internal static class Perf
     /// <summary>Ostatni zmierzony czas klawisz→klatka (ms), dla rozbicia kroku w scenariuszu auto.</summary>
     public static double LastKeyToFrame;
 
-    /// <summary>Czasy części metod okna w scenariuszu auto (zbiera <see cref="PerfScenario"/> przy kroku); poza scenariuszem nic nie robi.</summary>
-    public static readonly Dictionary<string, double> Parts = [];
-    public static double Part(string name, double t0)
-    {
-        if (!Auto) return 0;
-        double now = Ms;
-        Parts[name] = Parts.GetValueOrDefault(name) + (now - t0);
-        return now;
-    }
-
     private static double StartOffset()
     {
         try { return Math.Max(0, (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds); }
