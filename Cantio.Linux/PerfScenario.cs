@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Cantio.Helpers;
 using Cantio.Services;
@@ -46,6 +47,7 @@ internal static class PerfScenario
         try
         {
             AppLog.Write("Perf", "Scenariusz auto: start");
+            ApplyOff(op);
             await PrepareAsync(op, s, db);
             WrapEvents(s);
             BenchSlides(s, db);
@@ -102,6 +104,36 @@ internal static class PerfScenario
     }
 
     /// <summary>Zestaw testowy: min. 3 pozycje (dokłada pierwsze pieśni z największej kategorii) i jeden obrazek, jeśli jest plik w magazynie.</summary>
+    // shortcut: tymczasowe przełączniki do szukania kosztu rysowania (etap 5b), usunąć po decyzji o uproszczeniu.
+    // CANTIO_PERF_OFF=ikony,tekst,podglad - ikony i tekst w wierszach PIEŚNI (tekst przez Opacity 0, żeby wysokość wierszy została), podgląd 16:9.
+    private static void ApplyOff(OperatorWindow op)
+    {
+        var off = (Environment.GetEnvironmentVariable("CANTIO_PERF_OFF") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (off.Length == 0) return;
+        static Selector Rows(Func<Selector, Selector> leaf) => leaf(((Selector?)null).OfType<ListBox>().Class("RowsSong").Descendant());
+        foreach (var o in off)
+        {
+            switch (o)
+            {
+                case "ikony":
+                    op.Styles.Add(new Style(x => Rows(p => p.OfType<Avalonia.Controls.Shapes.Path>()))
+                        { Setters = { new Setter(Visual.IsVisibleProperty, false) } });
+                    break;
+                case "tekst":
+                    op.Styles.Add(new Style(x => Rows(p => p.OfType<TextBlock>()))
+                        { Setters = { new Setter(Visual.OpacityProperty, 0.0) } });
+                    break;
+                case "podglad":
+                    op.FindControl<Control>("Preview")!.IsVisible = false;
+                    break;
+                default:
+                    AppLog.Write("Perf", $"CANTIO_PERF_OFF: nieznane '{o}' (ikony|tekst|podglad)");
+                    continue;
+            }
+            AppLog.Write("Perf", $"CANTIO_PERF_OFF: wyłączone {o}");
+        }
+    }
+
     private static async Task PrepareAsync(OperatorWindow op, ProjectionSession s, DatabaseService db)
     {
         await op.PickLargestCategoryAsync();
