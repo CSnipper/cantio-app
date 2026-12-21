@@ -57,18 +57,24 @@ internal static class PerfScenario
             var sv = op.SongsBox.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
             double max = sv == null ? 0 : sv.Extent.Height - sv.Viewport.Height;
             AppLog.Write("Perf", $"Lista pieśni: {op.SongList.Count} pozycji, przewijalne {max:F0} px" + (max < 1 ? " (LISTA SIĘ NIE PRZEWIJA - faza bez ruchu)" : ""));
-            var sw = Stopwatch.StartNew();
-            await Phase(op, "przewijanie listy 30 s", async onFrame =>
+            // Dwa razy: pierwsze przewijanie po starcie zawiera jednorazową kompilację gorącego kodu w tle (.NET tier-up, ~15 s na BRIX-ie),
+            // drugie to stały koszt przewijania. Próg CPU dotyczy drugiego.
+            foreach (var label in new[] { "przewijanie listy 30 s (1. po starcie)", "przewijanie listy 30 s (2. rozgrzane)" })
             {
-                onFrame.Set(_ =>
+                var sw = Stopwatch.StartNew();
+                await Phase(op, label, async onFrame =>
                 {
-                    if (sv == null || max < 1) return;
-                    double x = sw.Elapsed.TotalSeconds * 600 % (2 * max); // 600 px/s tam i z powrotem
-                    sv.Offset = new Vector(0, x <= max ? x : 2 * max - x);
+                    onFrame.Set(_ =>
+                    {
+                        if (sv == null || max < 1) return;
+                        double x = sw.Elapsed.TotalSeconds * 600 % (2 * max); // 600 px/s tam i z powrotem
+                        sv.Offset = new Vector(0, x <= max ? x : 2 * max - x);
+                    });
+                    await Task.Delay(TimeSpan.FromSeconds(30));
                 });
-                await Task.Delay(TimeSpan.FromSeconds(30));
-            });
-            sv?.Offset = default;
+                sv?.Offset = default;
+                await Task.Delay(TimeSpan.FromSeconds(5)); // przerwa: kompilacja z 1. fazy nie wlicza się w 2.
+            }
 
             s.ShowSetlistItem(0);
             await Phase(op, "20 x następny slajd", async _ => await Repeat(op, s, 20, () => s.NextSlide(), atEnd: true));
