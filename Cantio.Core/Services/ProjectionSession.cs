@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Cantio.Helpers;
 using Cantio.Models;
 
@@ -29,8 +30,10 @@ public sealed record ProjectorFrame(string Text, double FontSize, string? Backgr
 /// drugi raz jest INNĄ pozycją (porównanie po referencji) i startuje od 0; ponowny wybór TEJ SAMEJ pozycji
 /// tekstowej wraca na slajd 0 (jak WPF). Start: ekran WYGASZONY, pierwsza pozycja zestawu wczytana.
 ///
-/// WĄTKI: wszystkie polecenia, zmiany rozmiaru i odczyty stanu na JEDNYM wątku (UI) — miernik (Avalonia) też
-/// jest wołany tylko tam; klasa niczego nie synchronizuje. <see cref="LoadSetlistAsync"/> wołaj z wątku UI
+/// WĄTKI: wszystkie polecenia, zmiany rozmiaru i odczyty stanu na JEDNYM wątku (UI). Wyjątek: przy włączonej
+/// budowie w tle (<c>prefetch</c>) jeden wątek roboczy naraz liczy slajdy pozycji z wyprzedzeniem — dostaje tylko
+/// niezmienne migawki zebrane na wątku UI i woła miernik, więc ten musi być bezpieczny wątkowo; do słownika
+/// wyników sięga pod <c>lock</c>, reszty stanu nie rusza. <see cref="LoadSetlistAsync"/> wołaj z wątku UI
 /// (kontynuacja po <c>await</c> wraca na kontekst synchronizacji wołającego). Zdarzenia lecą na tym samym
 /// wątku, PO ustawieniu pełnego stanu (kontroler Pilota czyta stan synchronicznie w handlerze), najpierw
 /// <see cref="SetlistStateChanged"/>, potem <see cref="SlideStateChanged"/>, na końcu <see cref="ProjectionChanged"/>.
@@ -65,12 +68,31 @@ public sealed class ProjectionSession : IPilotSetlistHost
 
     private bool _blanked = true;
     private ProjectorFrame? _frame;
+    private int _projectedIndex = -1;   // slajd NA PROJEKTORZE (nie zaznaczenie); _frame nie jest zerowany, więc osobne pole
 
     private bool _slideDirty, _setlistDirty, _projectionDirty;
 
-    public ProjectionSession(DatabaseService db, ITextMeasurer measurer, double slideWidth, double slideHeight)
+    // Budowa w tle: wynik ważny tylko przy tym samym źródle (Song po referencji / treść tekstu), lekcjonarzu,
+    // ustawieniach (JSON, porównanie wartościowe) i rozmiarze — czyli gdy ShowItem policzyłby to samo.
+    private sealed record Prefetched(object Source, string Lectionary, string Settings, double Width, double Height, List<Slide> Slides);
+    private sealed record Job(SetlistItem Item, Prefetched Key, List<Verse> Verses, bool PsalmLayout, double? FontOverride, bool FitVerse);
+
+    private readonly ITextMeasurer _measurer;
+    private readonly bool _prefetch;
+    private readonly object _lock = new();
+    private readonly Dictionary<SetlistItem, Prefetched> _ready = new(ReferenceEqualityComparer.Instance);
+    private HashSet<SetlistItem> _live = new(ReferenceEqualityComparer.Instance);
+    private Task _worker = Task.CompletedTask;
+    private int _plan;                   // numer planu; stary plan przerywa się między pozycjami
+    private bool _planDirty;
+    private DisplaySettings? _display;   // ustawienia z ostatniego SetSongSource / pozycji tekstowej: jeden odczyt bazy na przełączenie
+
+    /// <param name="prefetch">Budowa slajdów kolejnych pozycji w tle (miernik musi być bezpieczny wątkowo). Wyłączona = wszystko na bieżąco.</param>
+    public ProjectionSession(DatabaseService db, ITextMeasurer measurer, double slideWidth, double slideHeight, bool prefetch = false)
     {
         _db = db;
+        _measurer = measurer;
+        _prefetch = prefetch;
         _layout = new SlideLayout(measurer);
         _width = slideWidth;
         _height = slideHeight;
@@ -89,6 +111,13 @@ public sealed class ProjectionSession : IPilotSetlistHost
     /// </summary>
     public ProjectorFrame? Frame => _frame;
     public bool ScreenBlanked => _blanked;
+
+    /// <summary>
+    /// Indeks slajdu, który jest NA PROJEKTORZE (nie zaznaczenia): -1, gdy projektor pokazuje coś spoza listy
+    /// slajdów (obrazek-pozycja, pieśń z pierwszym slajdem tylko dla operatora, nic).
+    /// </summary>
+    public int ProjectedSlideIndex => _projectedIndex;
+    public bool IsPsalm => _psalm;
     public double SlideWidth => _width;
     public double SlideHeight => _height;
 
@@ -101,6 +130,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         if (slideWidth == _width && slideHeight == _height) return;
         _width = slideWidth;
         _height = slideHeight;
+        _planDirty = true;
         if (_hasSlideSource) RebuildKeepingAnchor();
         Flush();
     }
@@ -114,7 +144,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _lectionary = LectionaryFilter.Normalize(await _db.GetSettingAsync("lectionary"));
         var fresh = _loadedSongId is int id ? await _db.GetSongWithVersesAsync(id) : null;
         if (_hasSlideSource) RebuildKeepingAnchor(fresh != null ? () => SetSongSource(fresh) : null);
-        _projectionDirty = true;
+        _projectionDirty = _planDirty = true;
         Flush();
     }
 
@@ -139,8 +169,24 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _title = "";
         _slides = [];
         _index = -1;
-        _slideDirty = _setlistDirty = true;
+        _projectedIndex = -1;
+        _slideDirty = _setlistDirty = _planDirty = true;
         if (_items.Count > 0) ShowItem(_items[0], goToLast: false);
+        Flush();
+        return true;
+    }
+
+    /// <summary>
+    /// Dopisuje pozycje zapisanego zestawu na koniec bieżącego (jak WPF <c>AppendSetlistFromSearchAsync</c>).
+    /// Tożsamość wczytanego zestawu bez zmian, baza nietknięta. false = brak takiego zestawu.
+    /// </summary>
+    public async Task<bool> AppendSetlistAsync(int setlistId)
+    {
+        var full = await _db.GetSetlistWithItemsAsync(setlistId);
+        if (full == null) return false;
+        _items.AddRange(full.Items);
+        Renumber();
+        _setlistDirty = _planDirty = true;
         Flush();
         return true;
     }
@@ -279,7 +325,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _items.RemoveAt(index);
         if (ReferenceEquals(_active, item)) _active = null;
         Renumber();
-        _setlistDirty = true;
+        _setlistDirty = _planDirty = true;
         Flush();
     }
 
@@ -290,7 +336,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _items.RemoveAt(from);
         _items.Insert(to, item);
         Renumber();
-        _setlistDirty = true;
+        _setlistDirty = _planDirty = true;
         Flush();
     }
 
@@ -301,7 +347,8 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _setlistName = "";
         _items.Clear();
         _active = null;
-        _setlistDirty = true;
+        _projectedIndex = -1;
+        _setlistDirty = _planDirty = true;
         Flush();
     }
 
@@ -323,6 +370,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         {
             edited.CustomTitle = resolvedTitle;
             edited.CustomText = content;
+            _planDirty = true;
             if (ReferenceEquals(_active, edited)) ShowItem(edited, goToLast: false);
             Flush();
             return;
@@ -363,12 +411,13 @@ public sealed class ProjectionSession : IPilotSetlistHost
                 _items.Remove(item);
                 if (ReferenceEquals(_active, item)) _active = null;
             }
-            if (removed.Count > 0) { Renumber(); _setlistDirty = true; Flush(); }
+            if (removed.Count > 0) { Renumber(); _setlistDirty = _planDirty = true; Flush(); }
             return;
         }
         var fresh = await _db.GetSongWithVersesAsync(songId);
         if (fresh == null) return;
         foreach (var item in _items.Where(i => i.SongId == songId)) item.Song = fresh;
+        _planDirty = true;
         if (_loadedSongId == songId) { RebuildKeepingAnchor(() => SetSongSource(fresh)); Flush(); }
     }
 
@@ -379,7 +428,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         int idx = afterActive && _active != null ? _items.IndexOf(_active) : -1;
         if (idx >= 0) _items.Insert(idx + 1, item); else _items.Add(item);
         Renumber();
-        _setlistDirty = true;
+        _setlistDirty = _planDirty = true;
     }
 
     private void Renumber()
@@ -390,7 +439,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
     /// <summary>Źródło slajdów = pieśń: tytuł, zwrotki w kolejności grania, psalm, rozmiar sztywny.</summary>
     private void SetSongSource(Song song)
     {
-        var display = _db.GetSettings();
+        var display = _display = _db.GetSettings();
         _loadedSongId = song.Id;
         _fontOverride = song.FontSizeOverride;
         _fitVerse = song.FitVerseOnSlide;
@@ -407,8 +456,17 @@ public sealed class ProjectionSession : IPilotSetlistHost
         var anchor = prev >= 0 && prev < _slides.Count
             ? (_slides[prev].VerseIndex, _slides[prev].PartIndex)
             : (VerseIndex: -1, PartIndex: 0);
+        var projAnchor = _projectedIndex >= 0 && _projectedIndex < _slides.Count
+            ? (_slides[_projectedIndex].VerseIndex, _slides[_projectedIndex].PartIndex)
+            : (VerseIndex: -1, PartIndex: 0);
+        int prevProjected = _projectedIndex;
         reload?.Invoke();
         BuildSlidesNow();
+        // slajd z projektora szukany kotwicą; nie ma go albo teraz byłby tylko dla operatora → -1
+        _projectedIndex = prevProjected < 0 ? -1 : SlideAnchor.Resolve(projAnchor.Item1, projAnchor.Item2, prevProjected,
+            _slides.Select(s => (s.VerseIndex, s.PartIndex)).ToList());
+        if (_projectedIndex >= 0 && SlideProjection.Classify(_slides[_projectedIndex], _psalm) == ProjectorAction.OperatorOnly)
+            _projectedIndex = -1;
         int restored = SlideAnchor.Resolve(anchor.Item1, anchor.Item2, prev,
             _slides.Select(s => (s.VerseIndex, s.PartIndex)).ToList());
         _index = -1; // wymuś wypchnięcie (nowe obiekty Slide)
@@ -432,6 +490,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         {
             case ProjectorAction.Image:
                 _frame = ImageFrame(slide.ImagePath!);
+                _projectedIndex = index;
                 _projectionDirty = true;
                 break;
             case ProjectorAction.Text:
@@ -439,6 +498,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
                     SlideText.StripFormatTags(slide.Text), slide.FontSize,
                     string.IsNullOrEmpty(slide.BackgroundImagePath) ? null : ImageStorage.Resolve(slide.BackgroundImagePath),
                     null);
+                _projectedIndex = index;
                 _projectionDirty = true;
                 break;
             // OperatorOnly: projektor trzyma poprzedni slajd
@@ -472,6 +532,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
             _fitVerse = false;
             _title = "";
             _frame = ImageFrame(item.ImagePath!);
+            _projectedIndex = -1;
             _slideDirty = _projectionDirty = true;
             return;
         }
@@ -485,7 +546,8 @@ public sealed class ProjectionSession : IPilotSetlistHost
             _title = item.CustomTitle ?? string.Empty;
             _psalm = false; _psalmLayout = false;
             _verses = SongSlideBuilder.TextToVerses(item.CustomText);
-            LoadSlides(goToLast, restore: -1);
+            _display = _prefetch ? _db.GetSettings() : null;
+            LoadSlides(goToLast, restore: -1, item.CustomText ?? string.Empty, item);
             return;
         }
         if (!item.SongId.HasValue) return;
@@ -498,7 +560,7 @@ public sealed class ProjectionSession : IPilotSetlistHost
         if (song == null) return; // pieśń usunięta z bazy: jak WPF — zostaje poprzednia zawartość
 
         SetSongSource(song);
-        LoadSlides(goToLast, restore);
+        LoadSlides(goToLast, restore, song, item);
     }
 
     private void Activate(SetlistItem item)
@@ -508,11 +570,12 @@ public sealed class ProjectionSession : IPilotSetlistHost
         _setlistDirty = true;
     }
 
-    private void LoadSlides(bool goToLast, int restore)
+    private void LoadSlides(bool goToLast, int restore, object? source = null, SetlistItem? item = null)
     {
         _hasSlideSource = true;
-        BuildSlidesNow();
+        if (!TakePrefetched(item, source)) BuildSlidesNow();
         _index = -1;
+        _projectedIndex = -1; // pierwszy slajd tylko dla operatora: projektor trzyma klatkę poprzedniej pieśni
         _slideDirty = true;
         if (_slides.Count == 0) return;
         SetIndex(restore >= 0 ? Math.Min(restore, _slides.Count - 1) : goToLast ? _slides.Count - 1 : 0);
@@ -521,8 +584,104 @@ public sealed class ProjectionSession : IPilotSetlistHost
     private void BuildSlidesNow()
         => _slides = SongSlideBuilder.BuildSlides(_verses, _psalmLayout, _fontOverride, _db.GetSettings(), _width, _height, _layout, _fitVerse);
 
+    // ─── Budowa w tle ─────────────────────────────────────────────────────────
+
+    /// <summary>Źródło slajdów pozycji: Song (po referencji) albo treść tekstu; null = obrazek / pieśń usunięta z bazy.</summary>
+    private static object? SourceOf(SetlistItem item)
+        => item.IsImageItem ? null : item.IsTextItem ? item.CustomText ?? string.Empty : item.SongId.HasValue ? item.Song : null;
+
+    private static bool SameSource(object a, object b) => a is string sa ? b is string sb && sa == sb : ReferenceEquals(a, b);
+
+    // Poprawność klucza zakłada, że Song nie jest mutowany w miejscu (Pilot podmienia cały obiekt, zob. OnSongEditedAsync).
+    private bool Matches(Prefetched p, object source, string settingsJson)
+        => SameInputs(p, new Prefetched(source, _lectionary, settingsJson, _width, _height, []));
+
+    /// <summary>Gotowe slajdy z tła, jeśli dane wejściowe są dokładnie te, które policzyłby <see cref="BuildSlidesNow"/>; inaczej false (budowa na bieżąco).</summary>
+    private bool TakePrefetched(SetlistItem? item, object? source)
+    {
+        if (!_prefetch || item == null || source == null) return false;
+        try
+        {
+            var json = JsonSerializer.Serialize(_display ?? _db.GetSettings());
+            lock (_lock)
+            {
+                if (_ready.TryGetValue(item, out var p) && Matches(p, source, json))
+                {
+                    _slides = p.Slides; // Slide'y nikt po budowie nie zmienia, więc ta sama lista może iść dalej
+                    return true;
+                }
+            }
+        }
+        catch (Exception ex) { AppLog.Write("Projekcja", $"Odczyt gotowych slajdów nie powiódł się: {ex.Message}"); }
+        _planDirty = true; // chybienie: zaplanuj od nowa
+        return false;
+    }
+
+    /// <summary>
+    /// Planuje budowę brakujących/nieaktualnych pozycji tekstowych i pieśni: najpierw za aktywną, potem dalsze,
+    /// potem wcześniejsze. Migawki liczone tu (wątek UI); jeden wątek roboczy naraz.
+    /// </summary>
+    private void Prefetch()
+    {
+        _planDirty = false;
+        try { PlanPrefetch(); }
+        catch (Exception ex) { AppLog.Write("Projekcja", $"Planowanie budowy w tle nie powiodło się: {ex.Message}"); }
+    }
+
+    private void PlanPrefetch()
+    {
+        var live = new HashSet<SetlistItem>(_items, ReferenceEqualityComparer.Instance);
+        var display = _db.GetSettings();
+        var json = JsonSerializer.Serialize(display);
+        int active = _active != null ? _items.IndexOf(_active) : -1;
+        var order = Enumerable.Range(active + 1, _items.Count - active - 1).Concat(Enumerable.Range(0, active + 1).Reverse());
+        double w = _width, h = _height;
+        var jobs = new List<Job>();
+        lock (_lock)
+        {
+            _live = live;
+            foreach (var k in _ready.Keys.Where(k => !live.Contains(k)).ToList()) _ready.Remove(k);
+            foreach (int i in order)
+            {
+                var item = _items[i];
+                if (SourceOf(item) is not { } src || (_ready.TryGetValue(item, out var p) && Matches(p, src, json))) continue;
+                var key = new Prefetched(src, _lectionary, json, w, h, []);
+                jobs.Add(item.IsTextItem
+                    ? new Job(item, key, SongSlideBuilder.TextToVerses(item.CustomText), false, null, false)
+                    : new Job(item, key, SongSlideBuilder.OrderVerses(item.Song!, _lectionary), SongSlideBuilder.PsalmLayout(item.Song!, display),
+                        item.Song!.FontSizeOverride, item.Song.FitVerseOnSlide));
+            }
+        }
+        int plan = ++_plan;
+        if (jobs.Count == 0) return;
+        var prev = _worker;
+        _worker = Task.Run(async () =>
+        {
+            await prev.ConfigureAwait(false);
+            var layout = new SlideLayout(_measurer);
+            foreach (var j in jobs)
+            {
+                if (plan != Volatile.Read(ref _plan)) return; // nowy plan zna aktualny stan
+                lock (_lock) { if (_ready.TryGetValue(j.Item, out var p) && SameInputs(p, j.Key)) continue; }
+                try
+                {
+                    var slides = SongSlideBuilder.BuildSlides(j.Verses, j.PsalmLayout, j.FontOverride, display, j.Key.Width, j.Key.Height, layout, j.FitVerse);
+                    lock (_lock) { if (_live.Contains(j.Item)) _ready[j.Item] = j.Key with { Slides = slides }; }
+                }
+                catch (Exception ex) { AppLog.Write("Projekcja", $"Budowa slajdów w tle nie powiodła się: {ex.Message}"); }
+            }
+        });
+    }
+
+    private static bool SameInputs(Prefetched a, Prefetched b)
+        => SameSource(a.Source, b.Source) && a.Lectionary == b.Lectionary && a.Settings == b.Settings && a.Width == b.Width && a.Height == b.Height;
+
+    /// <summary>Czeka, aż tło skończy zaplanowaną pracę (dla testów).</summary>
+    public Task WaitForPrefetchAsync() => _worker;
+
     private void Flush()
     {
+        if (_prefetch && _planDirty) Prefetch();
         bool setlist = _setlistDirty, slide = _slideDirty, projection = _projectionDirty;
         _setlistDirty = _slideDirty = _projectionDirty = false;
         if (setlist) SetlistStateChanged?.Invoke();

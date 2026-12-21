@@ -29,6 +29,7 @@ internal static class Startup
     private static Window? _window;
     private static OperatorWindow? _operator;   // null = tryb serwerowy; komunikaty i PIN idą wtedy na ekran projekcji (D4)
     private static ProjectionSession? _session;
+    private static OperatorHost? _host;         // przypinanie z okna operatora (D11); ustawiany w StartServerAsync
     private static RemoteControlServer? _server;
     private static string _notice = "";
     private static string _pin = "";
@@ -138,7 +139,7 @@ internal static class Startup
             if (size.Width < 1 || size.Height < 1) size = window.ClientSize;
             if (size.Width < 1 || size.Height < 1) size = new Avalonia.Size(1920, 1080);
         }
-        var session = _session = new ProjectionSession(db, new AvaloniaTextMeasurer(), size.Width, size.Height);
+        var session = _session = new ProjectionSession(db, new AvaloniaTextMeasurer(), size.Width, size.Height, prefetch: true);
         canvas.Attach(session, db);
         if (_operator == null) canvas.Resized += s => { if (s.Width >= 1 && s.Height >= 1) session.Resize(s.Width, s.Height); };
         Running = true;
@@ -157,8 +158,15 @@ internal static class Startup
             AddNotice($"Nie ma zestawu o id {setlistId} (last_setlist_id).");
         }
         else AppLog.Write("Linux", $"Zestaw {setlistId} \"{session.LoadedSetlistName}\": {session.SetlistItems.Count} pozycji, {session.Slides.Count} slajdów pierwszej");
-        if (_operator != null) await _operator.AttachAsync(session, db);
+        if (_operator != null) await _operator.AttachAsync(session, db, _host);
+        Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
+        if (Perf.Auto)
+        {
+            if (!Program.MeasurementCopy) AppLog.Write("Perf", "CANTIO_PERF=auto pominięte – tylko na kopii w katalogu pomiar (--db <katalog>/pomiar/cantio.db).");
+            else if (_operator != null) _ = PerfScenario.RunAsync(_operator, session, db);
+            else AppLog.Write("Perf", "CANTIO_PERF=auto działa tylko w trybie desktop - pominięto.");
+        }
     }
 
     private static async Task StartServerAsync(DatabaseService db, ProjectionSession session)
@@ -201,18 +209,13 @@ internal static class Startup
             if (broadcast) _ = server.BroadcastJsonAsync(PilotPinWeek.BuildCelebrationsJson(captions));
             if (broadcast && _operator is { } op) await Dispatcher.UIThread.InvokeAsync(op.ReloadPinnedAsync);   // lista zestawów w oknie operatora (wątek UI)
         }
+        // Jedna ścieżka przypinania dla Pilota (PinNextWeek) i okna operatora (D11/P6).
+        var host = _host = new OperatorHost(db, server, ReloadPinnedAsync);
         var callbacks = new PilotHostCallbacks
         {
             ApplyExternalPin = (_, _) => ReloadPinnedAsync(broadcast: true),
             SetlistDeleted   = id => { session.DetachSetlist(id); return ReloadPinnedAsync(broadcast: true); },
-            PinNextWeek      = async () =>
-            {
-                var result = await PilotPinWeek.RunAsync(db, DateOnly.FromDateTime(DateTime.Today), await PilotPinWeek.DioceseAsync(db));
-                foreach (var id in result.ChangedIds.Concat(result.AlsoBroadcastIds))
-                    _ = server.BroadcastJsonAsync(PilotSetlistPin.BuildPinnedJson(id, true, result.WeeklyIds.Contains(id)));
-                await ReloadPinnedAsync(broadcast: true);
-                return result;
-            },
+            PinNextWeek      = host.PinNextWeekAsync,
             // Linux: projekcja otwarta = ekran niewygaszony; wygaszenie zastępuje „zdjęcie z ekranu".
             Status = () => new PilotStatusInfo(
                 Version:          PilotStatus.AppVersion(),

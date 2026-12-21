@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -36,6 +37,8 @@ internal sealed class App : Application
                 window.Cursor = new Cursor(StandardCursorType.None);
             }
 
+            Perf.Mark("Avalonia gotowa");
+            Perf.Hook(window, "projekcja");
             if (AppMode.Current == AppModeKind.Dual)
             {
                 StartDesktop(desktop, window, canvas);
@@ -60,14 +63,44 @@ internal sealed class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    /// <summary>Słownik motywu z ui_theme + style okna operatora. Błąd ładowania motywu = Obsidian, błąd stylów = log (program działa dalej).</summary>
+    private void LoadOperatorLook()
+    {
+        const string root = "avares://Cantio.Linux/";
+        ResourceInclude Load(string name)
+        {
+            var inc = new ResourceInclude(new Uri(root)) { Source = new Uri($"{root}Themes/{name}.axaml") };
+            _ = inc.Loaded; // wymusza wczytanie teraz, żeby błąd wypadł tutaj, a nie przy pierwszym oknie
+            return inc;
+        }
+        try
+        {
+            ResourceInclude theme;
+            try { theme = Load(Program.UiTheme); }
+            catch (Exception ex)
+            {
+                AppLog.Write("Linux", $"Motyw {Program.UiTheme} nie załadował się ({ex.Message}) - Obsidian.");
+                theme = Load("Obsidian");
+            }
+            Resources.MergedDictionaries.Add(theme);
+            var styles = new StyleInclude(new Uri(root)) { Source = new Uri($"{root}OperatorStyles.axaml") };
+            _ = styles.Loaded;
+            Styles.Add(styles);
+            AppLog.Write("Linux", $"Załadowano motyw {Program.UiTheme} i style okna operatora.");
+        }
+        catch (Exception ex) { AppLog.Write("Linux", $"Ładowanie motywu/stylów okna operatora nie powiodło się: {ex}"); }
+    }
+
     /// <summary>Tryb desktop (D2): motyw Fluent tylko tu; operator = okno główne (zamknięcie = koniec programu), projekcja osobnym oknem.</summary>
     private void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop, Window projection, ProjectionCanvas canvas)
     {
         RequestedThemeVariant = ThemeVariant.Dark;
         Styles.Add(new FluentTheme());
         Resources["SystemAccentColor"] = Color.Parse("#c9a84c");
+        LoadOperatorLook();
 
         var op = new OperatorWindow { Exit = code => desktop.Shutdown(code) };
+        Perf.Hook(op, "operator");
         desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
         desktop.MainWindow = op;
         projection.ShowActivated = false;

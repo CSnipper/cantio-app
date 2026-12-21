@@ -1,0 +1,569 @@
+<!-- Okno operatora (tryb desktop) = pasek górny i zakładka WYŚWIETLANIE z Cantio/MainWindow.xaml (l.643-2960), bez ViewModelu:
+     wartości i stany ustawia kod (OperatorWindow.axaml.cs) ze zdarzeń ProjectionSession. Style i kolory: OperatorStyles.axaml + Themes/*.axaml.
+     Krok 3a: pasek górny + siatka 4 kolumn; 3b: szablony wierszy list, TYDZIEŃ/STAŁE; 3c: nakładki (Overlay na końcu, nie Popup - P3) i pętla.
+     Elementy "Wkrótce" = IsEnabled=False + ToolTip (Q2). -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Cantio.Linux"
+        x:Class="Cantio.Linux.OperatorWindow"
+        Title="Cantio"
+        Background="{DynamicResource Brush.BgApp}"
+        Foreground="{DynamicResource Brush.TextMain}"
+        FontFamily="{DynamicResource BodyFont}"
+        FontSize="12">
+
+    <Window.Resources>
+        <!-- Kafelek przypiętego zestawu (TYDZIEŃ / STAŁE): klik = wczytaj, ✕ = odepnij; drugi wiersz = obchód dnia (nie część nazwy) -->
+        <DataTemplate x:Key="PinTile" x:DataType="local:PinRow">
+            <Grid Margin="0,0,0,4" ColumnDefinitions="*,Auto">
+                <Button Grid.Column="0" AutomationProperties.AutomationId="PinLoad" Classes="PinnedSetBtn" Click="OnPinLoadClick" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ToolTip.Tip="{Binding Name}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Celebration}" IsVisible="{Binding HasCelebration}" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="1" AutomationProperties.AutomationId="PinUnpin" Classes="OutlineBtn" Click="OnPinUnpinClick" VerticalAlignment="Stretch" Margin="3,0,0,0" Padding="5,0" FontSize="11" ToolTip.Tip="Odepnij">
+                    <Path Classes="Icon" Width="10" Height="10" Data="{DynamicResource Icon.Close}"/>
+                </Button>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid" RowDefinitions="56,*,Auto" Focusable="True">
+
+        <!-- ===== PASEK GÓRNY (56 px) ===== -->
+        <Border Grid.Row="0" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                <!-- Logo: tylko napis (cantio.ico nie ma odpowiednika rastra w zasobach Linuksa; ikona do dołożenia) -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0">
+                    <TextBlock Text="Cantio" FontFamily="{DynamicResource HeaderFont}" FontSize="40" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- Zegar, kropka okresu, dzień liturgiczny, okres · rok, ▾ formularze, Psalm, notatka -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtClock" FontFamily="{DynamicResource HeaderFont}" FontSize="34" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextMain}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <Ellipse x:Name="LitSeasonDot" Width="10" Height="10" Fill="#3d8b40" VerticalAlignment="Center" Margin="0,2,8,0"/>
+                    <StackPanel VerticalAlignment="Center" MaxWidth="300">
+                        <TextBlock x:Name="TxtLitDay" FontFamily="{DynamicResource HeaderFont}" FontSize="17" FontWeight="Medium"
+                                   Foreground="{DynamicResource Brush.Accent}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="TxtLitSeason" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" Margin="0,-2,0,0"/>
+                    </StackPanel>
+                    <Button x:Name="BtnLitFormularies" AutomationProperties.AutomationId="BtnLitFormularies" Classes="OutlineBtn" IsVisible="False"
+                            Padding="6,1" Margin="8,0,0,0" FontSize="14" VerticalAlignment="Center">
+                        <Path Classes="IconFill" Data="{DynamicResource Icon.ChevronDown}"/>
+                    </Button>
+                    <Button x:Name="Psalm" AutomationProperties.AutomationId="Psalm" Classes="OutlineBtn" Content="Psalm" IsVisible="False"
+                            ToolTip.Tip="Dodaj psalm responsoryjny dnia do zestawu"
+                            Padding="6,1" Margin="8,0,0,0" FontSize="14" VerticalAlignment="Center"/>
+                    <Button x:Name="BtnOperatorNote" AutomationProperties.AutomationId="BtnOperatorNote" Classes="SmallIconBtn NoteBtn"
+                            ToolTip.Tip="Notatka — krótka wiadomość dla innych organistów" Padding="8,4" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Path Classes="Icon" Data="{DynamicResource Icon.Note}"/>
+                    </Button>
+                </StackPanel>
+
+                <!-- Zakładki: WYŚWIETLANIE aktywna, reszta "Wkrótce" (Q2) -->
+                <Viewbox Grid.Column="2" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="TabShow" Classes="TabBtnActive" Height="56">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabDisplay}"/>
+                                <TextBlock Text="WYŚWIETLANIE" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabSettings}"/>
+                                <TextBlock Text="USTAWIENIA" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="TabBtn" Height="56" BorderThickness="1,0,1,1" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabAppearance}"/>
+                                <TextBlock Text="WYGLĄD" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabAbout}"/>
+                                <TextBlock Text="O PROGRAMIE" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="TabBtn" Height="56" BorderThickness="1,0,1,1" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabSupport}"/>
+                                <TextBlock Text="WESPRZYJ" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Viewbox>
+
+                <!-- ✕ okna: nakładka "Zamknąć okno operatora?" (Q14). ⎯ celowo nie ma: Openbox bez paska zadań (P7). -->
+                <Button x:Name="BtnClose" Grid.Column="3" AutomationProperties.AutomationId="BtnWinClose" Classes="TabBtn" Height="56" MinWidth="60" Padding="0"
+                        ToolTip.Tip="Zamknij">
+                    <Path Classes="Icon" Width="14" Height="14" Data="{DynamicResource Icon.Close}"/>
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- ===== ZAKŁADKA WYŚWIETLANIE: 4 kolumny (włączane po AttachAsync) ===== -->
+        <Grid x:Name="Body" Grid.Row="1" IsEnabled="False">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280*" MinWidth="280"/>
+                <ColumnDefinition Width="514*" MinWidth="514"/>
+                <ColumnDefinition Width="150"/>
+                <ColumnDefinition Width="320*" MinWidth="320"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Kolumna 0: ZWROTKI -->
+            <Grid Grid.Column="0" Background="{DynamicResource Brush.BgApp}" RowDefinitions="Auto,*">
+                <Border Grid.Row="0" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="0,0,1,1" Padding="14,11,14,8">
+                    <StackPanel>
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Grid.Column="0" Text="ZWROTKI" FontFamily="{DynamicResource HeaderFont}" FontSize="20" FontWeight="Light"
+                                       Foreground="{DynamicResource Brush.Accent}" Margin="0,0,16,0"/>
+                            <TextBlock x:Name="SlidesTitle" Grid.Column="1" Foreground="{DynamicResource Brush.TextMain}" FontSize="20" FontWeight="Light"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <TextBlock Text="Klawisze 1–0: przejdź do zwrotki  ·  przy >10: 1 lub 2 + drugi klawisz"
+                                   Foreground="{DynamicResource Brush.TextMuted}" FontSize="14" Margin="4,10,4,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+                <!-- Focusable=False i bez nawigacji kierunkowej jak WPF: strzałki zostają dla sesji (D6) -->
+                <ListBox x:Name="Slides" AutomationProperties.AutomationId="Slides" Grid.Row="1" Classes="DarkListItem RowsSlide" Focusable="False"
+                         Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="local:SlideRow">
+                            <Grid MinHeight="64" ColumnDefinitions="40,*" Opacity="{Binding RowOpacity}">
+                                <!-- kolory przez style (wartość lokalna wygrywałaby z klasą) -->
+                                <Grid.Styles>
+                                    <Style Selector="TextBlock.lbl"><Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/></Style>
+                                    <Style Selector="TextBlock.lbl.priv"><Setter Property="Foreground" Value="#4aad6f"/></Style>
+                                    <Style Selector="Border.bar"><Setter Property="BorderBrush" Value="Transparent"/></Style>
+                                    <Style Selector="Border.bar.proj"><Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/></Style>
+                                </Grid.Styles>
+                                <Border Grid.Column="0" Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
+                                    <TextBlock Classes="lbl" Text="{Binding Label}" Classes.priv="{Binding Private}" FontFamily="{DynamicResource BodyFont}" FontSize="20"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="{Binding Text}" IsVisible="{Binding IsText}" FontSize="20" LineHeight="24"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" Margin="14,12,12,12"/>
+                                <TextBlock Grid.Column="1" Text="{Binding ImageName}" IsVisible="{Binding IsImage}" FontSize="18" FontStyle="Italic"
+                                           Foreground="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" Margin="14,12,12,12"/>
+                                <!-- Złoty lewy pasek = slajd NA PROJEKTORZE (sesja, nie zaznaczenie; P9) -->
+                                <Border Classes="bar" Grid.ColumnSpan="2" Classes.proj="{Binding Projected}" BorderThickness="3,0,0,0" IsHitTestVisible="False"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+
+            <!-- Kolumna 1: KATEGORIE | PIEŚNI, pod nimi podgląd 16:9 i sterowanie -->
+            <Grid Grid.Column="1" Background="{DynamicResource Brush.BgApp}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="160*" MinWidth="160"/>
+                    <ColumnDefinition Width="354*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- KATEGORIE -->
+                <Grid Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,*">
+                    <Border Grid.Row="0" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="0,0,1,1" Padding="10,3">
+                        <Grid>
+                            <TextBlock Text="KATEGORIE" FontFamily="{DynamicResource HeaderFont}" FontSize="20" FontWeight="Light"
+                                       Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center"/>
+                            <Button Classes="OutlineBtn" Content="Edytuj" HorizontalAlignment="Right" Padding="8,4" FontSize="14"
+                                    IsEnabled="False" ToolTip.Tip="Wkrótce"/>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Row="1" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
+                        <ListBox x:Name="Categories" AutomationProperties.AutomationId="Categories" Classes="DarkListItemGold RowsCategory" Focusable="False"
+                                 Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                    </Border>
+                </Grid>
+
+                <!-- PIEŚNI -->
+                <Grid Grid.Row="0" Grid.Column="1" MinHeight="150" RowDefinitions="Auto,Auto,*">
+                    <Border Grid.Row="0" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="0,0,1,1" Padding="10,3">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+                            <TextBlock Grid.Column="0" Text="PIEŚNI" FontFamily="{DynamicResource HeaderFont}" FontSize="20" FontWeight="Light"
+                                       Foreground="{DynamicResource Brush.Accent}"/>
+                            <TextBlock x:Name="SongsCategory" Grid.Column="1" Foreground="{DynamicResource Brush.TextMuted}" FontSize="14" Margin="10,7"
+                                       VerticalAlignment="Center" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                            <Button x:Name="SortNumber" AutomationProperties.AutomationId="SortNumber" Grid.Column="2" Classes="OutlineBtn" Content="1-9"
+                                    Padding="6,4" Margin="0,0,4,0" FontSize="12" ToolTip.Tip="Sortuj według numeru"/>
+                            <Button x:Name="SortAlpha" AutomationProperties.AutomationId="SortAlpha" Grid.Column="3" Classes="OutlineBtn" Content="A-Z"
+                                    Padding="6,4" Margin="0,0,6,0" FontSize="12" ToolTip.Tip="Sortuj alfabetycznie"/>
+                            <Button x:Name="BtnRecentSongs" AutomationProperties.AutomationId="BtnRecentSongs" Grid.Column="4" Classes="OutlineBtn" Padding="7,4" Margin="0,0,6,0" FontSize="14"
+                                    ToolTip.Tip="Ostatnio wyświetlane">
+                                <Path Classes="Icon" Data="{DynamicResource Icon.Recent}"/>
+                            </Button>
+                            <Button Grid.Column="5" Classes="GoldBtn" Content="NOWA PIEŚŃ" Padding="8,4"
+                                    IsEnabled="False" ToolTip.Tip="Wkrótce"/>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Row="1" Background="{DynamicResource Brush.BgPanel}">
+                        <Grid ColumnDefinitions="Auto,*,80">
+                            <TextBlock Grid.Column="0" Text="Szukaj:" Foreground="{DynamicResource Brush.TextMuted}" FontSize="14"
+                                       IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                            <TextBox x:Name="SearchTitle" AutomationProperties.AutomationId="SearchTitle" Grid.Column="1" Classes="SearchBox"
+                                     Padding="4" PlaceholderText="tytuł pieśni"/>
+                            <TextBox x:Name="SearchNumber" AutomationProperties.AutomationId="SearchNumber" Grid.Column="2" Classes="SearchBox"
+                                     Padding="4" Margin="4,0,0,0" PlaceholderText="numer"/>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
+                        <ListBox x:Name="Songs" AutomationProperties.AutomationId="Songs" Classes="DarkListItem RowsSong"
+                                 Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="local:SongRow">
+                                    <Grid ColumnDefinitions="36,*,32,38">
+                                        <Button Grid.Column="0" AutomationProperties.AutomationId="ShowSong" Classes="RowIconBtn" Click="OnSongShowClick"
+                                                ToolTip.Tip="Pokaż na ekranie" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Path Classes="Icon" Width="16" Height="16" Data="{DynamicResource Icon.Eye}"/>
+                                        </Button>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,12,0,12">
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" FontSize="22"/>
+                                            <TextBlock Text="{Binding Category}" IsVisible="{Binding ShowCategory}" FontSize="13" Margin="0,1,0,0"
+                                                       Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Classes="RowIconBtn RowEdit" IsEnabled="False" ToolTip.Tip="Wkrótce"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Path Classes="Icon" Width="18" Height="18" Data="{DynamicResource Icon.Pencil}"/>
+                                        </Button>
+                                        <Button Grid.Column="3" AutomationProperties.AutomationId="AddSong" Classes="RowAddBtn" Click="OnSongAddClick"
+                                                Width="40" Height="40" ToolTip.Tip="Dodaj do zestawu" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Path Classes="Icon" Width="20" Height="20" Data="{DynamicResource Icon.Plus}"/>
+                                        </Button>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                </Grid>
+
+                <!-- Podgląd 16:9 (wysokość z szerokości, kod okna) + sterowanie -->
+                <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" RowDefinitions="Auto,Auto">
+                    <Border x:Name="PreviewHost" Grid.Row="0" Background="Black" BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="0,1,0,1" ClipToBounds="True">
+                        <Viewbox Stretch="Uniform">
+                            <local:ProjectionCanvas x:Name="Preview" Width="1920" Height="1080"/>
+                        </Viewbox>
+                    </Border>
+                    <!-- Ramka NA ŻYWO (znika przy wygaszeniu) i znaczek; po wygaszeniu znaczek mówi WYGASZONE (stan z 5a, UIA: LiveState) -->
+                    <!-- Domyślnie ukryte: widoczność i tekst ustawia tylko Sync() (przed AttachAsync i przy braku bazy nie ma "NA ŻYWO") -->
+                    <Border x:Name="LiveFrame" Grid.Row="0" IsVisible="False" IsHitTestVisible="False" BorderBrush="{DynamicResource Brush.StatusLive}" BorderThickness="3"/>
+                    <Border x:Name="LiveBadge" Grid.Row="0" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,3,3,0" Padding="6,1" Background="{DynamicResource Brush.StatusLive}">
+                        <TextBlock x:Name="LiveState" AutomationProperties.AutomationId="LiveState" Text="NA ŻYWO" FontSize="12" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.TextMain}"/>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="{DynamicResource Brush.BgPanel}" Padding="6">
+                        <Grid ColumnDefinitions="*,2*,*,*">
+                            <Button x:Name="PrevSlide" AutomationProperties.AutomationId="PrevSlide" Grid.Column="0" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch">
+                                <Path Classes="IconFill" Width="24" Height="24" Data="{DynamicResource Icon.Prev}"/>
+                            </Button>
+                            <Button x:Name="Toggle" AutomationProperties.AutomationId="Toggle" Grid.Column="1" Classes="BlankBtn" Margin="6,0,0,0" Height="48"
+                                    HorizontalAlignment="Stretch" Content="WYGAŚ"/>
+                            <Button x:Name="NextSlide" AutomationProperties.AutomationId="NextSlide" Grid.Column="2" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch">
+                                <Path Classes="IconFill" Width="24" Height="24" Data="{DynamicResource Icon.Next}"/>
+                            </Button>
+                            <Button x:Name="BtnLoop" AutomationProperties.AutomationId="BtnLoop" Grid.Column="3" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch" IsEnabled="False"
+                                    ToolTip.Tip="Pętla slajdów — automatyczne przewijanie w kółko (dowolna akcja operatora przerywa)">
+                                <Path Classes="Icon" Width="24" Height="24" Data="{DynamicResource Icon.Loop}"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- Kolumna 2: TYDZIEŃ / STAŁE (listy i przypinanie: 3b/3c) -->
+            <Border Grid.Column="2" Background="{DynamicResource Brush.BgApp}" BorderBrush="{DynamicResource Brush.Border}"
+                    BorderThickness="1,1,0,1" Padding="6,8">
+                <Grid RowDefinitions="Auto,Auto,*">
+                    <StackPanel Grid.Row="0">
+                        <TextBlock HorizontalAlignment="Center" Text="TYDZIEŃ" FontFamily="{DynamicResource HeaderFont}" FontWeight="Light" FontSize="20"
+                                   Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,6"/>
+                        <ItemsControl x:Name="PinnedWeekly" AutomationProperties.AutomationId="PinnedWeekly" ItemTemplate="{StaticResource PinTile}"/>
+                        <Button x:Name="PinWeek" AutomationProperties.AutomationId="PinWeek" Classes="OutlineBtn" Margin="0,8,0,0" Padding="6,5" MinHeight="44" FontSize="16"
+                                HorizontalAlignment="Stretch" IsEnabled="False">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <Path Classes="Icon" Margin="0,0,4,0" VerticalAlignment="Center" Data="{DynamicResource Icon.Pin}"/>
+                                <TextBlock Grid.Column="1" Text="Przypnij tydzień" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" HorizontalAlignment="Center" Text="STAŁE" FontFamily="{DynamicResource HeaderFont}" FontWeight="Light" FontSize="20"
+                               Foreground="{DynamicResource Brush.Accent}" Margin="0,10,0,6"/>
+                    <DockPanel Grid.Row="2">
+                        <Button x:Name="BtnPinPermanent" AutomationProperties.AutomationId="BtnPinPermanent" DockPanel.Dock="Bottom" Classes="OutlineBtn" Margin="0,8,0,0" Padding="6,5" MinHeight="44" FontSize="16" HorizontalAlignment="Stretch">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <Path Classes="Icon" Margin="0,0,4,0" VerticalAlignment="Center" Data="{DynamicResource Icon.Pin}"/>
+                                <TextBlock Grid.Column="1" Text="Przypnij stały" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+                        <ScrollViewer Classes="SlimScrollViewer" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="PinnedPermanent" AutomationProperties.AutomationId="PinnedPermanent" ItemTemplate="{StaticResource PinTile}"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Grid>
+            </Border>
+
+            <!-- Kolumna 3: ZESTAW -->
+            <Grid Grid.Column="3" Background="{DynamicResource Brush.BgApp}" ClipToBounds="True" RowDefinitions="Auto,*,Auto,Auto">
+                <Border Grid.Row="0" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1,0,0,1" Padding="12,8">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                        <TextBlock Grid.Column="0" Text="ZESTAW" FontFamily="{DynamicResource HeaderFont}" FontSize="20" FontWeight="Light"
+                                   Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <Border Grid.Column="1" Background="{DynamicResource Brush.BgSelected}" Padding="8,2" VerticalAlignment="Center">
+                            <TextBlock x:Name="SetlistCount" AutomationProperties.AutomationId="SetlistCount" Text="0" Foreground="{DynamicResource Brush.TextMuted}" FontSize="10"/>
+                        </Border>
+                        <Button x:Name="BtnOpenSetlist" AutomationProperties.AutomationId="BtnOpenSetlist" Grid.Column="3" Classes="SmallIconBtn" Content="⊞ Otwórz" Background="{DynamicResource Brush.BgSelected}"
+                                FontSize="13" Padding="10,5" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="1" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,0,0">
+                    <ListBox x:Name="SetlistItems" AutomationProperties.AutomationId="SetlistItems" Classes="DarkListItemGold"
+                             Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <!-- Zapas wierszy poza widokiem: bez niego przewinięcie do zaznaczenia za ekranem tworzyło wiersze od nowa (BRIX 126-222 ms na krok, z zapasem 1-2 ms) -->
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate><VirtualizingStackPanel CacheLength="2"/></ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:ItemRow">
+                                <Grid MinHeight="44" ColumnDefinitions="36,*,Auto" RowDefinitions="Auto,Auto">
+                                    <Button Grid.Column="0" AutomationProperties.AutomationId="ShowItem" Classes="RowIconBtn" Click="OnItemShowClick"
+                                            Width="30" Height="30" ToolTip.Tip="Pokaż na ekranie" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Path Classes="Icon" Width="16" Height="16" Data="{DynamicResource Icon.Eye}"/>
+                                    </Button>
+                                    <Grid Grid.Column="1">
+                                        <TextBlock Text="{Binding Title}" IsVisible="{Binding IsSong}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                   HorizontalAlignment="Stretch" FontSize="20" Padding="10"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0" IsVisible="{Binding IsText}">
+                                            <Path Classes="Icon" Stroke="{DynamicResource Brush.Accent}" Width="16" Height="16" Margin="0,0,8,0"
+                                                  Data="{DynamicResource Icon.Note}"/>
+                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontSize="20" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0" IsVisible="{Binding IsImage}">
+                                            <Path Classes="Icon" Width="22" Height="22" Margin="0,0,8,0" IsVisible="{Binding NoThumb}" Data="{DynamicResource Icon.Image}"/>
+                                            <Image Source="{Binding Thumb}" Width="48" Height="32" Stretch="Uniform" Margin="0,0,8,0" IsVisible="{Binding HasThumb}"/>
+                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontSize="18" Foreground="{DynamicResource Brush.TextMuted}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <!-- Akcje tylko na zaznaczonym wierszu (ukryte, by tytuł dostał ich szerokość) -->
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                                                IsVisible="{Binding $parent[ListBoxItem].IsSelected}">
+                                        <Button Classes="RowIconBtn" IsEnabled="False" ToolTip.Tip="Wkrótce" Width="36" Height="36" IsVisible="{Binding !IsImage}">
+                                            <Path Classes="Icon" Width="16" Height="16" Data="{DynamicResource Icon.Pencil}"/>
+                                        </Button>
+                                        <Button Classes="RowIconBtn" IsEnabled="False" ToolTip.Tip="Wkrótce" Width="36" Height="36" IsVisible="{Binding IsSong}">
+                                            <Path Classes="Icon" Width="15" Height="15" Data="{DynamicResource Icon.OpenEditor}"/>
+                                        </Button>
+                                        <Button AutomationProperties.AutomationId="RemoveItem" Classes="RowIconBtn RowRemove" Click="OnItemRemoveClick"
+                                                Width="36" Height="36" ToolTip.Tip="Usuń z zestawu">
+                                            <Path Classes="Icon" Width="14" Height="14" Data="{DynamicResource Icon.Close}"/>
+                                        </Button>
+                                    </StackPanel>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Notes}" IsVisible="{Binding HasNotes}"
+                                               FontSize="10" Foreground="{DynamicResource Brush.TextDim}" Margin="10,0,0,4" TextWrapping="Wrap"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+
+                <Border Grid.Row="2" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1,1,0,0" Padding="6">
+                    <Grid ColumnDefinitions="*,*,*,*,*,*">
+                        <Button x:Name="MoveTop" AutomationProperties.AutomationId="MoveTop" Grid.Column="0" Classes="SmallIconBtn" Height="36" HorizontalAlignment="Stretch" ToolTip.Tip="Przesuń na górę">
+                            <Path Classes="Icon" Data="{DynamicResource Icon.MoveTop}"/>
+                        </Button>
+                        <Button x:Name="MoveUp" AutomationProperties.AutomationId="MoveUp" Grid.Column="1" Classes="SmallIconBtn" Height="36" HorizontalAlignment="Stretch" ToolTip.Tip="Wyżej">
+                            <Path Classes="IconFill" Data="{DynamicResource Icon.MoveUp}"/>
+                        </Button>
+                        <Button x:Name="MoveDown" AutomationProperties.AutomationId="MoveDown" Grid.Column="2" Classes="SmallIconBtn" Height="36" HorizontalAlignment="Stretch" ToolTip.Tip="Niżej">
+                            <Path Classes="IconFill" Data="{DynamicResource Icon.MoveDown}"/>
+                        </Button>
+                        <Button x:Name="MoveBottom" AutomationProperties.AutomationId="MoveBottom" Grid.Column="3" Classes="SmallIconBtn" Height="36" HorizontalAlignment="Stretch" ToolTip.Tip="Przesuń na dół">
+                            <Path Classes="Icon" Data="{DynamicResource Icon.MoveBottom}"/>
+                        </Button>
+                        <Button Grid.Column="4" Classes="SmallIconBtn" Height="36" HorizontalAlignment="Stretch" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                            <Path Classes="Icon" Data="{DynamicResource Icon.Image}"/>
+                        </Button>
+                        <Button Grid.Column="5" Classes="SmallIconBtn" Height="36" HorizontalAlignment="Stretch" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                            <Path Classes="Icon" Data="{DynamicResource Icon.Note}"/>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="3" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1,1,0,0" Padding="8">
+                    <Grid RowDefinitions="Auto,Auto,Auto,Auto">
+                        <Button Grid.Row="0" Classes="GoldBtn" Content="Zarządzanie grupami" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                Padding="8,6" Height="34" Margin="0,0,0,4" IsEnabled="False" ToolTip.Tip="Wkrótce"/>
+                        <Grid Grid.Row="1" Margin="0,0,0,2">
+                            <ComboBox Classes="DarkCombo" HorizontalAlignment="Stretch" FontSize="16" Height="34" IsEnabled="False" ToolTip.Tip="Wkrótce"/>
+                            <!-- Grupa wczytanego zestawu (wybór grupy poza zakresem: Non-goal); bez grupy napis zastępczy -->
+                            <TextBlock x:Name="GroupText" Text="Grupa (opcjonalnie)" Foreground="{DynamicResource Brush.TextDim}" FontSize="16" Margin="10,0,0,0"
+                                       IsHitTestVisible="False" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                        <TextBox x:Name="SaveName" AutomationProperties.AutomationId="SaveName" Grid.Row="2" Classes="DarkTextBox"
+                                 FontSize="18" Padding="3" Height="34" Margin="0,0,0,6" PlaceholderText="Nazwa zestawu (opcjonalna)..."/>
+                        <Grid Grid.Row="3" ColumnDefinitions="*,Auto,*">
+                            <Button x:Name="SaveSetlist" AutomationProperties.AutomationId="SaveSetlist" Grid.Column="0" Classes="OutlineBtn" Margin="0,0,7,0" Padding="6,5" MinHeight="44" FontSize="14"
+                                    HorizontalAlignment="Stretch">
+                                <TextBlock Text="ZAPISZ ZESTAW" TextWrapping="Wrap" TextAlignment="Center"/>
+                            </Button>
+                            <Button x:Name="PinSetlist" AutomationProperties.AutomationId="PinSetlist" Grid.Column="1" Classes="OutlineBtn" Margin="0,0,7,0" Padding="6,5" MinHeight="44" FontSize="14"
+                                    IsEnabled="False">
+                                <TextBlock x:Name="PinSetlistText" Text="PRZYPNIJ" TextWrapping="Wrap" TextAlignment="Center"/>
+                            </Button>
+                            <Button x:Name="ClearSetlist" AutomationProperties.AutomationId="ClearSetlist" Grid.Column="2" Classes="RedBtn" Padding="6,5" MinHeight="44" FontSize="14"
+                                    HorizontalAlignment="Stretch">
+                                <TextBlock Text="WYCZYŚĆ ZESTAW" TextWrapping="Wrap" TextAlignment="Center"/>
+                            </Button>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ===== Pasek stanu z 5a (w WPF go nie ma): komunikat po lewej, adres Pilota i PIN po prawej ===== -->
+        <Border Grid.Row="2" Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="0,1,0,0" Padding="12,4">
+            <DockPanel>
+                <TextBlock x:Name="PilotInfo" AutomationProperties.AutomationId="PilotInfo" DockPanel.Dock="Right" Foreground="{DynamicResource Brush.Accent}"
+                           FontWeight="Bold" Margin="16,0,0,0"/>
+                <TextBlock x:Name="StatusMessage" AutomationProperties.AutomationId="StatusMessage" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== NAKŁADKI (3c, P3): panele na wierzchu okna, NIE Popup/Flyout (osobny TopLevel gubiłby klawisze). Jedna naraz;
+             Scrim łapie klik poza panelem (jak StaysOpen=False w WPF). Pozycję i widoczność ustawia kod (OpenOverlay). ===== -->
+        <Grid x:Name="Overlay" Grid.RowSpan="3" IsVisible="False">
+            <Border x:Name="Scrim" Background="Transparent"/>
+
+            <!-- ▾ formularze dnia (WPF LitPopup) -->
+            <Border x:Name="PanelLit" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Padding="8" MinWidth="280" MaxWidth="420">
+                <ItemsControl x:Name="LitFormItems">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:LitFormRow">
+                            <Button AutomationProperties.AutomationId="LitFormItem" Classes="OutlineBtn" Content="{Binding Label}" Click="OnLitFormClick"
+                                    Margin="0,0,0,4" Padding="10,6" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" FontSize="14"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+
+            <!-- 📝 notatka dla zmienników (WPF: popup 320 px, pole 140 px; zapis przy zamknięciu) -->
+            <Border x:Name="PanelNote" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Padding="10" Width="320">
+                <StackPanel>
+                    <TextBlock Text="Notatka dla zmienników" FontFamily="{DynamicResource HeaderFont}" FontSize="16" FontWeight="Medium"
+                               Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,8"/>
+                    <TextBox x:Name="NoteText" MaxLength="4000" AutomationProperties.AutomationId="NoteText" Classes="DarkTextBox" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalAlignment="Top" Height="140" FontSize="14" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 🕘 ostatnio wyświetlane (WPF: 10 pieśni, klik = pokaż) -->
+            <Border x:Name="PanelRecent" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Background="{DynamicResource Brush.BgPanel}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Padding="8" MinWidth="312" MaxWidth="456">
+                <StackPanel>
+                    <TextBlock AutomationProperties.AutomationId="RecentTitle" Text="Ostatnio wyświetlane" FontFamily="{DynamicResource HeaderFont}" FontSize="16" FontWeight="Medium"
+                               Foreground="{DynamicResource Brush.Accent}" Margin="2,0,0,8"/>
+                    <ItemsControl x:Name="RecentItems">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="local:RecentRow">
+                                <Button AutomationProperties.AutomationId="RecentItem" Classes="OutlineBtn" Click="OnRecentClick" Margin="0,0,0,4" Padding="10,6"
+                                        HorizontalContentAlignment="Left" HorizontalAlignment="Stretch">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontSize="22" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Category}" FontSize="13" FontFamily="{DynamicResource BodyFont}" FontWeight="Normal"
+                                                   Foreground="{DynamicResource Brush.TextDim}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="RecentEmpty" Text="Brak ostatnio wyświetlanych pieśni." IsVisible="False"
+                               Foreground="{DynamicResource Brush.TextMuted}" FontSize="13" Margin="2,2,0,2"/>
+                </StackPanel>
+            </Border>
+
+            <!-- „Przypnij stały": szukaj i przypnij (WPF PinPickerPopup 300 px, nad przyciskiem) -->
+            <Border x:Name="PanelPin" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Width="300" MaxHeight="400">
+                <Grid Margin="8" RowDefinitions="Auto,*">
+                    <TextBox x:Name="PinSearch" AutomationProperties.AutomationId="PinSearch" Grid.Row="0" Classes="DarkTextBox" FontSize="15" Padding="8,6" Margin="0,0,0,6"
+                             PlaceholderText="Szukaj zestawu…"/>
+                    <ListBox x:Name="PinList" AutomationProperties.AutomationId="PinList" Grid.Row="1" Classes="DarkListItem" Background="Transparent" BorderThickness="0"
+                             MaxHeight="340" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:SetlistRow">
+                                <Button AutomationProperties.AutomationId="PinItem" Classes="OutlineBtn" Content="{Binding Name}" Click="OnPinPickClick" Padding="6,6"
+                                        HorizontalContentAlignment="Left" HorizontalAlignment="Stretch"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- ⊞ Otwórz zestaw: szukaj, Otwórz / Dołącz / ✕ (Wkrótce) / 📌 (WPF SetlistSearchPopup 340 px) -->
+            <Border x:Name="PanelOpen" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Background="{DynamicResource Brush.BgPanelHover}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Width="340" MaxHeight="400">
+                <Grid Margin="8" RowDefinitions="Auto,*">
+                    <TextBox x:Name="OpenSearch" AutomationProperties.AutomationId="OpenSearch" Grid.Row="0" Classes="DarkTextBox" FontSize="15" Padding="8,6" Margin="0,0,0,6"
+                             PlaceholderText="Szukaj zestawu…"/>
+                    <ListBox x:Name="OpenList" AutomationProperties.AutomationId="OpenList" Grid.Row="1" Classes="DarkListItem" Background="Transparent" BorderThickness="0"
+                             MaxHeight="340" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:SetlistRow">
+                                <Grid Margin="4" ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <TextBlock Text="{Binding Name}" FontSize="15" Foreground="{DynamicResource Brush.TextMain}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Group}" IsVisible="{Binding HasGroup}" FontSize="11" Foreground="{DynamicResource Brush.TextMuted}"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" AutomationProperties.AutomationId="OpenItem" Classes="OvBtn" Content="Otwórz" Margin="0,0,4,0" Click="OnOpenLoadClick"/>
+                                    <Button Grid.Column="2" AutomationProperties.AutomationId="AppendItem" Classes="OvBtn" Content="Dołącz" Margin="0,0,4,0" Click="OnOpenAppendClick"/>
+                                    <Button Grid.Column="3" AutomationProperties.AutomationId="DeleteItem" Classes="OvBtn del" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                                        <Path Classes="Icon" Width="10" Height="10" Data="{DynamicResource Icon.Close}"/>
+                                    </Button>
+                                    <Button Grid.Column="4" AutomationProperties.AutomationId="PinOpenItem" Classes="OvBtn pin" Margin="4,0,0,0" ToolTip.Tip="Przypnij zestaw" Click="OnOpenPinClick">
+                                        <Path Classes="Icon" Width="12" Height="12" Data="{DynamicResource Icon.Pin}"/>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- Okno Tak/Nie: „Zamknąć okno operatora?" (Q14, domyślnie Nie) i „Nadpisać zestaw" (WPF ConfirmOverwriteWindow). Enter nigdy nie zatwierdza (P3). -->
+            <Border x:Name="PanelDialog" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource Brush.BgApp}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" Width="400" Padding="20,16">
+                <StackPanel>
+                    <TextBlock x:Name="DialogText" AutomationProperties.AutomationId="DialogText" FontSize="15" TextWrapping="Wrap" MinHeight="60" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                        <Button x:Name="DialogNo" AutomationProperties.AutomationId="DialogNo" Classes="DlgBtn" Content="Nie" Width="70" Margin="0,0,8,0" Click="OnDialogNoClick"/>
+                        <Button x:Name="DialogNew" AutomationProperties.AutomationId="DialogNew" Classes="DlgBtn" Content="Dodaj nowy" Width="110" Margin="0,0,8,0" Click="OnDialogNewClick"/>
+                        <Button x:Name="DialogYes" AutomationProperties.AutomationId="DialogYes" Classes="DlgBtn" Content="Tak" Width="70" Click="OnDialogYesClick"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
