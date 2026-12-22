@@ -476,7 +476,12 @@ internal sealed partial class OperatorWindow : Window
     public void HandleProjectionKey(KeyEventArgs e) => e.Handled = HandleKey(e, fromProjection: true);
 
     /// <summary>Ctrl+Q i aktualizacja: kod "stop"; otwarta notatka zapisana przed końcem programu.</summary>
-    public void Stop() => Run(async () => { CloseOverlay(); await NoteSavedAsync(); Exit(Startup.StopExitCode); });
+    public void Stop() => Run(async () =>
+    {
+        // Wyjście także po błędzie zapisu: inaczej aktualizacja zostałaby z `oczekuje` i działającym programem.
+        try { CloseOverlay(); await NoteSavedAsync(); }
+        finally { Exit(Startup.StopExitCode); }
+    });
 
     // ─── aktualizacja z pendrive'a (6a): pytanie, komunikaty w nakładce i osobne pole paska stanu ──────────
 

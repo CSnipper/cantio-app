@@ -37,7 +37,7 @@ internal static class Startup
     private static Timer? _retryTimer;
     private static readonly HashSet<System.Net.WebSockets.WebSocket> Connected = [];
     // Serwer wstaje przed UsbUpdater: komendy update_* z tego okna czekają, zamiast ginąć w ciszy.
-    private static readonly TaskCompletionSource<IPilotUpdateHost> UpdateHost = new();
+    private static readonly TaskCompletionSource<IPilotUpdateHost?> UpdateHost = new();
 
     public static async Task RunAsync(Window window, ProjectionCanvas canvas, OperatorWindow? op = null)
     {
@@ -52,6 +52,7 @@ internal static class Startup
             AppLog.Write("Linux", $"BŁĄD STARTU: {ex}");
             Fail($"Błąd startu: {ex.Message}");
         }
+        finally { UpdateHost.TrySetResult(null); }   // start urwany przed UsbUpdater: komendy update_* nie czekają w pamięci
     }
 
     private static void AddNotice(string text)
@@ -171,7 +172,7 @@ internal static class Startup
         Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
         // Aktualizacja z pendrive'a (6a) i komunikat o powrocie do starej wersji: dopiero po udanym starcie.
-        if (UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window) is { } updater) UpdateHost.TrySetResult(updater);
+        UpdateHost.TrySetResult(UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window));
         if (Perf.Auto)
         {
             if (!Program.MeasurementCopy) AppLog.Write("Perf", "CANTIO_PERF=auto pominięte – tylko na kopii w katalogu pomiar (--db <katalog>/pomiar/cantio.db).");

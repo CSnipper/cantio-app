@@ -99,8 +99,8 @@ internal sealed class UsbUpdater : IPilotUpdateHost
 
     private void ReadFailedInstall()
     {
-        if (_lastResult?.Result != "rolled_back" && _markers.ReadFailedInstall() is { } failed)
-            _lastResult = new(failed.ToString(), "install_failed", Current: _current.ToString());
+        if (_markers.FailedInstallAtStart(_current) is { } failed)
+            _lastResult ??= new(failed.ToString(), "install_failed", Current: _current.ToString());
     }
 
     /// <summary>Serwer: komunikat na ekranie projekcji na 10 s (nowszy komunikat go nie traci).</summary>

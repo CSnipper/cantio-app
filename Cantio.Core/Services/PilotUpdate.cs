@@ -51,6 +51,8 @@ public static class PilotUpdate
     public const long MaxPackageBytes = 200L * 1024 * 1024;
     public const int MaxSignatureChars = 1024;
     public static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan MaxUploadTime = TimeSpan.FromMinutes(15);   // kapiące kawałki nie trzymają blokady bez końca
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(2);
 
     public static bool IsCommand(string? type)
         => type is InfoCommand or PutBeginCommand or PutChunkCommand or PutEndCommand or CancelCommand;
@@ -118,7 +120,7 @@ public static class PilotUpdate
             public required FileStream File;
             public int Received;
             public long Bytes;
-            public DateTime LastTouch;
+            public DateTime LastTouch, Started;
         }
 
         private readonly UpdateMarkers _markers;
@@ -130,6 +132,9 @@ public static class PilotUpdate
         /// <summary>Zegar i kontrola miejsca do podmiany w testach.</summary>
         public Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
         public Func<string, long, bool> HasSpace { get; set; } = UpdatePackage.HasSpace;
+
+        /// <summary>Ack dla <c>update_cancel</c> - <c>failed/cancelled</c> idzie dopiero po nim.</summary>
+        internal Task CancelAck { get; set; } = Task.CompletedTask;
 
         /// <summary>Wersja czekająca na wygaszenie ekranu.</summary>
         public Version? Pending { get; private set; }
@@ -146,7 +151,7 @@ public static class PilotUpdate
 
         public void Dispose() => _timer.Dispose();
 
-        public void Tick() => Drop(u => UtcNow() - u.LastTouch >= UploadTimeout);
+        public void Tick() => Drop(u => UtcNow() - u.LastTouch >= UploadTimeout || UtcNow() - u.Started >= MaxUploadTime);
 
         public void DropOwner(object owner) => Drop(u => ReferenceEquals(u.Owner, owner));
 
@@ -174,24 +179,31 @@ public static class PilotUpdate
         {
             lock (_lock)
             {
+                (string?, string?) Refuse(string reason)
+                {
+                    try { _markers.DiscardStaging(); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    { AppLog.Write("Aktualizacja", "Sprzątanie wysyłki: " + e.Message); }
+                    return (null, reason);
+                }
                 try
                 {
                     var path = _markers.CreateStaging();
-                    if (!HasSpace(Path.GetDirectoryName(path)!, 3 * size)) return (null, "no_space");
+                    if (!HasSpace(Path.GetDirectoryName(path)!, 3 * size)) return Refuse("no_space");
                     File.WriteAllText(path + ".sig", signature);
                     var id = Guid.NewGuid().ToString("N");
                     _upload = new Upload
                     {
                         Owner = owner, Host = host, Id = id, Path = path, Version = version, Size = size, Total = total,
                         File = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 0),
-                        LastTouch = UtcNow(),
+                        LastTouch = UtcNow(), Started = UtcNow(),
                     };
                     return (id, null);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     AppLog.Write("Aktualizacja", "Wysyłka z Pilota: " + e.Message);
-                    return (null, "write_failed");
+                    return Refuse("write_failed");
                 }
             }
         }
@@ -318,20 +330,23 @@ public static class PilotUpdate
                         await reply(PilotStatus.BuildAckJson(PutEndCommand, false, ("uploadId", id), ("reason", reason)));
                         break;
                     }
-                    // Ack przed `verifying`; jego utrata (rozłączenie) nie zatrzymuje instalacji.
-                    var sent = Safe(() => reply(PilotStatus.BuildAckJson(PutEndCommand, true, ("uploadId", id))));
+                    // Ack zakończony przed `verifying` (serwer nie serializuje wysyłek na gnieździe); jego utrata nie zatrzymuje instalacji.
+                    await Within(() => reply(PilotStatus.BuildAckJson(PutEndCommand, true, ("uploadId", id))));
                     store.Install = RunInstallAsync(version!, path, store, leased!, broadcast);
-                    await sent;
                     break;
                 }
 
                 case CancelCommand:
                 {
                     var cts = store.TakeWaiting();
-                    var sent = Safe(() => reply(cts != null
+                    var sent = Within(() => reply(cts != null
                         ? PilotStatus.BuildAckJson(CancelCommand)
                         : PilotStatus.BuildAckJson(CancelCommand, false, ("reason", "nothing_pending"))));
-                    cts?.Cancel();   // po wysłaniu acka: `failed/cancelled` idzie za nim
+                    if (cts != null)
+                    {
+                        store.CancelAck = sent;
+                        cts.Cancel();   // od razu, żeby wygaszenie nie zdążyło; broadcast czeka na CancelAck
+                    }
                     await sent;
                     break;
                 }
@@ -364,7 +379,10 @@ public static class PilotUpdate
         Func<string, Task> broadcast)
     {
         using var cts = new CancellationTokenSource();
-        Task Failed(string reason, string message) => broadcast(BuildProgressJson(version, "failed", reason, message));
+        // Zawieszony klient nie może wstrzymać instalacji ani Release.
+        Task Progress(string stage, string? reason = null, string? message = null)
+            => Within(() => broadcast(BuildProgressJson(version, stage, reason, message)));
+        Task Failed(string reason, string message) => Progress("failed", reason, message);
         async Task GiveUp(string reason, string message)
         {
             host.Discard();
@@ -374,7 +392,7 @@ public static class PilotUpdate
 
         try
         {
-            await broadcast(BuildProgressJson(version, "verifying"));
+            await Progress("verifying");
             var result = await Task.Run(() => host.Prepare(path, version));
             if (!result.IsOk)
             {
@@ -394,19 +412,23 @@ public static class PilotUpdate
                     if (!announced)
                     {
                         announced = true;
-                        await broadcast(BuildProgressJson(version, "waiting_blank"));
+                        await Progress("waiting_blank");
                         host.ShowWaiting(version);
                     }
                     bool blank = await host.WaitForBlankAsync(cts.Token);
-                    if (!store.StopWaiting(cts.Token) || !blank) { await GiveUp("cancelled", "Anulowano aktualizację."); return; }
+                    if (!store.StopWaiting(cts.Token) || !blank)
+                    {
+                        await store.CancelAck;
+                        await GiveUp("cancelled", "Anulowano aktualizację.");
+                        return;
+                    }
                     continue;
                 }
                 if (await host.TryWritePendingAsync(version)) break;
                 if (host.NothingShown) { await GiveUp("busy", "Minipc jest zajęty — aktualizacja przerwana."); return; }
             }
 
-            // Terminalny; zawieszony klient nie może wstrzymać instalacji.
-            await Task.WhenAny(broadcast(BuildProgressJson(version, "installing")), Task.Delay(TimeSpan.FromSeconds(2)));
+            await Progress("installing");   // terminalny
             await host.ExitAsync();
         }
         catch (Exception e)
@@ -420,10 +442,15 @@ public static class PilotUpdate
         }
     }
 
-    private static async Task Safe(Func<Task> send)
+    /// <summary>Wysłanie z limitem czasu; błąd tylko w logu.</summary>
+    private static Task Within(Func<Task> send)
     {
-        try { await send(); }
-        catch (Exception e) { AppLog.Write("Aktualizacja", $"Wysłanie do Pilota: {e.Message}"); }
+        async Task Safe()
+        {
+            try { await send(); }
+            catch (Exception e) { AppLog.Write("Aktualizacja", $"Wysłanie do Pilota: {e.Message}"); }
+        }
+        return Task.WhenAny(Safe(), Task.Delay(SendTimeout));
     }
 
     private static string? Str(JsonElement el, string name)

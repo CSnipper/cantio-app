@@ -113,6 +113,17 @@ public sealed class UpdateMarkers(string dataDir)
         { AppLog.Write("Aktualizacja", "Znacznik 'nieudana': " + e.Message); return null; }
     }
 
+    /// <summary>Przy starcie: <c>nieudana</c> z wersją ≤ bieżącej jest nieaktualna (usuwana); zwraca tylko nowszą.</summary>
+    public Version? FailedInstallAtStart(Version current)
+    {
+        if (ReadFailedInstall() is not { } failed) return null;
+        if (UpdatePackage.CompareVersions(failed, current) > 0) return failed;
+        try { File.Delete(Path.Combine(Dir, "nieudana")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { AppLog.Write("Aktualizacja", "Znacznik 'nieudana': " + e.Message); }
+        return null;
+    }
+
     /// <summary>AC9: pętla <c>cantio-run.sh</c> obok programu zgłasza obsługę aktualizacji linią <c>PETLA_WERSJA=n</c>, n ≥ 1.</summary>
     public static bool LoopSupportsUpdates(string appDir)
     {
