@@ -161,6 +161,8 @@ internal static class Startup
         if (_operator != null) await _operator.AttachAsync(session, db, _host);
         Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
+        // Aktualizacja z pendrive'a (6a) i komunikat o powrocie do starej wersji: dopiero po udanym starcie.
+        UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window);
         if (Perf.Auto)
         {
             if (!Program.MeasurementCopy) AppLog.Write("Perf", "CANTIO_PERF=auto pominięte – tylko na kopii w katalogu pomiar (--db <katalog>/pomiar/cantio.db).");

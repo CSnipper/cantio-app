@@ -475,12 +475,45 @@ internal sealed partial class OperatorWindow : Window
     /// <summary>Druga droga klawisza: okno projekcji oddaje swoje KeyDown tu.</summary>
     public void HandleProjectionKey(KeyEventArgs e) => e.Handled = HandleKey(e, fromProjection: true);
 
+    /// <summary>Ctrl+Q i aktualizacja: kod "stop"; otwarta notatka zapisana przed końcem programu.</summary>
+    public void Stop() => Run(async () => { CloseOverlay(); await NoteSavedAsync(); Exit(Startup.StopExitCode); });
+
+    // ─── aktualizacja z pendrive'a (6a): pytanie, komunikaty w nakładce i osobne pole paska stanu ──────────
+
+    /// <summary>true = pytanie o aktualizację jest jeszcze na ekranie (każde jego zamknięcie poza „Tak" znaczy „Nie").</summary>
+    public bool UpdateQuestionOpen { get; private set; }
+
+    public void AskUpdate(string text, Action yes)
+    {
+        ShowDialog(text, () => { yes(); return Task.CompletedTask; }, yesPrimary: false);
+        UpdateQuestionOpen = true;
+    }
+
+    public void CloseUpdateQuestion()
+    {
+        if (UpdateQuestionOpen) CloseOverlay();
+    }
+
+    /// <summary>Nakładka informacyjna z jednym przyciskiem „OK".</summary>
+    public void ShowInfo(string text)
+    {
+        ShowDialog(text, () => Task.CompletedTask, yesPrimary: false);
+        DialogYes.IsVisible = false;
+        DialogNo.Content = "OK";
+    }
+
+    public void SetUpdateStatus(string? text)
+    {
+        UpdateStatus.Text = text ?? "";
+        UpdateStatus.IsVisible = text != null;
+    }
+
     private bool IsIn(IInputElement? f, Control box) => f is Visual v && (ReferenceEquals(v, box) || box.IsVisualAncestorOf(v));
 
     private bool HandleKey(KeyEventArgs e, bool fromProjection)
     {
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-        if (ctrl && e.Key == Key.Q) { Run(async () => { CloseOverlay(); await NoteSavedAsync(); Exit(Startup.StopExitCode); }); return true; }   // otwarta notatka zapisana przed końcem programu
+        if (ctrl && e.Key == Key.Q) { Stop(); return true; }
         if (_ov != Ov.None && e.Key == Key.Escape) { CloseOverlay(); return true; }   // Esc zamyka nakładkę (w oknie Tak/Nie = Nie), nie wygasza ekranu
         if (_ov == Ov.Dialog && e.Key is Key.Enter or Key.Space) return true;   // pytanie Tak/Nie nigdy nie dostaje odpowiedzi z Enter/Spacji
         if (Startup.Failed) { if (e.Key == Key.Escape) { Exit(Startup.StopExitCode); return true; } return false; }
@@ -597,6 +630,7 @@ internal sealed partial class OperatorWindow : Window
         var was = _ov;
         if (was == Ov.None) return;
         _ov = Ov.None;
+        UpdateQuestionOpen = false;
         Overlay.IsVisible = false;
         foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
         if (was == Ov.Note && (NoteText.Text ?? "") is var text && text != _noteAtOpen) _noteSave = SaveNoteAsync(text);   // bez zmiany nic nie zapisujemy
@@ -767,6 +801,8 @@ internal sealed partial class OperatorWindow : Window
     {
         DialogText.Text = text;
         _onDialogYes = yes; _onDialogNew = addNew;
+        DialogYes.IsVisible = true;
+        DialogNo.Content = "Nie";
         DialogNew.IsVisible = addNew != null;
         DialogYes.Classes.Set("primary", yesPrimary);
         DialogNo.Classes.Set("primary", !yesPrimary);   // domyślna odpowiedź wyróżniona akcentem (zamknięcie: Nie; nadpisanie: Tak jak w WPF)
