@@ -185,7 +185,7 @@ internal sealed class UsbUpdater
             if (!_unsignedShown.Add(device)) continue;
             var message = $"Na pendrivie jest paczka {name} bez pliku podpisu (.sig) — nie można jej zainstalować";
             Log(message);
-            if (_op != null) _op.SetUpdateStatus(message);
+            if (_op != null) { _op.SetUpdateStatus(message); _op.ShowInfo(message); }
             else Flash(message);
         }
         if (_offer != null && !present.Contains(_offer.Device))
@@ -277,6 +277,14 @@ internal sealed class UsbUpdater
                 Log(error);
                 if (_op != null) { _op.SetUpdateStatus(error); _op.ShowInfo(error); }
                 else Flash(error);
+                return;
+            }
+            if (token.IsCancellationRequested)
+            {
+                // AC4: nośnik wyjęty w trakcie sprawdzania/rozpakowania — rezygnacja, nie instalacja
+                CancelStaged(result.Version!, package.Device);
+                if (_op != null) { _op.SetUpdateStatus(UpdateMarkers.CopyAborted); _op.ShowInfo(UpdateMarkers.CopyAborted); }
+                else Flash(UpdateMarkers.CopyAborted);
                 return;
             }
             _staged = (result.Version!, package.Device);
