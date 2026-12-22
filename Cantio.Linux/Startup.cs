@@ -36,6 +36,8 @@ internal static class Startup
     private static string? _serverFailure;
     private static Timer? _retryTimer;
     private static readonly HashSet<System.Net.WebSockets.WebSocket> Connected = [];
+    // Serwer wstaje przed UsbUpdater: komendy update_* z tego okna czekają, zamiast ginąć w ciszy.
+    private static readonly TaskCompletionSource<IPilotUpdateHost> UpdateHost = new();
 
     public static async Task RunAsync(Window window, ProjectionCanvas canvas, OperatorWindow? op = null)
     {
@@ -169,7 +171,7 @@ internal static class Startup
         Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
         // Aktualizacja z pendrive'a (6a) i komunikat o powrocie do starej wersji: dopiero po udanym starcie.
-        UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window);
+        if (UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window) is { } updater) UpdateHost.TrySetResult(updater);
         if (Perf.Auto)
         {
             if (!Program.MeasurementCopy) AppLog.Write("Perf", "CANTIO_PERF=auto pominięte – tylko na kopii w katalogu pomiar (--db <katalog>/pomiar/cantio.db).");
@@ -250,7 +252,7 @@ internal static class Startup
                 },
                 // Restart = zamknięcie programu kodem 3; pętla cantio-run.sh podniesie go po 2 s (bez Process.Start).
                 Restart       = RequestRestart,
-            });
+            }, UpdateHost.Task);
 
         // Zapis tokenów: zawsze aktualna lista serwera (FIFO, max 20), zapisy jeden po drugim.
         var saveGate = new SemaphoreSlim(1, 1);

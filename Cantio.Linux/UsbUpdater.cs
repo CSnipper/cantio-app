@@ -9,11 +9,12 @@ using Cantio.Services;
 namespace Cantio.Linux;
 
 /// <summary>
-/// Aktualizacja z pendrive'a (6a): <c>udisksctl monitor</c> → <c>lsblk</c> → montowanie tylko do odczytu → paczka →
+/// Aktualizacja: z pendrive'a (6a) i z Pilota (6b, <see cref="IPilotUpdateHost"/>; sekwencję prowadzi <see cref="PilotUpdate"/>).
+/// Pendrive: <c>udisksctl monitor</c> → <c>lsblk</c> → montowanie tylko do odczytu → paczka →
 /// pytanie (desktop) albo czekanie na pusty ekran (serwer). Reguły i pliki: <see cref="UpdateMarkers"/> w Core.
 /// Stan zmieniany tylko na wątku UI; procesy i praca na dysku poza nim. Żaden błąd nie może zatrzymać programu.
 /// </summary>
-internal sealed class UsbUpdater
+internal sealed class UsbUpdater : IPilotUpdateHost
 {
     private readonly ProjectionSession _session;
     private readonly OperatorWindow? _op;          // null = tryb serwer
@@ -31,6 +32,8 @@ internal sealed class UsbUpdater
     private CancellationTokenSource? _cts;
     private (Version Version, string Device)? _staged;   // rozpakowana, czeka na wyjście programu
     private bool _exiting;
+    private bool _pilotLease;   // trwa wysyłka/instalacja z Pilota - pendrive czeka
+    private PilotUpdateResult? _lastResult;   // z bieżącego uruchomienia, dla update_info
 
     private Process? _monitor;
     private readonly AutoResetEvent _changed = new(true);   // true = jedno przejrzenie przy starcie
@@ -46,18 +49,21 @@ internal sealed class UsbUpdater
         _current = current;
     }
 
-    public static void Start(ProjectionSession session, OperatorWindow? op, ProjectionCanvas canvas, Window owner)
+    /// <returns>Gospodarz aktualizacji z Pilota (także przy starej pętli: <c>supported:false</c>); null = nie ma czego podpiąć.</returns>
+    public static UsbUpdater? Start(ProjectionSession session, OperatorWindow? op, ProjectionCanvas canvas, Window owner)
     {
+        UsbUpdater? updater = null;
         try
         {
-            if (!OperatingSystem.IsLinux() || !Version.TryParse(PilotStatus.AppVersion(), out var current)) return;
-            var updater = new UsbUpdater(session, op, canvas, current);
+            if (!OperatingSystem.IsLinux() || !Version.TryParse(PilotStatus.AppVersion(), out var current)) return null;
+            updater = new UsbUpdater(session, op, canvas, current);
             updater.ShowRollback();
             updater.ShowUpdated();
+            updater.ReadFailedInstall();   // przed pierwszym przeglądem nośników, który może skasować znacznik
             if (!UpdateMarkers.LoopSupportsUpdates(updater._appDir))
             {
                 Log("Pętla cantio-run.sh nie obsługuje aktualizacji (brak PETLA_WERSJA) - pendrive'y pomijane.");
-                return;
+                return updater;
             }
             owner.Closed += (_, _) => updater.Close();
             if (op == null) session.ProjectionChanged += updater.OnProjectionChanged;
@@ -65,6 +71,7 @@ internal sealed class UsbUpdater
             updater.StartWatching();
         }
         catch (Exception ex) { Log($"Obsługa aktualizacji nie wystartowała: {ex.Message}"); }
+        return updater;
     }
 
     private static void Log(string message) => AppLog.Write("Aktualizacja", message);
@@ -72,6 +79,7 @@ internal sealed class UsbUpdater
     private void ShowRollback()
     {
         if (_markers.TakeRollback() is not var (old, next)) return;
+        _lastResult = new(next.ToString(), "rolled_back", Restored: old.ToString());
         var text = $"Nowa wersja {next} nie uruchomiła się — przywrócono wersję {old}";
         Log(text);
         if (_op != null) { _op.ShowInfo(text); _op.SetUpdateStatus(text); }
@@ -83,9 +91,16 @@ internal sealed class UsbUpdater
     {
         if (!UpdateMarkers.InTrial(AppPaths.Root)) return;
         var text = $"Zaktualizowano do wersji {_current}";
+        _lastResult ??= new(_current.ToString(), "installed");
         Log(text);
         if (_op != null) _op.SetUpdateStatus(text);
         else Flash(text);
+    }
+
+    private void ReadFailedInstall()
+    {
+        if (_lastResult?.Result != "rolled_back" && _markers.ReadFailedInstall() is { } failed)
+            _lastResult = new(failed.ToString(), "install_failed", Current: _current.ToString());
     }
 
     /// <summary>Serwer: komunikat na ekranie projekcji na 10 s (nowszy komunikat go nie traci).</summary>
@@ -165,10 +180,16 @@ internal sealed class UsbUpdater
 
     // ─── stan (wątek UI) ──────────────────────────────────────────────────────
 
-    private bool NothingShown => UpdateOffers.NothingShown(_session.ScreenBlanked, _session.Frame);
+    public bool NothingShown => Dispatcher.UIThread.Invoke(() => UpdateOffers.NothingShown(_session.ScreenBlanked, _session.Frame));
+
+    /// <summary>Pytanie (desktop) albo oferta czekająca na pusty ekran (serwer); po „Nie" desktop nie jest zajęty.</summary>
+    private bool OfferWaiting => _op != null ? _askPending || _op.UpdateQuestionOpen : _offer != null;
+
+    private static string WaitingText(Version version) => $"Nowa wersja {version} czeka — zainstaluje się po wygaszeniu ekranu";
 
     private void OnScan(List<string> present, List<UsbPackage> packages, List<(string Device, string Name)> unsigned, bool allMounted)
     {
+        if (_pilotLease) return;   // pendrive czeka; Release przejrzy nośniki od nowa
         _unsignedShown.IntersectWith(present);
         if (_installing != null)
         {
@@ -210,20 +231,19 @@ internal sealed class UsbUpdater
         }
         else _failureShown = false;
         var next = _offers.Next(present, packages, _current, _markers.ReadRejected(), Log);
-        bool busy = _op != null ? _askPending || _op.UpdateQuestionOpen : _offer != null;
-        if (next == null || busy) return;
+        if (next == null || OfferWaiting) return;
 
         _offers.Handle(next.Device);
         _offer = next;
         Log($"Znaleziono paczkę {next.Version} na {next.Device}.");
         if (_op != null) { _askPending = true; TryAsk(); }
         else if (NothingShown) Install(next);
-        else _canvas.SetNotice($"Nowa wersja {next.Version} czeka — zainstaluje się po wygaszeniu ekranu");
+        else _canvas.SetNotice(WaitingText(next.Version));
     }
 
     private void TryAsk()
     {
-        if (!_askPending || _op == null || _op.IsOverlayOpen || _offer is not { } offer) return;
+        if (_pilotLease || !_askPending || _op == null || _op.IsOverlayOpen || _offer is not { } offer) return;
         _askPending = false;
         _op.AskUpdate($"Jest nowa wersja {offer.Version} — zainstalować?", () => Install(offer));
     }
@@ -258,7 +278,7 @@ internal sealed class UsbUpdater
 
     private async void Install(UsbPackage package)
     {
-        if (_installing != null || _staged != null) return;
+        if (_installing != null || _staged != null || _pilotLease) return;
         try
         {
             _offer = null;
@@ -273,10 +293,7 @@ internal sealed class UsbUpdater
             Log($"Paczka {package.Version}: {result.Check} - {result.Message}");
             if (!result.IsOk)
             {
-                var error = UpdateMarkers.UserText(result);
-                Log(error);
-                if (_op != null) { _op.SetUpdateStatus(error); _op.ShowInfo(error); }
-                else Flash(error);
+                ShowError(result);
                 return;
             }
             if (token.IsCancellationRequested)
@@ -296,6 +313,14 @@ internal sealed class UsbUpdater
             Show(null);
             Log($"Instalacja: {ex}");
         }
+    }
+
+    private void ShowError(UpdateResult result)
+    {
+        var error = UpdateMarkers.UserText(result);
+        Log(error);
+        if (_op != null) { _op.SetUpdateStatus(error); _op.ShowInfo(error); }
+        else Flash(error);
     }
 
     /// <summary>Odmontowanie, znacznik <c>oczekuje</c>, wyjście kodem "stop". Serwer: tylko przy pustym ekranie.</summary>
@@ -326,6 +351,72 @@ internal sealed class UsbUpdater
             Log($"Zakończenie aktualizacji: {ex}");
         }
     }
+
+    // ─── aktualizacja z Pilota (6b); wołane z wątku odbioru, więc każda metoda sama przechodzi na UI ──
+
+    public PilotUpdateInfo Info() => Dispatcher.UIThread.Invoke(() => new PilotUpdateInfo(PilotStatus.AppVersion(),
+        UpdateMarkers.LoopSupportsUpdates(_appDir), _markers.ReadRejected(), Busy, _lastResult));
+
+    private bool Busy => _installing != null || _staged != null || _exiting || OfferWaiting || _pilotLease || (_op?.IsOverlayOpen ?? false);
+
+    public string? CanStart(Version version) => Dispatcher.UIThread.Invoke(() =>
+    {
+        var refusal = PilotUpdate.Refusal(UpdateMarkers.LoopSupportsUpdates(_appDir), Busy, version, _current, _markers.ReadRejected());
+        if (refusal == null) _pilotLease = true;
+        Log($"Pilot chce wysłać {version}: {refusal ?? "przyjmuję"}.");
+        return refusal;
+    });
+
+    public void Release() => Dispatcher.UIThread.Post(() =>
+    {
+        _pilotLease = false;
+        _exiting = false;
+        _changed.Set();   // pendrive włożony w tym czasie
+    });
+
+    public UpdateResult Prepare(string packagePath, Version version)
+    {
+        Dispatcher.UIThread.Invoke(() => Show($"Aktualizacja z Pilota do {version}…"));
+        var result = _markers.PrepareStaged(packagePath, _appDir, _current, UpdateKey.PublicKeyBase64);
+        Log($"Paczka z Pilota {version}: {result.Check} - {result.Message}");
+        return result;
+    }
+
+    public void ShowFailure(UpdateResult result) => Dispatcher.UIThread.Invoke(() => ShowError(result));
+
+    public void ShowWaiting(Version version) => Dispatcher.UIThread.Invoke(() => Show(WaitingText(version)));
+
+    public Task<bool> WaitForBlankAsync(CancellationToken ct) => Dispatcher.UIThread.InvokeAsync(async () =>
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed() { if (NothingShown) done.TrySetResult(true); }
+        _session.ProjectionChanged += Changed;
+        using var cancel = ct.Register(() => done.TrySetResult(false));
+        Changed();
+        try { return await done.Task; }
+        finally { _session.ProjectionChanged -= Changed; }
+    });
+
+    public Task<bool> TryWritePendingAsync(Version version) => Dispatcher.UIThread.InvokeAsync(() =>
+    {
+        if (_op is { IsOverlayOpen: true } || !NothingShown) return false;
+        _exiting = true;
+        _markers.WritePending(_current, version);
+        return true;
+    }).GetTask();
+
+    public Task ExitAsync() => Dispatcher.UIThread.InvokeAsync(() =>
+    {
+        Log($"Wyjście kodem {Startup.StopExitCode} - instalacja z Pilota.");
+        if (_op != null) _op.Stop();
+        else (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(Startup.StopExitCode);
+    }).GetTask();
+
+    public void Discard() => Dispatcher.UIThread.Invoke(() =>
+    {
+        Show(null);
+        _markers.Discard(_appDir);
+    });
 
     // ─── procesy ──────────────────────────────────────────────────────────────
 
