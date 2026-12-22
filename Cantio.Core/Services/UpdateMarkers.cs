@@ -87,11 +87,7 @@ public sealed class UpdateMarkers(string dataDir)
         var path = Path.Combine(Dir, "nieudana");
         try
         {
-            if (!File.Exists(path)) return null;
-            Version? failed = null;
-            foreach (var line in File.ReadAllLines(path))
-                if (line.Split('=', 2) is ["nowa", var v]) Version.TryParse(v.Trim(), out failed);
-            if (failed == null) return null;
+            if (ReadFailedInstall() is not { } failed) return null;
             // shortcut: porównanie z wersją z NAZWY pliku; paczka nazwana inaczej niż jej manifest nie zostanie zablokowana.
             if (!allMounted || packages.Any(p => UpdatePackage.CompareVersions(p.Version, failed) == 0)) return failed;
             File.Delete(path);
@@ -99,6 +95,22 @@ public sealed class UpdateMarkers(string dataDir)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { AppLog.Write("Aktualizacja", "Znacznik 'nieudana': " + e.Message); }
         return null;
+    }
+
+    /// <summary>Wersja ze znacznika <c>nieudana</c> (bez kasowania) albo null.</summary>
+    public Version? ReadFailedInstall()
+    {
+        try
+        {
+            var path = Path.Combine(Dir, "nieudana");
+            if (!File.Exists(path)) return null;
+            Version? failed = null;
+            foreach (var line in File.ReadAllLines(path))
+                if (line.Split('=', 2) is ["nowa", var v]) Version.TryParse(v.Trim(), out failed);
+            return failed;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { AppLog.Write("Aktualizacja", "Znacznik 'nieudana': " + e.Message); return null; }
     }
 
     /// <summary>AC9: pętla <c>cantio-run.sh</c> obok programu zgłasza obsługę aktualizacji linią <c>PETLA_WERSJA=n</c>, n ≥ 1.</summary>
@@ -194,9 +206,7 @@ public sealed class UpdateMarkers(string dataDir)
                 CopyFromStick(src, dst, size, progress, ct);
             ct.ThrowIfCancellationRequested();
 
-            var signature = UpdatePackage.VerifySignature(copy, copy + ".sig", publicKeyBase64);
-            if (!signature.IsOk) return signature;
-            var result = UpdatePackage.Extract(copy, newDir, current, ReadRejected());
+            var result = VerifyAndExtract(copy, newDir, current, publicKeyBase64);
             ok = result.IsOk;
             return result;
         }
@@ -220,6 +230,54 @@ public sealed class UpdateMarkers(string dataDir)
             { AppLog.Write("Aktualizacja", "Sprzątanie: " + e.Message); }
         }
     }
+
+    /// <summary>
+    /// Paczka już leży w <c>paczka/</c> (wysłana z Pilota): ta sama kontrola co z nośnika. Bez <see cref="Discard"/>,
+    /// które skasowałoby wysłany plik; kopia znika zawsze, <c>&lt;appDir&gt;.new</c> przy błędzie.
+    /// </summary>
+    public UpdateResult PrepareStaged(string packagePath, string appDir, Version current, string publicKeyBase64)
+    {
+        var newDir = NewDir(appDir);
+        bool ok = false;
+        try
+        {
+            DeleteDir(newDir);
+            var result = VerifyAndExtract(packagePath, newDir, current, publicKeyBase64);
+            ok = result.IsOk;
+            return result;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new(UpdateCheck.IoError, null, $"{WriteFailed}: {e.Message}");
+        }
+        finally
+        {
+            try
+            {
+                DeleteDir(StagingDir);
+                if (!ok) DeleteDir(newDir);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { AppLog.Write("Aktualizacja", "Sprzątanie: " + e.Message); }
+        }
+    }
+
+    private UpdateResult VerifyAndExtract(string package, string newDir, Version current, string publicKeyBase64)
+    {
+        var signature = UpdatePackage.VerifySignature(package, package + ".sig", publicKeyBase64);
+        return signature.IsOk ? UpdatePackage.Extract(package, newDir, current, ReadRejected()) : signature;
+    }
+
+    /// <summary>Pusty katalog <c>paczka/</c> na wysyłkę z Pilota; zwraca ścieżkę pliku paczki (podpis obok, <c>.sig</c>).</summary>
+    public string CreateStaging()
+    {
+        CreatePrivate(Dir);
+        DeleteDir(StagingDir);
+        CreatePrivate(StagingDir);
+        return Path.Combine(StagingDir, "paczka.tar.gz");
+    }
+
+    public void DiscardStaging() => DeleteDir(StagingDir);
 
     public const string CopyAborted = "Wyjęto pendrive — aktualizacja przerwana";
     public const string WriteFailed = "Błąd zapisu na dysku minipc — aktualizacja przerwana";

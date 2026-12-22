@@ -80,6 +80,8 @@ public sealed class RemoteControlServer : IDisposable
     public event Action<WebSocket, string>? SongEditCommandRequested;
     /// <summary>Obrazki (image_get / image_put_* / setlist_add_image) — logika w PilotImages.</summary>
     public event Action<WebSocket, string>? ImageCommandRequested;
+    /// <summary>Aktualizacja Cantio.Linux z Pilota (update_*) — logika w PilotUpdate; Windows nie podpina.</summary>
+    public event Action<WebSocket, string>? UpdateCommandRequested;
     /// <summary>Folder wymiany i operacje konserwacyjne (get_exchange_files / maintenance_run) — logika w PilotMaintenance.</summary>
     public event Action<WebSocket, string>? MaintenanceCommandRequested;
     /// <summary>Urządzenia projekcyjne: lista, zasilanie pojedynczego, oznaczenie, usunięcie,
@@ -617,6 +619,10 @@ public sealed class RemoteControlServer : IDisposable
                 {
                     // Podgląd / wysyłka obrazka / pozycja-obrazek — logika w PilotImages.
                     ImageCommandRequested?.Invoke(ws, Encoding.UTF8.GetString(ms.ToArray()));
+                }
+                else if (PilotUpdate.IsCommand(type))
+                {
+                    UpdateCommandRequested?.Invoke(ws, Encoding.UTF8.GetString(ms.ToArray()));
                 }
                 else if (PilotMaintenance.IsCommand(type))
                 {
