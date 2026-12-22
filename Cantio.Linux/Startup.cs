@@ -65,6 +65,13 @@ internal static class Startup
         Failed = true;
         if (_operator != null) _operator.SetStatus(message + "\n\nEsc lub Ctrl+Q zatrzymuje program, X też (kod stop).", null, error: true);
         else _canvas.SetOverlay(message + "\n\nEsc zatrzymuje program (Alt+F4 zamyka go, ale pętla nadzorcza uruchomi go ponownie).");
+        // AC7: błąd startu w próbie nowej wersji to awaria - pętla liczy wyjście kodem 1 i po 3 wraca do poprzedniej.
+        if (UpdateMarkers.InTrial(AppPaths.Root))
+        {
+            AppLog.Write("Linux", "Błąd startu w próbie nowej wersji - wyjście kodem 1.");
+            // Post: błąd może wypaść jeszcze przed główną pętlą Avalonii.
+            Dispatcher.UIThread.Post(() => (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown(1));
+        }
     }
 
     private static async Task BootAsync(Window window, ProjectionCanvas canvas)
@@ -161,6 +168,8 @@ internal static class Startup
         if (_operator != null) await _operator.AttachAsync(session, db, _host);
         Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
+        // Aktualizacja z pendrive'a (6a) i komunikat o powrocie do starej wersji: dopiero po udanym starcie.
+        UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window);
         if (Perf.Auto)
         {
             if (!Program.MeasurementCopy) AppLog.Write("Perf", "CANTIO_PERF=auto pominięte – tylko na kopii w katalogu pomiar (--db <katalog>/pomiar/cantio.db).");

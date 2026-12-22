@@ -19,6 +19,7 @@ internal sealed class ProjectionCanvas : Control
     private ProjectionSession? _session;
     private DisplaySettings _settings = new();
     private string? _overlay;
+    private string? _notice;
     private readonly Dictionary<string, Bitmap?> _bitmaps = new();
 
     /// <summary>Rozmiar obszaru rysowania się zmienił (DIP) — sesja ma przebudować slajdy.</summary>
@@ -43,6 +44,18 @@ internal sealed class ProjectionCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// Komunikat aktualizacji: gdy nic nie jest pokazywane — na środku (zamiast <see cref="SetOverlay"/>), inaczej
+    /// mały napis w rogu, żeby nie zasłaniać tekstu; null = brak.
+    /// </summary>
+    public void SetNotice(string? text)
+    {
+        _notice = text;
+        InvalidateVisual();
+    }
+
+    public string? Notice => _notice;
+
     protected override Size ArrangeOverride(Size finalSize)
     {
         Dispatcher.UIThread.Post(() => Resized?.Invoke(finalSize)); // nie zmieniamy stanu sesji w środku układu
@@ -50,6 +63,13 @@ internal sealed class ProjectionCanvas : Control
     }
 
     public override void Render(DrawingContext ctx)
+    {
+        DrawScreen(ctx);
+        if (_notice != null && _session != null && !UpdateOffers.NothingShown(_session.ScreenBlanked, _session.Frame))
+            DrawCorner(ctx, new Rect(Bounds.Size), _notice);
+    }
+
+    private void DrawScreen(DrawingContext ctx)
     {
         var area = new Rect(Bounds.Size);
         using var _ = ctx.PushClip(area);
@@ -82,6 +102,17 @@ internal sealed class ProjectionCanvas : Control
         ctx.FillRectangle(Background(s, area), area);
         DrawImage(ctx, area, frame?.BackgroundImagePath ?? s.BackgroundImagePath, s.BackgroundImageOpacity, fill: true);
         if (frame != null && frame.Text.Length > 0) DrawText(ctx, area, frame, s);
+        if (frame == null && _notice != null) DrawOverlay(ctx, area);
+    }
+
+    private static void DrawCorner(DrawingContext ctx, Rect area, string text)
+    {
+        double size = Math.Max(12, area.Height / 45);
+        var layout = new TextLayout(text, new Typeface(LinuxFonts.Resolve("Lato")), size, Brushes.White,
+            TextAlignment.Left, TextWrapping.Wrap, maxWidth: area.Width * 0.45);
+        var box = new Rect(area.Width - layout.Width - size * 2, area.Height - layout.Height - size * 1.5, layout.Width + size, layout.Height + size / 2);
+        ctx.FillRectangle(new SolidColorBrush(Colors.Black, 0.7), box);
+        layout.Draw(ctx, box.Position + new Point(size / 2, size / 4));
     }
 
     private void DrawText(DrawingContext ctx, Rect area, ProjectorFrame frame, DisplaySettings s)
@@ -113,9 +144,10 @@ internal sealed class ProjectionCanvas : Control
 
     private void DrawOverlay(DrawingContext ctx, Rect area)
     {
-        if (string.IsNullOrEmpty(_overlay)) return;
+        var text = _notice ?? _overlay;
+        if (string.IsNullOrEmpty(text)) return;
         double size = Math.Max(18, Math.Min(area.Height / 18, area.Width / 30));
-        var layout = new TextLayout(_overlay, new Typeface(LinuxFonts.Resolve("Lato")), size, Brushes.White,
+        var layout = new TextLayout(text, new Typeface(LinuxFonts.Resolve("Lato")), size, Brushes.White,
             TextAlignment.Center, TextWrapping.Wrap, maxWidth: area.Width * 0.9, lineHeight: size * 1.4);
         layout.Draw(ctx, new Point(area.Width * 0.05, Math.Max(0, (area.Height - layout.Height) / 2)));
     }

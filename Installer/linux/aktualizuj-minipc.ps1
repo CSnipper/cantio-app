@@ -3,8 +3,9 @@
     Aktualizacja Cantio na minipc (Linux) z Windowsa przez SSH.
 .DESCRIPTION
     dotnet publish (linux-x64, self-contained) -> tar.gz -> scp -> rozpakowanie do ~/cantio.new
-    -> zamiana ~/cantio (stary w ~/cantio.old) -> zamkniecie programu (petla cantio-run.sh
-    sama uruchomi nowa wersje) -> sprawdzenie, ze program wstal z nowego katalogu.
+    -> zatrzymanie petli i programu -> cantio-aktualizuj.sh z nowej paczki (kopia bazy, zamiana
+    ~/cantio, stary w ~/cantio.old, 2 minuty proby z powrotem) -> uruchomienie petli
+    -> sprawdzenie, ze program wstal z nowego katalogu.
     Wszystko na koncie uzytkownika (bez sudo, /opt nietkniete). Bez hasel: logowanie kluczem SSH
     albo haslo wpisuje czlowiek. Blad = stop; ~/cantio zostaje nietkniete, dopoki nowa wersja nie
     rozpakowala sie w calosci i suma kontrolna sie zgadza.
@@ -13,10 +14,12 @@
     i uruchom stamtad: bash ./install.sh. Paczka aktualizacyjna
     install.sh ani cantio-tryb NIE zawiera (skrypt uruchamiany jako root nie moze lezec w katalogu uzytkownika).
 .PARAMETER Adres      Adres IP lub nazwa minipc.
-.PARAMETER Baza       Opcjonalnie: plik cantio.db do wgrania (program zatrzymany, kopia dotychczasowej bazy obok).
+.PARAMETER Baza       Opcjonalnie: plik cantio.db do wgrania (program zatrzymany, kopia dotychczasowej bazy w kopie-przed-aktualizacja).
 .PARAMETER Uzytkownik Konto na minipc (domyslnie cantio).
 .PARAMETER Wyjscie    Katalog na paczki i publish (domyslnie artifacts\linux w repo, poza gitem).
 .PARAMETER Sucho      Tylko buduje paczki i WYPISUJE polecenia ssh/scp zamiast je wykonac.
+.PARAMETER Podpisz    Podpisuje paczke kluczem wydan (tylko przy wydaniu; brak klucza = blad). Bez podpisu
+                      paczka nie nadaje sie na pendrive; wgranie przez SSH dziala.
 #>
 [CmdletBinding()]
 param(
@@ -24,7 +27,8 @@ param(
     [string]$Baza,
     [string]$Uzytkownik = 'cantio',
     [string]$Wyjscie,
-    [switch]$Sucho
+    [switch]$Sucho,
+    [switch]$Podpisz
 )
 $ErrorActionPreference = 'Stop'
 
@@ -35,10 +39,15 @@ if ($Baza) {
     $Baza = (Resolve-Path -LiteralPath $Baza).Path
 }
 
+$kluczWydan = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cantio\release-signing.key'
+if ($Podpisz -and -not (Test-Path -LiteralPath $kluczWydan)) { throw "Brak klucza wydan: $kluczWydan (-Podpisz)" }
+
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Wyjscie) { $Wyjscie = Join-Path $repo 'artifacts\linux' }
 $pub = Join-Path $Wyjscie 'publish'
-$paczka = Join-Path $Wyjscie 'Cantio.Linux-linux-x64.tar.gz'
+# numer wersji = numer wydania (jeden dla Windows i Linuksa); w nazwie paczki i w manifescie (aktualizacja z pendrive'a)
+$wersja = if ((Get-Content -Raw (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj')) -match '<Version>([^<]+)</Version>') { $Matches[1] } else { throw 'Brak <Version> w Cantio.Linux.csproj' }
+$paczka = Join-Path $Wyjscie "Cantio.Linux-$wersja-linux-x64.tar.gz"
 $paczkaInst = Join-Path $Wyjscie 'Cantio.Linux-instalacja.tar.gz'
 $cel = "$Uzytkownik@$Adres"
 
@@ -54,7 +63,10 @@ function Uruchom([string]$Exe, [string[]]$Argumenty, [string]$Wejscie) {
 }
 
 # 1. publish + paczki
-if (Test-Path -LiteralPath $Wyjscie) { Remove-Item -LiteralPath $pub, $paczka, $paczkaInst -Recurse -Force -ErrorAction SilentlyContinue }
+if (Test-Path -LiteralPath $Wyjscie) {
+    Remove-Item -LiteralPath $pub, $paczkaInst -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $Wyjscie -Filter 'Cantio.Linux-*linux-x64.tar.gz*' | Remove-Item -Force
+}
 New-Item -ItemType Directory -Force -Path $pub | Out-Null
 Write-Host '== dotnet publish (linux-x64, self-contained) =='
 & dotnet publish (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj') -c Release -r linux-x64 --self-contained true -o $pub --nologo -v q
@@ -62,12 +74,12 @@ if ($LASTEXITCODE -ne 0) { throw 'dotnet publish nie powiodl sie' }
 if (-not (Test-Path (Join-Path $pub 'Cantio.Linux'))) { throw 'publish nie dal pliku Cantio.Linux' }
 $utf8 = New-Object Text.UTF8Encoding $false
 # skrypty do paczki z koncami linii LF (git na Windowsie moze dac CRLF)
-foreach ($n in 'cantio-run.sh', 'cantio-start') {
+foreach ($n in 'cantio-run.sh', 'cantio-start', 'cantio-aktualizuj.sh') {
     $t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $n)) -replace "`r`n", "`n"
     [IO.File]::WriteAllText((Join-Path $pub $n), $t, $utf8)
 }
-$wersja = if ((Get-Content -Raw (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj')) -match '<Version>([^<]+)</Version>') { $Matches[1] } else { '?' }
 [IO.File]::WriteAllText((Join-Path $pub 'wersja.txt'), "Cantio.Linux $wersja zbudowano $(Get-Date -Format 'yyyy-MM-dd HH:mm')`n", $utf8)
+[IO.File]::WriteAllText((Join-Path $pub 'cantio-paczka.json'), "{`"version`":`"$wersja`",`"arch`":`"linux-x64`"}`n", $utf8)
 # baza startowa jak w instalatorze Windows (cantio.iss): program kopiuje ja do katalogu danych przy braku bazy
 $start = Join-Path $repo 'Cantio.db'
 if (-not (Test-Path -LiteralPath $start -PathType Leaf)) { throw "Brak bazy startowej: $start" }
@@ -86,6 +98,11 @@ foreach ($n in $instalacyjne) {
 & $tar -czf $paczkaInst -C $pub .
 if ($LASTEXITCODE -ne 0) { throw 'tar (instalacyjna) nie powiodl sie' }
 foreach ($n in $instalacyjne) { Remove-Item -LiteralPath (Join-Path $pub $n) }
+# podpis tylko na zadanie (wydanie): bez niego minipc nie przyjmie paczki z pendrive'a/Pilota
+if ($Podpisz) {
+    & dotnet run --project (Join-Path $repo 'tools\LicenseGen\LicenseGen.csproj') -c Release -v q -- --podpisz-paczke $paczka
+    if ($LASTEXITCODE -ne 0) { throw 'podpis paczki nie powiodl sie' }
+} else { Write-Host 'Paczka BEZ podpisu (brak -Podpisz): nie nadaje sie na pendrive; aktualizacja przez SSH dziala.' }
 $hash = (Get-FileHash -LiteralPath $paczka -Algorithm SHA256).Hash.ToLower()
 Write-Host ("Paczka aktualizacyjna: {0} ({1:N1} MB, sha256 {2})" -f $paczka, ((Get-Item $paczka).Length / 1MB), $hash)
 Write-Host "Paczka 1. instalacji:  $paczkaInst  (jako root: tar --no-same-owner --no-same-permissions -xzf <paczka> -C /root/cantio-install; cd tam; bash ./install.sh)"
@@ -112,6 +129,7 @@ STOPPED=0; STARTED=0
 start_loop() {
   [ -x "$APP/cantio-run.sh" ] || return 1
   export DISPLAY=:0 XAUTHORITY="$HOME/.Xauthority" CANTIO_BIN="$APP/Cantio.Linux"
+  umask 022
   nohup setsid "$APP/cantio-run.sh" >/dev/null 2>&1 </dev/null &
   STARTED=1
 }
@@ -135,48 +153,49 @@ done
 rm -rf "$APP.new"
 mkdir "$APP.new"
 if ! tar -xzf cantio-paczka.tar.gz -C "$APP.new"; then rm -rf "$APP.new"; echo 'BLAD: rozpakowanie nie powiodlo sie, ~/cantio bez zmian'; exit 1; fi
-if [ ! -f "$APP.new/Cantio.Linux" ] || [ ! -f "$APP.new/cantio-run.sh" ]; then rm -rf "$APP.new"; echo 'BLAD: paczka niekompletna, ~/cantio bez zmian'; exit 1; fi
+if [ ! -f "$APP.new/Cantio.Linux" ] || [ ! -f "$APP.new/cantio-run.sh" ] || [ ! -f "$APP.new/cantio-aktualizuj.sh" ]; then rm -rf "$APP.new"; echo 'BLAD: paczka niekompletna, ~/cantio bez zmian'; exit 1; fi
 rm -f "$APP.new/install.sh" "$APP.new/cantio-tryb"
-chmod +x "$APP.new/Cantio.Linux" "$APP.new/cantio-run.sh" "$APP.new/cantio-start"
+chmod +x "$APP.new/Cantio.Linux" "$APP.new/cantio-run.sh" "$APP.new/cantio-start" "$APP.new/cantio-aktualizuj.sh"
 chmod -R go-w "$APP.new"
 if [ -n "$(pgrep -f "$PAT" || true)" ]; then PETLA=1; else PETLA=0; fi
 OLDPID=$(pgrep -x Cantio.Linux | head -n1 || true)
+# wersje do nazwy kopii bazy i znacznikow (stara: manifest, dla starszych instalacji wersja.txt)
+STARA=
+[ ! -f "$APP/cantio-paczka.json" ] || STARA=$(sed -n 's/.*"version":"\([0-9.]*\)".*/\1/p' "$APP/cantio-paczka.json")
+if [ -z "$STARA" ] && [ -f "$APP/wersja.txt" ]; then STARA=$(sed -n 's/^Cantio\.Linux \([0-9][0-9.]*\) .*/\1/p' "$APP/wersja.txt"); fi
+NOWA=$(sed -n 's/.*"version":"\([0-9.]*\)".*/\1/p' "$APP.new/cantio-paczka.json")
+# zatrzymaj petle i program, zeby nikt nie pisal do bazy ani nie dzialal z podmienianego katalogu
+STOPPED=$PETLA
+pkill -TERM -f "$PAT" || true
+pkill -TERM -x Cantio.Linux || true
+for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Cantio.Linux >/dev/null || break; sleep 1; done
+if pgrep -x Cantio.Linux >/dev/null; then echo 'BLAD: program sie nie zatrzymal, ~/cantio i baza bez zmian'; exit 1; fi
+# stary nadzorca musi zniknac przed start_loop (inaczej flock nowego uzna go za dzialajacego i nowy nie wystartuje)
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -z "$(pgrep -f "$PAT" || true)" ] && break; sleep 1; done
+if [ -n "$(pgrep -f "$PAT" || true)" ]; then echo 'BLAD: stara petla nie zakonczyla sie, ~/cantio i baza bez zmian'; exit 1; fi
+mkdir -p "$DATA/aktualizacja"; chmod 700 "$DATA" "$DATA/aktualizacja"
+if [ -d "$APP" ]; then
+  printf 'stara=%s\nnowa=%s\n' "${STARA:-0}" "$NOWA" > "$DATA/aktualizacja/oczekuje"
+  # ta sama procedura co aktualizacja z pendrive'a: kopia bazy, rotacja, zamiana, znacznik proby
+  bash "$APP.new/cantio-aktualizuj.sh" --bez-exec
+else
+  mv "$APP.new" "$APP"
+fi
+echo "Zamieniono $APP (poprzednia wersja: $APP.old)"
+cat "$APP/wersja.txt" 2>/dev/null || true
 if [ "$BAZA" = 1 ]; then
-  # zatrzymaj petle i program, zeby nikt nie pisal do bazy podczas podmiany
-  STOPPED=$PETLA
-  pkill -TERM -f "$PAT" || true
-  pkill -TERM -x Cantio.Linux || true
-  for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Cantio.Linux >/dev/null || break; sleep 1; done
-  if pgrep -x Cantio.Linux >/dev/null; then echo 'BLAD: program sie nie zatrzymal, baza nie wgrana'; exit 1; fi
-  # stary nadzorca musi zniknac przed start_loop (inaczej flock nowego uzna go za dzialajacego i nowy nie wystartuje)
-  for i in 1 2 3 4 5 6 7 8 9 10; do [ -z "$(pgrep -f "$PAT" || true)" ] && break; sleep 1; done
-  if [ -n "$(pgrep -f "$PAT" || true)" ]; then echo 'BLAD: stara petla nie zakonczyla sie, baza nie wgrana'; exit 1; fi
-  mkdir -p "$DATA"; chmod 700 "$DATA"
-  # kopia razem z plikami towarzyszacymi (Cantio na dzis nie uzywa WAL, ale kopia jest kompletna w obu przypadkach)
-  K="$DATA/kopie-przed-aktualizacja/$(date +%Y%m%d-%H%M%S)"
-  mkdir -p "$K"
-  for s in "" -wal -shm -journal; do [ ! -f "$DATA/cantio.db$s" ] || cp "$DATA/cantio.db$s" "$K/"; done
-  ls -1d "$DATA"/kopie-przed-aktualizacja/*/ | sort | head -n -3 | xargs -r rm -rf
   rm -f "$DATA/cantio.db-wal" "$DATA/cantio.db-shm" "$DATA/cantio.db-journal"
   mv -f "$HOME/.cantio-wgraj/cantio-baza.db" "$DATA/cantio.db"
   chmod 600 "$DATA/cantio.db"
 fi
-rm -rf "$APP.old"
-[ ! -d "$APP" ] || mv "$APP" "$APP.old"
-mv "$APP.new" "$APP" || { [ ! -d "$APP.old" ] || mv "$APP.old" "$APP"; echo 'BLAD: zamiana nie powiodla sie, przywrocono poprzednia wersje'; exit 1; }
-echo "Zamieniono $APP (poprzednia wersja: $APP.old)"
-cat "$APP/wersja.txt" 2>/dev/null || true
-if [ "$BAZA" = 1 ]; then
-  if [ "$PETLA" = 1 ]; then start_loop || { echo "BLAD: brak $APP/cantio-run.sh"; exit 1; }; fi
-else
-  pkill -TERM -x Cantio.Linux || true
-fi
+if [ "$PETLA" = 1 ]; then start_loop || { echo "BLAD: brak $APP/cantio-run.sh"; exit 1; }; fi
 # program ma wstac z NOWEGO katalogu (proces o innym pid, exe wskazuje ~/cantio/Cantio.Linux)
 for i in $(seq 1 20); do
   P=$(pgrep -x Cantio.Linux | head -n1 || true)
   if [ -n "$P" ] && [ "$P" != "$OLDPID" ]; then
     sleep 3
-    if pgrep -x Cantio.Linux >/dev/null && [ "$(readlink "/proc/$P/exe" 2>/dev/null)" = "$APP/Cantio.Linux" ]; then
+    if pgrep -x Cantio.Linux >/dev/null && [ "$(readlink "/proc/$P/exe" 2>/dev/null)" = "$APP/Cantio.Linux" ] \
+       && [ -f "$DATA/aktualizacja/proba" ]; then
       echo "OK: Cantio.Linux dziala (pid $P) z nowej wersji"; exit 0
     fi
   fi

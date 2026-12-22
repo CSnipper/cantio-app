@@ -14,12 +14,16 @@ using Cantio.Services;
 //   LicenseGen "Jan Kowalski"        — wypisuje gotowy klucz do wysłania mailem
 //   LicenseGen --klucz-publiczny     — sam klucz publiczny (do wklejenia w LicenseKey.cs)
 //   LicenseGen --sprawdz "KLUCZ"     — weryfikuje klucz kluczem publicznym z pliku
+//   LicenseGen --klucz-wydan         — klucz WYDAŃ (podpis paczek Linux): tworzy przy pierwszym razie, pokazuje publiczny
+//   LicenseGen --podpisz-paczke PLIK — zapisuje PLIK.sig (podpis kluczem wydań) i od razu go sprawdza
+// Klucz wydań to OSOBNA para (%USERPROFILE%\.cantio\release-signing.key): wyciek jednego klucza nie psuje drugiego.
 
 Console.OutputEncoding = Encoding.UTF8;
 
 var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 var keyDir = Path.Combine(home, ".cantio");
 var keyPath = Path.Combine(keyDir, "license-signing.key");
+var releaseKeyPath = Path.Combine(keyDir, "release-signing.key");
 
 try
 {
@@ -50,6 +54,13 @@ int Run(string[] argv)
             if (argv.Length < 2) { Console.Error.WriteLine("Podaj klucz do sprawdzenia."); return 1; }
             if (!RequireKey(out var verifier)) return 1;
             return Verify(argv[1], ExportPublicKey(verifier)) ? 0 : 1;
+
+        case "--klucz-wydan":
+            return ReleaseKey();
+
+        case "--podpisz-paczke":
+            if (argv.Length < 2) { Console.Error.WriteLine("Podaj plik paczki."); return 1; }
+            return SignPackage(argv[1]);
 
         case "":
             return Status();
@@ -152,6 +163,54 @@ int Issue(string name)
     return 0;
 }
 
+// ── Klucz wydań i podpis paczek Linux (etap 6a) ─────────────────────────────
+
+/// <summary>Tworzy parę wydań tylko, gdy jej nie ma (NIGDY nie nadpisuje); pokazuje klucz publiczny do UpdateKey.cs.</summary>
+int ReleaseKey()
+{
+    ECDsa key;
+    if (File.Exists(releaseKeyPath)) { key = LoadReleaseKey(); Console.WriteLine($"Klucz wydań JEST: {releaseKeyPath} (nowej pary nie tworzę)."); }
+    else
+    {
+        key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        Directory.CreateDirectory(keyDir);
+        File.WriteAllText(releaseKeyPath, Convert.ToBase64String(key.ExportPkcs8PrivateKey()));
+        Console.WriteLine($"Klucz PRYWATNY wydań zapisany: {releaseKeyPath}");
+        Console.WriteLine("Zrób kopię na pendrive trzymany poza komputerem. Bez tego klucza minipc nie przyjmą");
+        Console.WriteLine("już żadnej aktualizacji z pendrive'a ani z Pilota (zostanie tylko aktualizacja przez SSH).");
+    }
+    Console.WriteLine();
+    Console.WriteLine("Klucz PUBLICZNY wydań — do Cantio.Core/Services/UpdateKey.cs, stała PublicKeyBase64:");
+    Console.WriteLine();
+    Console.WriteLine($"        \"{ExportPublicKey(key)}\";");
+    return 0;
+}
+
+ECDsa LoadReleaseKey()
+{
+    var key = ECDsa.Create();
+    key.ImportPkcs8PrivateKey(Convert.FromBase64String(File.ReadAllText(releaseKeyPath).Trim()), out _);
+    return key;
+}
+
+int SignPackage(string package)
+{
+    if (!File.Exists(releaseKeyPath)) { Console.Error.WriteLine($"Brak klucza wydań ({releaseKeyPath}) — najpierw: LicenseGen --klucz-wydan"); return 1; }
+    if (!File.Exists(package)) { Console.Error.WriteLine($"Brak pliku: {package}"); return 1; }
+    using var key = LoadReleaseKey();
+    byte[] hash;
+    using (var fs = File.OpenRead(package)) hash = SHA256.HashData(fs);
+    var sigPath = package + ".sig";
+    File.WriteAllText(sigPath, Convert.ToBase64String(key.SignHash(hash)) + "\n"); // surowe r‖s (IEEE P1363), jak UpdatePackage
+    // kontrola tym samym kodem, którym sprawdza minipc: podpis, który nie przechodzi, nie może wyjść
+    var check = UpdatePackage.VerifySignature(package, sigPath, ExportPublicKey(key));
+    if (check.Check != UpdateCheck.Ok) { File.Delete(sigPath); Console.Error.WriteLine($"BŁĄD: podpis nie przechodzi weryfikacji ({check.Message})."); return 2; }
+    if (UpdateKey.PublicKeyBase64 != ExportPublicKey(key))
+        Console.WriteLine("UWAGA: klucz publiczny w UpdateKey.cs jest inny niż ten klucz wydań — minipc tej paczki NIE przyjmie.");
+    Console.WriteLine($"Podpis zapisany: {sigPath}");
+    return 0;
+}
+
 bool Verify(string licence, string publicKeyBase64)
 {
     if (LicenseKey.TryParse(licence, publicKeyBase64, out var info))
@@ -169,4 +228,6 @@ void PrintUsage()
     Console.WriteLine("  LicenseGen \"Jan Kowalski\"     — wystaw klucz licencyjny");
     Console.WriteLine("  LicenseGen --klucz-publiczny   — pokaż klucz publiczny do wklejenia w kod");
     Console.WriteLine("  LicenseGen --sprawdz \"KLUCZ\"   — sprawdź istniejący klucz");
+    Console.WriteLine("  LicenseGen --klucz-wydan       — klucz wydań (podpis paczek Linux): utwórz/pokaż publiczny");
+    Console.WriteLine("  LicenseGen --podpisz-paczke P  — podpisz paczkę Linux (zapisze P.sig)");
 }
