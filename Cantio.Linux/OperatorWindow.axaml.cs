@@ -483,6 +483,12 @@ internal sealed partial class OperatorWindow : Window
     /// <summary>true = pytanie o aktualizację jest jeszcze na ekranie (każde jego zamknięcie poza „Tak" znaczy „Nie").</summary>
     public bool UpdateQuestionOpen { get; private set; }
 
+    /// <summary>Pytanie o aktualizację nie przerywa otwartej nakładki - czeka na <see cref="OverlayClosed"/>.</summary>
+    public bool IsOverlayOpen => _ov != Ov.None;
+
+    /// <summary>Także przy zamianie nakładki na inną - słuchacz sprawdza <see cref="IsOverlayOpen"/> później.</summary>
+    public event Action? OverlayClosed;
+
     public void AskUpdate(string text, Action yes)
     {
         ShowDialog(text, () => { yes(); return Task.CompletedTask; }, yesPrimary: false);
@@ -635,6 +641,7 @@ internal sealed partial class OperatorWindow : Window
         foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
         if (was == Ov.Note && (NoteText.Text ?? "") is var text && text != _noteAtOpen) _noteSave = SaveNoteAsync(text);   // bez zmiany nic nie zapisujemy
         RootGrid.Focus();
+        OverlayClosed?.Invoke();
     }
 
     // ▾ formularze dnia (WPF BtnLitFormularies_Click / LitFormItem_Click)

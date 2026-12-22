@@ -141,10 +141,20 @@ public static class UpdatePackage
         catch (JsonException) { return Fail(UpdateCheck.BadManifest, "Manifest nie jest poprawnym JSON."); }
         if (!File.Exists(Path.Combine(root, MainBinary))) return Fail(UpdateCheck.BadManifest, "Brak pliku " + MainBinary + " w paczce.");
 
-        if (rejected.Contains(v)) return new UpdateResult(UpdateCheck.Rejected, v, $"Wersja {v} była już odrzucona.");
-        if (v <= current) return new UpdateResult(UpdateCheck.NotNewer, v, $"Wersja {v} nie jest nowsza niż {current}.");
+        if (IsRejected(rejected, v)) return new UpdateResult(UpdateCheck.Rejected, v, $"Wersja {v} była już odrzucona.");
+        if (CompareVersions(v, current) <= 0) return new UpdateResult(UpdateCheck.NotNewer, v, $"Wersja {v} nie jest nowsza niż {current}.");
         return new UpdateResult(UpdateCheck.Ok, v, $"Paczka {v} gotowa.");
     }
+
+    /// <summary>
+    /// Jedyne porównanie wersji aktualizacji: brakujące składniki to 0 (<c>System.Version</c> uznaje 2.9.0 za nowszą
+    /// niż 2.9). Wartości zostają w oryginalnym zapisie - trafiają do znaczników i komunikatów.
+    /// </summary>
+    public static int CompareVersions(Version a, Version b) => Full(a).CompareTo(Full(b));
+
+    public static bool IsRejected(IReadOnlyCollection<Version> rejected, Version v) => rejected.Any(r => CompareVersions(r, v) == 0);
+
+    private static Version Full(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
 
     /// <summary>Czy dysk, na którym leży <paramref name="dir"/>, ma ≥ <paramref name="bytes"/> wolnego miejsca. Błąd = false.</summary>
     public static bool HasSpace(string dir, long bytes)

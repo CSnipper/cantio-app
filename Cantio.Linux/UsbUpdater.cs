@@ -24,6 +24,9 @@ internal sealed class UsbUpdater
     private readonly string _appDir = AppContext.BaseDirectory;
 
     private UsbPackage? _offer;        // zaproponowana: pytanie (desktop) albo czeka na pusty ekran (serwer)
+    private bool _askPending;          // desktop: pytanie czeka na zamknięcie otwartej nakładki
+    private readonly HashSet<string> _unsignedShown = [];   // o paczce bez .sig mówimy raz na włożenie nośnika
+    private bool _failureShown;        // komunikat o nieudanej instalacji (znacznik "nieudana") już pokazany
     private UsbPackage? _installing;   // trwa kopia / sprawdzanie
     private CancellationTokenSource? _cts;
     private (Version Version, string Device)? _staged;   // rozpakowana, czeka na wyjście programu
@@ -50,6 +53,7 @@ internal sealed class UsbUpdater
             if (!OperatingSystem.IsLinux() || !Version.TryParse(PilotStatus.AppVersion(), out var current)) return;
             var updater = new UsbUpdater(session, op, canvas, current);
             updater.ShowRollback();
+            updater.ShowUpdated();
             if (!UpdateMarkers.LoopSupportsUpdates(updater._appDir))
             {
                 Log("Pętla cantio-run.sh nie obsługuje aktualizacji (brak PETLA_WERSJA) - pendrive'y pomijane.");
@@ -57,6 +61,7 @@ internal sealed class UsbUpdater
             }
             owner.Closed += (_, _) => updater.Close();
             if (op == null) session.ProjectionChanged += updater.OnProjectionChanged;
+            else op.OverlayClosed += () => Dispatcher.UIThread.Post(updater.TryAsk);
             updater.StartWatching();
         }
         catch (Exception ex) { Log($"Obsługa aktualizacji nie wystartowała: {ex.Message}"); }
@@ -70,6 +75,16 @@ internal sealed class UsbUpdater
         var text = $"Nowa wersja {next} nie uruchomiła się — przywrócono wersję {old}";
         Log(text);
         if (_op != null) { _op.ShowInfo(text); _op.SetUpdateStatus(text); }
+        else Flash(text);
+    }
+
+    /// <summary>Świeżo zainstalowana wersja (trwa próba): raz na start powiedz, do czego zaktualizowano.</summary>
+    private void ShowUpdated()
+    {
+        if (!UpdateMarkers.InTrial(AppPaths.Root)) return;
+        var text = $"Zaktualizowano do wersji {_current}";
+        Log(text);
+        if (_op != null) _op.SetUpdateStatus(text);
         else Flash(text);
     }
 
@@ -131,13 +146,19 @@ internal sealed class UsbUpdater
         if (mounted) parts = Partitions() ?? parts;
 
         var packages = new List<UsbPackage>();
+        var unsigned = new List<(string Device, string Name)>();
         foreach (var (device, mountPoint) in parts)
-            if (mountPoint != null && UpdateMarkers.FindPackage(device, mountPoint) is { } package)
-                packages.Add(package);
+        {
+            if (mountPoint == null) continue;
+            var names = new List<string>();
+            if (UpdateMarkers.FindPackage(device, mountPoint, names) is { } package) packages.Add(package);
+            unsigned.AddRange(names.Select(n => (device, n)));
+        }
         var present = parts.Select(p => p.Device).ToList();
+        bool allMounted = parts.All(p => p.MountPoint != null);
         Dispatcher.UIThread.Post(() =>
         {
-            try { OnScan(present, packages); }
+            try { OnScan(present, packages, unsigned, allMounted); }
             catch (Exception ex) { Log($"Obsługa nośnika: {ex.Message}"); }
         });
     }
@@ -146,31 +167,75 @@ internal sealed class UsbUpdater
 
     private bool NothingShown => UpdateOffers.NothingShown(_session.ScreenBlanked, _session.Frame);
 
-    private void OnScan(List<string> present, List<UsbPackage> packages)
+    private void OnScan(List<string> present, List<UsbPackage> packages, List<(string Device, string Name)> unsigned, bool allMounted)
     {
+        _unsignedShown.IntersectWith(present);
         if (_installing != null)
         {
             if (!present.Contains(_installing.Device)) _cts?.Cancel();
             return;
         }
-        if (_staged != null) return;
+        if (_staged is var (version, stick))
+        {
+            if (_exiting || present.Contains(stick)) return;
+            CancelStaged(version, stick);
+        }
+        foreach (var (device, name) in unsigned)
+        {
+            if (!_unsignedShown.Add(device)) continue;
+            var message = $"Na pendrivie jest paczka {name} bez pliku podpisu (.sig) — nie można jej zainstalować";
+            Log(message);
+            if (_op != null) _op.SetUpdateStatus(message);
+            else Flash(message);
+        }
         if (_offer != null && !present.Contains(_offer.Device))
         {
             Log($"Nośnik {_offer.Device} wyjęty - rezygnacja z {_offer.Version}.");
             _offer = null;
+            _askPending = false;
             _op?.CloseUpdateQuestion();
             if (_op == null) _canvas.SetNotice(null);
         }
+        if (_markers.BlockedAfterFailure(packages, allMounted) is { } failed)
+        {
+            packages.RemoveAll(p => UpdatePackage.CompareVersions(p.Version, failed) == 0);
+            if (!_failureShown)
+            {
+                _failureShown = true;
+                var message = $"Poprzednia próba instalacji {failed} nie powiodła się — wyjmij pendrive, aby spróbować ponownie";
+                Log(message);
+                if (_op != null) _op.SetUpdateStatus(message);
+                else Flash(message);
+            }
+        }
+        else _failureShown = false;
         var next = _offers.Next(present, packages, _current, _markers.ReadRejected(), Log);
-        bool busy = _op != null ? _op.UpdateQuestionOpen : _offer != null;
+        bool busy = _op != null ? _askPending || _op.UpdateQuestionOpen : _offer != null;
         if (next == null || busy) return;
 
         _offers.Handle(next.Device);
         _offer = next;
         Log($"Znaleziono paczkę {next.Version} na {next.Device}.");
-        if (_op != null) _op.AskUpdate($"Jest nowa wersja {next.Version} — zainstalować?", () => Install(next));
+        if (_op != null) { _askPending = true; TryAsk(); }
         else if (NothingShown) Install(next);
         else _canvas.SetNotice($"Nowa wersja {next.Version} czeka — zainstaluje się po wygaszeniu ekranu");
+    }
+
+    private void TryAsk()
+    {
+        if (!_askPending || _op == null || _op.IsOverlayOpen || _offer is not { } offer) return;
+        _askPending = false;
+        _op.AskUpdate($"Jest nowa wersja {offer.Version} — zainstalować?", () => Install(offer));
+    }
+
+    /// <summary>AC4: nośnik wyjęty, zanim ruszyło wyjście do instalacji.</summary>
+    private void CancelStaged(Version version, string device)
+    {
+        Log($"Nośnik {device} wyjęty - rezygnacja z {version}.");
+        _staged = null;
+        Show(null);
+        try { _markers.Discard(_appDir); }
+        catch (Exception ex) { Log($"Sprzątanie po rezygnacji: {ex.Message}"); }
     }
 
     private void OnProjectionChanged()
@@ -232,6 +297,7 @@ internal sealed class UsbUpdater
         if (_op == null && !NothingShown)
         {
             _canvas.SetNotice($"Nowa wersja {version} czeka — zainstaluje się po wygaszeniu ekranu");
+            _changed.Set();   // nośnik mógł zniknąć w trakcie przygotowania - przejrzyj jeszcze raz
             return;
         }
         try

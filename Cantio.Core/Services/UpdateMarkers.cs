@@ -19,6 +19,19 @@ public sealed class UpdateMarkers(string dataDir)
     private string PendingPath => Path.Combine(Dir, "oczekuje");
     private string StagingDir => Path.Combine(Dir, "paczka");
 
+    /// <summary>Trwa próba świeżo zainstalowanej wersji (plik <c>proba</c>; usuwa go tylko pętla).</summary>
+    public static bool InTrial(string dataDir) => File.Exists(Path.Combine(dataDir, "aktualizacja", "proba"));
+
+    /// <summary>Rezygnacja z przygotowanej paczki: <c>oczekuje</c>, kopia i <c>&lt;appDir&gt;.new</c> znikają.</summary>
+    public void Discard(string appDir)
+    {
+        if (File.Exists(PendingPath)) File.Delete(PendingPath);
+        DeleteDir(StagingDir);
+        DeleteDir(NewDir(appDir));
+    }
+
+    private static string NewDir(string appDir) => Path.TrimEndingDirectorySeparator(appDir) + ".new";
+
     /// <summary>Zapis atomowy (plik tymczasowy obok + rename), linie kończone <c>\n</c>.</summary>
     public void WritePending(Version old, Version next)
     {
@@ -64,6 +77,30 @@ public sealed class UpdateMarkers(string dataDir)
         }
     }
 
+    /// <summary>
+    /// <c>nieudana</c> (pisze skrypt po nieudanej zamianie, linia <c>nowa=X.Y</c>): tej wersji nie instalujemy, póki nośnik
+    /// z nią jest włożony - inaczej restart w kółko. Gdy nośnika nie ma, plik znika. <paramref name="allMounted"/> = false:
+    /// któraś partycja nie jest zamontowana, więc brak paczki nie dowodzi wyjęcia. Zwraca blokowaną wersję albo null.
+    /// </summary>
+    public Version? BlockedAfterFailure(IEnumerable<UsbPackage> packages, bool allMounted)
+    {
+        var path = Path.Combine(Dir, "nieudana");
+        try
+        {
+            if (!File.Exists(path)) return null;
+            Version? failed = null;
+            foreach (var line in File.ReadAllLines(path))
+                if (line.Split('=', 2) is ["nowa", var v]) Version.TryParse(v.Trim(), out failed);
+            if (failed == null) return null;
+            // shortcut: porównanie z wersją z NAZWY pliku; paczka nazwana inaczej niż jej manifest nie zostanie zablokowana.
+            if (!allMounted || packages.Any(p => UpdatePackage.CompareVersions(p.Version, failed) == 0)) return failed;
+            File.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { AppLog.Write("Aktualizacja", "Znacznik 'nieudana': " + e.Message); }
+        return null;
+    }
+
     /// <summary>AC9: pętla <c>cantio-run.sh</c> obok programu zgłasza obsługę aktualizacji linią <c>PETLA_WERSJA=n</c>, n ≥ 1.</summary>
     public static bool LoopSupportsUpdates(string appDir)
     {
@@ -79,20 +116,27 @@ public sealed class UpdateMarkers(string dataDir)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>Najnowsza (liczbowo) paczka z podpisem w katalogu głównym nośnika albo null.</summary>
-    public static UsbPackage? FindPackage(string device, string root)
+    /// <summary>
+    /// Najnowsza (liczbowo) paczka z podpisem w katalogu głównym nośnika albo null. Do <paramref name="unsigned"/>
+    /// trafiają nazwy paczek bez <c>.sig</c> nowszych od zwróconej (wołający mówi o nich użytkownikowi).
+    /// </summary>
+    public static UsbPackage? FindPackage(string device, string root, ICollection<string>? unsigned = null)
     {
         try
         {
             UsbPackage? best = null;
+            var noSig = new List<(string Name, Version Version)>();
             foreach (var file in new DirectoryInfo(root).EnumerateFiles())
             {
                 var m = Regex.Match(file.Name, @"^Cantio\.Linux-(\d+(?:\.\d+){1,3})-linux-x64\.tar\.gz$");
                 if (!m.Success || !Version.TryParse(m.Groups[1].Value, out var v)) continue;
                 var sig = new FileInfo(file.FullName + ".sig");
-                if (file.LinkTarget != null || !sig.Exists || sig.LinkTarget != null) continue;
-                if (best == null || v > best.Version) best = new UsbPackage(device, file.FullName, v);
+                if (file.LinkTarget != null || sig.LinkTarget != null) continue;
+                if (!sig.Exists) { noSig.Add((file.Name, v)); continue; }
+                if (best == null || UpdatePackage.CompareVersions(v, best.Version) > 0) best = new UsbPackage(device, file.FullName, v);
             }
+            foreach (var (name, v) in noSig)
+                if (best == null || UpdatePackage.CompareVersions(v, best.Version) > 0) unsigned?.Add(name);
             return best;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -129,42 +173,26 @@ public sealed class UpdateMarkers(string dataDir)
     public UpdateResult Prepare(UsbPackage package, string appDir, Version current, string publicKeyBase64,
         IProgress<int>? progress = null, CancellationToken ct = default)
     {
-        var newDir = Path.TrimEndingDirectorySeparator(appDir) + ".new";
+        var newDir = NewDir(appDir);
         var copy = Path.Combine(StagingDir, "paczka.tar.gz");
-        bool copying = false, ok = false;
+        bool ok = false;
         try
         {
             CreatePrivate(Dir);
-            File.Delete(PendingPath);
-            DeleteDir(StagingDir);
-            DeleteDir(newDir);
+            Discard(appDir);
             CreatePrivate(StagingDir);
 
-            copying = true;
-            var size = new FileInfo(package.Path).Length;
+            var size = FromStick(() => new FileInfo(package.Path).Length);
             if (!UpdatePackage.HasSpace(StagingDir, 3 * size))
                 return new(UpdateCheck.NoSpace, null, $"Za mało miejsca: potrzeba {3 * size} bajtów.");
-            if (new FileInfo(package.Path + ".sig").Length > MaxSigBytes)
+            if (FromStick(() => new FileInfo(package.Path + ".sig").Length) > MaxSigBytes)
                 return new(UpdateCheck.BadSignature, null, "Plik .sig jest za duży.");
-            File.Copy(package.Path + ".sig", copy + ".sig");
-            using (var src = File.OpenRead(package.Path))
+            var sig = FromStick(() => File.ReadAllBytes(package.Path + ".sig"));
+            File.WriteAllBytes(copy + ".sig", sig);
+            using (var src = FromStick(() => File.OpenRead(package.Path)))
             using (var dst = File.Create(copy))
-            {
-                var buffer = new byte[1 << 20];
-                long done = 0;
-                int read, last = -1;
-                while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    dst.Write(buffer, 0, read);
-                    done += read;
-                    int percent = (int)(done * 100 / Math.Max(1, size));
-                    if (percent != last) progress?.Report(last = percent);
-                }
-                if (done != size) throw new IOException($"Skopiowano {done} z {size} bajtów.");
-            }
+                CopyFromStick(src, dst, size, progress, ct);
             ct.ThrowIfCancellationRequested();
-            copying = false;
 
             var signature = UpdatePackage.VerifySignature(copy, copy + ".sig", publicKeyBase64);
             if (!signature.IsOk) return signature;
@@ -172,9 +200,14 @@ public sealed class UpdateMarkers(string dataDir)
             ok = result.IsOk;
             return result;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+        catch (Exception e) when (e is SourceReadException or OperationCanceledException)
         {
-            return new(UpdateCheck.IoError, null, copying ? CopyAborted : "Błąd przygotowania aktualizacji: " + e.Message);
+            AppLog.Write("Aktualizacja", "Odczyt z nośnika: " + e.Message);
+            return new(UpdateCheck.IoError, null, CopyAborted);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new(UpdateCheck.IoError, null, $"{WriteFailed}: {e.Message}");
         }
         finally
         {
@@ -189,6 +222,35 @@ public sealed class UpdateMarkers(string dataDir)
     }
 
     public const string CopyAborted = "Wyjęto pendrive — aktualizacja przerwana";
+    public const string WriteFailed = "Błąd zapisu na dysku minipc — aktualizacja przerwana";
+
+    /// <summary>Błąd odczytu z nośnika - w odróżnieniu od błędu zapisu na dysk minipc.</summary>
+    private sealed class SourceReadException(string message) : IOException(message);
+
+    private static T FromStick<T>(Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new SourceReadException(e.Message); }
+    }
+
+    /// <summary>Kopia z nośnika (publiczna dla testów). Błąd odczytu i ucięty plik to inny wyjątek niż błąd zapisu.</summary>
+    public static void CopyFromStick(Stream src, Stream dst, long size, IProgress<int>? progress = null, CancellationToken ct = default)
+    {
+        var buffer = new byte[1 << 20];
+        long done = 0;
+        int read, last = -1;
+        while ((read = FromStick(() => src.Read(buffer, 0, buffer.Length))) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            dst.Write(buffer, 0, read);
+            done += read;
+            int percent = (int)(done * 100 / Math.Max(1, size));
+            if (percent != last) progress?.Report(last = percent);
+        }
+        if (done != size) throw new SourceReadException($"Skopiowano {done} z {size} bajtów.");
+    }
+
+    public static bool IsReadError(Exception e) => e is SourceReadException;
 
     /// <summary>Komunikat dla człowieka; szczegóły (<see cref="UpdateResult.Message"/>) idą do logu.</summary>
     public static string UserText(UpdateResult r) => r.Check switch
@@ -198,7 +260,9 @@ public sealed class UpdateMarkers(string dataDir)
         UpdateCheck.NotNewer => "Ta wersja jest już zainstalowana.",
         UpdateCheck.Rejected => "Ta wersja była już odrzucona.",
         UpdateCheck.NoSpace => "Za mało miejsca na dysku na aktualizację.",
-        UpdateCheck.IoError => r.Message == CopyAborted ? CopyAborted : "Błąd aktualizacji (szczegóły w logu).",
+        UpdateCheck.IoError when r.Message == CopyAborted => CopyAborted,
+        UpdateCheck.IoError when r.Message.StartsWith(WriteFailed, StringComparison.Ordinal) => WriteFailed,
+        UpdateCheck.IoError => "Błąd aktualizacji (szczegóły w logu).",
         _ => "Aktualizacja odrzucona: uszkodzona paczka.",
     };
 
@@ -231,12 +295,13 @@ public sealed class UpdateOffers
         foreach (var p in packages)
         {
             if (_handled.Contains(p.Device)) continue;
-            if (p.Version <= current || rejected.Contains(p.Version))
+            bool old = UpdatePackage.CompareVersions(p.Version, current) <= 0;
+            if (old || UpdatePackage.IsRejected(rejected, p.Version))
             {
                 Handle(p.Device);
-                log($"Paczka {p.Version} na {p.Device}: " + (p.Version <= current ? $"nie jest nowsza niż {current}." : "wersja odrzucona."));
+                log($"Paczka {p.Version} na {p.Device}: " + (old ? $"nie jest nowsza niż {current}." : "wersja odrzucona."));
             }
-            else if (best == null || p.Version > best.Version) best = p;
+            else if (best == null || UpdatePackage.CompareVersions(p.Version, best.Version) > 0) best = p;
         }
         return best;
     }
