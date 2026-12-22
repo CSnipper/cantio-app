@@ -4,10 +4,11 @@ namespace Cantio.Services;
 public static class UpdateKey
 {
     /// <summary>
-    /// KLUCZ PUBLICZNY wydań (SubjectPublicKeyInfo, base64). Pusty do kroku 6a-2, który wstawi
-    /// prawdziwy klucz; klucz prywatny leży wyłącznie u właściciela w
+    /// KLUCZ PUBLICZNY wydań (SubjectPublicKeyInfo, base64), wstawiony w kroku 6a-2 z `LicenseGen --klucz-wydan`;
+    /// klucz prywatny leży wyłącznie u właściciela w
     /// <c>%USERPROFILE%\.cantio\release-signing.key</c>, nigdy w repozytorium.
     /// Pusty albo niepoprawny klucz = KAŻDA paczka odrzucona (fail closed).
     /// </summary>
-    public const string PublicKeyBase64 = "";
+    public const string PublicKeyBase64 =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9GGVBrXBxWv/kdw9BuW3M4l+9pAOABalrFwBaT0D+IQrT08IZZMljMK+Bz1+E4HsOqwrF5qqczOP5xQJA3fNdw==";
 }

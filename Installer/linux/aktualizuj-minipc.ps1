@@ -38,7 +38,9 @@ if ($Baza) {
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Wyjscie) { $Wyjscie = Join-Path $repo 'artifacts\linux' }
 $pub = Join-Path $Wyjscie 'publish'
-$paczka = Join-Path $Wyjscie 'Cantio.Linux-linux-x64.tar.gz'
+# numer wersji = numer wydania (jeden dla Windows i Linuksa); w nazwie paczki i w manifescie (aktualizacja z pendrive'a)
+$wersja = if ((Get-Content -Raw (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj')) -match '<Version>([^<]+)</Version>') { $Matches[1] } else { throw 'Brak <Version> w Cantio.Linux.csproj' }
+$paczka = Join-Path $Wyjscie "Cantio.Linux-$wersja-linux-x64.tar.gz"
 $paczkaInst = Join-Path $Wyjscie 'Cantio.Linux-instalacja.tar.gz'
 $cel = "$Uzytkownik@$Adres"
 
@@ -54,7 +56,10 @@ function Uruchom([string]$Exe, [string[]]$Argumenty, [string]$Wejscie) {
 }
 
 # 1. publish + paczki
-if (Test-Path -LiteralPath $Wyjscie) { Remove-Item -LiteralPath $pub, $paczka, $paczkaInst -Recurse -Force -ErrorAction SilentlyContinue }
+if (Test-Path -LiteralPath $Wyjscie) {
+    Remove-Item -LiteralPath $pub, $paczkaInst -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $Wyjscie -Filter 'Cantio.Linux-*linux-x64.tar.gz*' | Remove-Item -Force
+}
 New-Item -ItemType Directory -Force -Path $pub | Out-Null
 Write-Host '== dotnet publish (linux-x64, self-contained) =='
 & dotnet publish (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj') -c Release -r linux-x64 --self-contained true -o $pub --nologo -v q
@@ -66,8 +71,8 @@ foreach ($n in 'cantio-run.sh', 'cantio-start') {
     $t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $n)) -replace "`r`n", "`n"
     [IO.File]::WriteAllText((Join-Path $pub $n), $t, $utf8)
 }
-$wersja = if ((Get-Content -Raw (Join-Path $repo 'Cantio.Linux\Cantio.Linux.csproj')) -match '<Version>([^<]+)</Version>') { $Matches[1] } else { '?' }
 [IO.File]::WriteAllText((Join-Path $pub 'wersja.txt'), "Cantio.Linux $wersja zbudowano $(Get-Date -Format 'yyyy-MM-dd HH:mm')`n", $utf8)
+[IO.File]::WriteAllText((Join-Path $pub 'cantio-paczka.json'), "{`"version`":`"$wersja`",`"arch`":`"linux-x64`"}`n", $utf8)
 # baza startowa jak w instalatorze Windows (cantio.iss): program kopiuje ja do katalogu danych przy braku bazy
 $start = Join-Path $repo 'Cantio.db'
 if (-not (Test-Path -LiteralPath $start -PathType Leaf)) { throw "Brak bazy startowej: $start" }
@@ -86,6 +91,12 @@ foreach ($n in $instalacyjne) {
 & $tar -czf $paczkaInst -C $pub .
 if ($LASTEXITCODE -ne 0) { throw 'tar (instalacyjna) nie powiodl sie' }
 foreach ($n in $instalacyjne) { Remove-Item -LiteralPath (Join-Path $pub $n) }
+# podpis kluczem wydan (tylko na komputerze wlasciciela); bez niego minipc nie przyjmie paczki z pendrive'a/Pilota
+$kluczWydan = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cantio\release-signing.key'
+if (Test-Path -LiteralPath $kluczWydan) {
+    & dotnet run --project (Join-Path $repo 'tools\LicenseGen\LicenseGen.csproj') -c Release -v q -- --podpisz-paczke $paczka
+    if ($LASTEXITCODE -ne 0) { throw 'podpis paczki nie powiodl sie' }
+} else { Write-Host "UWAGA: brak klucza wydan ($kluczWydan) - paczka BEZ podpisu (aktualizacja przez SSH dziala, z pendrive'a nie)" }
 $hash = (Get-FileHash -LiteralPath $paczka -Algorithm SHA256).Hash.ToLower()
 Write-Host ("Paczka aktualizacyjna: {0} ({1:N1} MB, sha256 {2})" -f $paczka, ((Get-Item $paczka).Length / 1MB), $hash)
 Write-Host "Paczka 1. instalacji:  $paczkaInst  (jako root: tar --no-same-owner --no-same-permissions -xzf <paczka> -C /root/cantio-install; cd tam; bash ./install.sh)"

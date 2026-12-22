@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Cantio.Linux</RootNamespace>
     <AssemblyName>Cantio.Linux</AssemblyName>
-    <Version>2.7</Version>
+    <Version>2.9</Version>
     <!-- Kod skompilowany przy publikacji: na słabym minipc (Atom) start nie czeka na JIT. Działa tylko w dotnet publish z -r. -->
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
