@@ -28,13 +28,16 @@ uruchom_petle() {
 
 PRZENIESIONO=0
 K=
+nowa=
 # błąd przed zakończeniem zamiany: wraca stara wersja
 na_blad() {
   trap - EXIT
   set +e
   [ "$PRZENIESIONO" = 0 ] || mv "$OLD" "$APP"
   [ -z "$K" ] || rm -rf "$K"
-  rm -f "$AKT/oczekuje"
+  rm -f "$AKT/oczekuje" "$AKT/proba.tmp"
+  # program nie instaluje sam tej wersji ponownie, dopóki nośnik nie zostanie wyjęty (inaczej restart w pętli)
+  case $nowa in ''|*[!0-9.]*) ;; *) printf 'nowa=%s\n' "$nowa" > "$AKT/nieudana.tmp" && mv -f "$AKT/nieudana.tmp" "$AKT/nieudana" ;; esac
   log "BŁĄD: aktualizacja nieudana - zostaje poprzednia wersja"
   if [ "$BEZ_EXEC" = 0 ] && [ -f "$APP/cantio-run.sh" ]; then uruchom_petle; fi
   exit 1
@@ -73,7 +76,10 @@ ls -1dt "$KOPIE"/*/ | while IFS= read -r d; do
   [ "$n" -le 3 ] || rm -rf "$d"
 done
 
-# (c) zamiana
+# (c) znacznik próby powstaje PRZED zamianą: bez niego nie ma powrotu, więc nieudany zapis przerywa
+printf 'nowa=%s\nstara=%s\nkopia=%s\nstart=%s\n' "$nowa" "$stara" "$K" "$(date +%s)" > "$AKT/proba.tmp"
+
+# (d) zamiana
 rm -rf "$OLD"
 mv "$APP" "$OLD"
 PRZENIESIONO=1
@@ -83,9 +89,8 @@ set +e   # zamienione: od teraz nic nie może przerwać przed uruchomieniem pęt
 chmod +x "$APP/Cantio.Linux" "$APP/cantio-run.sh" "$APP/cantio-start" "$APP/cantio-aktualizuj.sh"
 chmod -R go-w "$APP"
 
-# (d) próba nowej wersji
-printf 'nowa=%s\nstara=%s\nkopia=%s\nstart=%s\n' "$nowa" "$stara" "$K" "$(date +%s)" > "$AKT/proba.tmp" \
-  && mv -f "$AKT/proba.tmp" "$AKT/proba" || log "UWAGA: nie zapisano $AKT/proba - bez powrotu do poprzedniej wersji"
+# próba nowej wersji
+mv -f "$AKT/proba.tmp" "$AKT/proba" || log "UWAGA: nie zapisano $AKT/proba - bez powrotu do poprzedniej wersji"
 rm -f "$AKT/oczekuje"
 rm -rf "$AKT/paczka"
 log "zainstalowano wersję $nowa (poprzednia $stara w $OLD)"

@@ -71,28 +71,65 @@ sprawdz_probe() {
   fi
 }
 
+# Podmiana bazy na przygotowane pliki *.powrot-tmp. Stan nowej wersji zostaje w *.powrot-stare do końca,
+# a cantio.db jest tylko nadpisywana przez rename - przerwa w połowie nie zostawi braku bazy.
+podmien_baze() { # baza
+  local s
+  wstawione=()
+  [ ! -f "$1" ] || cp -p "$1" "$1.powrot-stare" || { rm -f "$1.powrot-stare"; return 1; }
+  for s in -wal -shm -journal .restore-pending; do
+    [ ! -e "$1$s" ] || mv -f "$1$s" "$1$s.powrot-stare" || return 1
+  done
+  mv -f "$1.powrot-tmp" "$1" || return 1
+  for s in -wal -shm -journal; do
+    [ -f "$1$s.powrot-tmp" ] || continue
+    mv -f "$1$s.powrot-tmp" "$1$s" || return 1
+    wstawione+=("$1$s")
+  done
+}
+cofnij_baze() { # baza
+  local s
+  rm -f "${wstawione[@]+"${wstawione[@]}"}"
+  for s in "" -wal -shm -journal .restore-pending; do
+    [ ! -f "$1$s.powrot-stare" ] || mv -f "$1$s.powrot-stare" "$1$s" || log "UWAGA: nie przywrócono $1$s - zostaje w $1$s.powrot-stare"
+  done
+}
+# komplet plików bazy z kopii obok bazy, zanim cokolwiek zostanie ruszone
+przygotuj_baze() { # baza katalog_kopii
+  local s
+  for s in "" -wal -shm -journal .restore-pending; do rm -f "$1$s.powrot-tmp" "$1$s.powrot-stare" || return 1; done
+  for s in "" -wal -shm -journal; do
+    [ ! -f "$2/cantio.db$s" ] || cp "$2/cantio.db$s" "$1$s.powrot-tmp" || return 1
+  done
+}
+
 # powrót do poprzedniej wersji i bazy sprzed aktualizacji; wraca (return) tylko, gdy niewykonalny (AC7b)
 powrot() {
-  local nowa stara kopia s db="$LOGDIR/cantio.db"
+  local nowa stara kopia s db="$LOGDIR/cantio.db" powod="brak poprzedniej wersji albo kopii bazy"
   nowa=$(pole "$AKT/proba" nowa); stara=$(pole "$AKT/proba" stara); kopia=$(pole "$AKT/proba" kopia)
-  # bazę kopiujemy obok PRZED ruszeniem czegokolwiek: nieudany odczyt kopii nie może zostawić braku bazy
-  if [ -f "$APP.old/Cantio.Linux" ] && [ -f "$APP.old/cantio-run.sh" ] && [ -n "$kopia" ] && [ -f "$kopia/cantio.db" ] \
-     && cp "$kopia/cantio.db" "$db.powrot-tmp" && rm -rf "$APP.zly" && mv "$APP" "$APP.zly"; then
-    if mv "$APP.old" "$APP"; then
-      rm -f "$db-wal" "$db-shm" "$db-journal" "$db.restore-pending"
-      mv -f "$db.powrot-tmp" "$db"
-      for s in -wal -shm -journal; do [ ! -f "$kopia/cantio.db$s" ] || cp "$kopia/cantio.db$s" "$db$s"; done
-      { cat "$AKT/odrzucone" 2>/dev/null; printf '%s\n' "$nowa"; } | zapisz "$AKT/odrzucone"
-      printf 'nowa=%s\nstara=%s\n' "$nowa" "$stara" | zapisz "$AKT/powrot"
-      rm -f "$AKT/proba"
-      log "wersja $nowa nie uruchomiła się - przywrócono $stara (program i bazę)"
-      export CANTIO_BIN="$APP/Cantio.Linux"
-      exec bash "$APP/cantio-run.sh" "$@"
+  if [ -f "$APP.old/Cantio.Linux" ] && [ -f "$APP.old/cantio-run.sh" ] && [ -n "$kopia" ] && [ -f "$kopia/cantio.db" ]; then
+    powod="nie udało się przywrócić bazy albo zamienić katalogów"
+    if przygotuj_baze "$db" "$kopia" && rm -rf "$APP.zly" && mv "$APP" "$APP.zly"; then
+      if mv "$APP.old" "$APP"; then
+        if podmien_baze "$db"; then
+          for s in "" -wal -shm -journal .restore-pending; do rm -f "$db$s.powrot-stare"; done
+          { cat "$AKT/odrzucone" 2>/dev/null; printf '%s\n' "$nowa"; } | zapisz "$AKT/odrzucone"
+          printf 'nowa=%s\nstara=%s\n' "$nowa" "$stara" | zapisz "$AKT/powrot"
+          rm -f "$AKT/proba"
+          log "wersja $nowa nie uruchomiła się - przywrócono $stara (program i bazę)"
+          export CANTIO_BIN="$APP/Cantio.Linux"
+          exec bash "$APP/cantio-run.sh" "$@"
+        fi
+        cofnij_baze "$db"
+        mv "$APP" "$APP.old" && mv "$APP.zly" "$APP"
+      else
+        mv "$APP.zly" "$APP"
+      fi
     fi
-    mv "$APP.zly" "$APP"
   fi
-  rm -f "$db.powrot-tmp" "$AKT/proba"
-  log "powrót niewykonalny (brak poprzedniej wersji albo kopii bazy) - zostaje wersja $nowa"
+  for s in "" -wal -shm -journal; do rm -f "$db$s.powrot-tmp"; done
+  rm -f "$AKT/proba"
+  log "powrót niewykonalny: $powod - zostaje wersja $nowa"
 }
 
 exits=()   # znaczniki czasu wyjść (inne niż stop) w oknie

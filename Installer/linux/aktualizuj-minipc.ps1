@@ -18,6 +18,8 @@
 .PARAMETER Uzytkownik Konto na minipc (domyslnie cantio).
 .PARAMETER Wyjscie    Katalog na paczki i publish (domyslnie artifacts\linux w repo, poza gitem).
 .PARAMETER Sucho      Tylko buduje paczki i WYPISUJE polecenia ssh/scp zamiast je wykonac.
+.PARAMETER Podpisz    Podpisuje paczke kluczem wydan (tylko przy wydaniu; brak klucza = blad). Bez podpisu
+                      paczka nie nadaje sie na pendrive; wgranie przez SSH dziala.
 #>
 [CmdletBinding()]
 param(
@@ -25,7 +27,8 @@ param(
     [string]$Baza,
     [string]$Uzytkownik = 'cantio',
     [string]$Wyjscie,
-    [switch]$Sucho
+    [switch]$Sucho,
+    [switch]$Podpisz
 )
 $ErrorActionPreference = 'Stop'
 
@@ -35,6 +38,9 @@ if ($Baza) {
     if (-not (Test-Path -LiteralPath $Baza -PathType Leaf)) { throw "Brak pliku bazy: $Baza" }
     $Baza = (Resolve-Path -LiteralPath $Baza).Path
 }
+
+$kluczWydan = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cantio\release-signing.key'
+if ($Podpisz -and -not (Test-Path -LiteralPath $kluczWydan)) { throw "Brak klucza wydan: $kluczWydan (-Podpisz)" }
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Wyjscie) { $Wyjscie = Join-Path $repo 'artifacts\linux' }
@@ -92,12 +98,11 @@ foreach ($n in $instalacyjne) {
 & $tar -czf $paczkaInst -C $pub .
 if ($LASTEXITCODE -ne 0) { throw 'tar (instalacyjna) nie powiodl sie' }
 foreach ($n in $instalacyjne) { Remove-Item -LiteralPath (Join-Path $pub $n) }
-# podpis kluczem wydan (tylko na komputerze wlasciciela); bez niego minipc nie przyjmie paczki z pendrive'a/Pilota
-$kluczWydan = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cantio\release-signing.key'
-if (Test-Path -LiteralPath $kluczWydan) {
+# podpis tylko na zadanie (wydanie): bez niego minipc nie przyjmie paczki z pendrive'a/Pilota
+if ($Podpisz) {
     & dotnet run --project (Join-Path $repo 'tools\LicenseGen\LicenseGen.csproj') -c Release -v q -- --podpisz-paczke $paczka
     if ($LASTEXITCODE -ne 0) { throw 'podpis paczki nie powiodl sie' }
-} else { Write-Host "UWAGA: brak klucza wydan ($kluczWydan) - paczka BEZ podpisu (aktualizacja przez SSH dziala, z pendrive'a nie)" }
+} else { Write-Host 'Paczka BEZ podpisu (brak -Podpisz): nie nadaje sie na pendrive; aktualizacja przez SSH dziala.' }
 $hash = (Get-FileHash -LiteralPath $paczka -Algorithm SHA256).Hash.ToLower()
 Write-Host ("Paczka aktualizacyjna: {0} ({1:N1} MB, sha256 {2})" -f $paczka, ((Get-Item $paczka).Length / 1MB), $hash)
 Write-Host "Paczka 1. instalacji:  $paczkaInst  (jako root: tar --no-same-owner --no-same-permissions -xzf <paczka> -C /root/cantio-install; cd tam; bash ./install.sh)"
