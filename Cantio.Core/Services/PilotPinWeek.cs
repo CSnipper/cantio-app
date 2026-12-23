@@ -83,7 +83,7 @@ public static class PilotPinWeek
             // Zestaw obchodu jest przywiązany do STAŁEJ daty, więc szukamy go w całej bibliotece,
             // nie tylko w okresie — a użytkownik nazywa go po swojemu („Dominik” zamiast
             // „Św. Dominika, prezbitera”). Bez tego kroku powstałby duplikat.
-            existing ??= await FindCelebrationSetlistAsync(db, pinName);
+            existing ??= await FindCelebrationSetlistAsync(db, pinName, diocese);
             int id;
             bool created = false;
             if (existing == null)
@@ -132,13 +132,14 @@ public static class PilotPinWeek
     /// widać na liście, jest mniejszym złem.</para>
     /// </summary>
     private static async Task<Setlist?> FindCelebrationSetlistAsync(
-        DatabaseService db, DiocesanCalendarService.SetlistNameForDay pinName)
+        DatabaseService db, DiocesanCalendarService.SetlistNameForDay pinName, string diocese)
     {
-        if (!pinName.FromCelebration) return null;
+        if (pinName.Celebration is not { } celebration) return null;
 
         var all = await db.GetAllSetlistsAsync();
         var found = CelebrationStems.Find(
-            pinName.Name, all.Select(s => new CelebrationStems.Candidate(s.Id, s.Name)));
+            celebration, all.Select(s => new CelebrationStems.Candidate(s.Id, s.Name)),
+            DiocesanCalendarService.WithOwnSetlist(diocese));
 
         if (found.Match is { } m)
         {
