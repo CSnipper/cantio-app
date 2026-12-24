@@ -360,11 +360,12 @@ public sealed class RemoteControlServer : IDisposable
 
     private static async Task ServeHtmlAsync(NetworkStream stream, CancellationToken ct)
     {
-        var body = Encoding.UTF8.GetBytes(GetHtml());
+        var body = PilotPage;
         var header =
             $"HTTP/1.1 200 OK\r\n" +
             $"Content-Type: text/html; charset=utf-8\r\n" +
             $"Content-Length: {body.Length}\r\n" +
+            $"Cache-Control: no-store\r\n" +   // po aktualizacji Cantio tablet ma dostać nową stronę
             $"Connection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.UTF8.GetBytes(header), ct);
         await stream.WriteAsync(body, ct);
@@ -772,141 +773,17 @@ public sealed class RemoteControlServer : IDisposable
         catch { }
     }
 
-    private static string GetHtml() => """
-        <!DOCTYPE html>
-        <html lang="pl">
-        <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-        <title>Cantio Pilot</title>
-        <style>
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          body { background: #0f1117; color: #e8eaf0; font-family: 'Segoe UI', sans-serif;
-                 display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
-          #status { font-size: 12px; color: #666; text-align: center; padding: 6px 0; flex-shrink: 0; }
-          #status.ok { color: #4caf50; }
-          #song { font-size: 13px; color: #c9a84c; text-align: center;
-                  padding: 4px 16px; flex-shrink: 0; min-height: 22px; }
-          #slide { flex: 1; display: flex; align-items: center; justify-content: center;
-                   padding: 20px; font-size: clamp(18px, 5vw, 32px);
-                   text-align: center; line-height: 1.6; white-space: pre-wrap; overflow: auto; }
-          #counter { font-size: 11px; color: #444; text-align: center;
-                     padding: 4px 0; flex-shrink: 0; min-height: 18px; }
-          #controls { display: flex; gap: 12px; padding: 16px; flex-shrink: 0; }
-          .btn { flex: 1; height: 88px; font-size: 40px; background: #161b25;
-                 border: 2px solid #c9a84c; border-radius: 14px; color: #c9a84c;
-                 cursor: pointer; touch-action: manipulation; user-select: none; }
-          .btn:active { background: #c9a84c22; }
-          #auth { position: fixed; inset: 0; background: #0f1117; z-index: 10;
-                  display: none; flex-direction: column; align-items: center;
-                  justify-content: center; gap: 18px; padding: 24px; }
-          #auth.show { display: flex; }
-          #auth h1 { color: #c9a84c; font-size: 22px; font-weight: 600; }
-          #auth p { color: #959fb9; font-size: 14px; text-align: center; }
-          #pin { width: 220px; height: 70px; text-align: center; letter-spacing: 14px;
-                 font-size: 38px; background: #161b25; color: #e8eaf0;
-                 border: 2px solid #2a3347; border-radius: 14px; }
-          #pin:focus { outline: none; border-color: #c9a84c; }
-          #pinBtn { width: 220px; height: 56px; font-size: 18px; font-weight: 600;
-                    background: #c9a84c; color: #0f1117; border: 0; border-radius: 14px;
-                    cursor: pointer; touch-action: manipulation; }
-          #pinErr { color: #e05555; font-size: 14px; min-height: 20px; text-align: center; }
-        </style>
-        </head>
-        <body>
-        <div id="auth">
-          <h1>Cantio Pilot</h1>
-          <p>Wpisz PIN parowania<br>(Cantio → USTAWIENIA → Pilot mobilny)</p>
-          <input id="pin" type="tel" inputmode="numeric" maxlength="4" autocomplete="off">
-          <button id="pinBtn" onclick="sendPin()">Połącz</button>
-          <div id="pinErr"></div>
-        </div>
-        <div id="status">Łączenie...</div>
-        <div id="song"></div>
-        <div id="slide">—</div>
-        <div id="counter"></div>
-        <div id="controls">
-          <button class="btn" onclick="send('prev')">&#8592;</button>
-          <button class="btn" onclick="send('next')">&#8594;</button>
-        </div>
-        <script>
-          let ws, timer, lastTry = null;
-          const urlPin = new URLSearchParams(location.search).get('pin');
-          const $ = id => document.getElementById(id);
-          const showAuth = on => $('auth').classList.toggle('show', on);
+    /// <summary>Strona pilota w przeglądarce (Assets/pilot.html, zasób wbudowany).</summary>
+    public static readonly byte[] PilotPage = LoadPilotPage();
 
-          function connect() {
-            ws = new WebSocket('ws://' + location.host + '/ws');
-            ws.onopen = () => {
-              $('status').textContent = 'Połączono ✓';
-              $('status').className = 'ok';
-              clearTimeout(timer);
-            };
-            ws.onmessage = e => {
-              const d = JSON.parse(e.data);
-              if (d.type === 'auth_required') {
-                const token = localStorage.getItem('cantio_token');
-                if (token) auth({token: token}, 'token');
-                else if (urlPin) auth({pin: urlPin}, 'urlpin');
-                else { showAuth(true); $('pin').focus(); }
-              } else if (d.type === 'auth_ok') {
-                if (d.token) localStorage.setItem('cantio_token', d.token);
-                showAuth(false);
-                $('pinErr').textContent = '';
-              } else if (d.type === 'auth_failed') {
-                if (d.retryAfter > 0) {
-                  showAuth(true);
-                  $('pinErr').textContent = 'Za dużo prób — odczekaj ' + d.retryAfter + ' s';
-                } else if (lastTry === 'token') {
-                  localStorage.removeItem('cantio_token');
-                  if (urlPin) auth({pin: urlPin}, 'urlpin');
-                  else { showAuth(true); $('pinErr').textContent = 'Urządzenie odparowane — wpisz PIN'; }
-                } else {
-                  showAuth(true);
-                  $('pin').value = '';
-                  $('pin').focus();
-                  $('pinErr').textContent = 'Błędny PIN';
-                }
-              } else if (d.type === 'slide') {
-                $('slide').textContent = d.text || '—';
-                $('song').textContent = d.songTitle || '';
-                $('counter').textContent =
-                  d.total > 0 ? (d.index + 1) + ' / ' + d.total : '';
-              }
-            };
-            ws.onclose = () => {
-              $('status').textContent = 'Rozłączono — ponawianie...';
-              $('status').className = '';
-              timer = setTimeout(connect, 2000);
-            };
-            ws.onerror = () => ws.close();
-          }
-          function auth(payload, kind) {
-            lastTry = kind;
-            payload.type = 'auth';
-            if (ws && ws.readyState === 1) ws.send(JSON.stringify(payload));
-          }
-          function sendPin() {
-            const v = $('pin').value.trim();
-            if (v.length < 4) { $('pinErr').textContent = 'PIN ma 4 cyfry'; return; }
-            $('pinErr').textContent = '';
-            auth({pin: v}, 'pin');
-          }
-          document.addEventListener('DOMContentLoaded', () => {
-            $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') sendPin(); });
-            $('pin').addEventListener('input', e => {
-              e.target.value = e.target.value.replace(/\D/g, '');
-              if (e.target.value.length === 4) sendPin();
-            });
-          });
-          function send(a) {
-            if (ws && ws.readyState === 1) ws.send(JSON.stringify({type: a}));
-          }
-          connect();
-        </script>
-        </body>
-        </html>
-        """;
+    private static byte[] LoadPilotPage()
+    {
+        using var s = typeof(RemoteControlServer).Assembly.GetManifestResourceStream("Cantio.Assets.pilot.html")
+            ?? throw new InvalidOperationException("Brak zasobu Cantio.Assets.pilot.html");
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        return ms.ToArray();
+    }
 
     public void Dispose() => Stop();
 }

@@ -23,6 +23,7 @@
        "Cantio.Assets.Data.*"), a domyślna nazwa poszłaby od AssemblyName = Cantio.Core.
        Stąd jawne LogicalName. -->
   <ItemGroup>
+    <EmbeddedResource Include="Assets\pilot.html" LogicalName="Cantio.Assets.pilot.html" />
     <EmbeddedResource Include="Assets\Data\psalmy.json.gz" LogicalName="Cantio.Assets.Data.psalmy.json.gz" />
     <EmbeddedResource Include="Assets\Data\psalmy_dual.json.gz" LogicalName="Cantio.Assets.Data.psalmy_dual.json.gz" />
     <EmbeddedResource Include="Assets\Data\kalendarz_diecezji.json" LogicalName="Cantio.Assets.Data.kalendarz_diecezji.json" />
