@@ -27,7 +27,9 @@ public static class PilotPro
         catch (JsonException) { return false; }
     }
 
-    public static string Extend(DateTime utcNow) => utcNow.AddDays(GraceDays).ToString("O", CultureInfo.InvariantCulture);
+    /// <summary>Nowy termin; nigdy wcześniejszy niż zapisany (Cantio odblokowane na stałe ma datę 9999-12-31).</summary>
+    public static string Extend(string? setting, DateTime utcNow) =>
+        IsActive(setting, utcNow.AddDays(GraceDays)) ? setting! : utcNow.AddDays(GraceDays).ToString("O", CultureInfo.InvariantCulture);
 
     public static bool IsActive(string? setting, DateTime utcNow) =>
         DateTime.TryParse(setting, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var until) && utcNow < until;

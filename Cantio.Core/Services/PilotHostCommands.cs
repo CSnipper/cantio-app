@@ -41,7 +41,7 @@ public sealed class PilotHostCommands
     private readonly PilotImages.UploadStore _uploads;
     private readonly PilotImages.Scaler? _scaler;
     private readonly PilotHostCallbacks _cb;
-    private readonly SemaphoreSlim _setlistGate = new(1, 1);   // otwarcie i zapis zestawu nie mogą się przeplatać
+    private readonly SemaphoreSlim _setlistGate = new(1, 1);   // otwarcie i zapisy zestawu nie mogą się przeplatać
     private int _overwrittenId;                                // wczytany zestaw, którego rekord zmienił w bazie telefon
 
     public PilotHostCommands(RemoteControlServer server, DatabaseService db, IPilotSetlistHost host,
@@ -93,6 +93,7 @@ public sealed class PilotHostCommands
         };
         server.SetlistSyncPushRequested += async (ws, rawJson) =>
         {
+            await _setlistGate.WaitAsync();
             try
             {
                 // Konflikt (zmiana po obu stronach) → PilotSetlistSync zwraca setlist_sync_conflict zamiast acka
@@ -104,6 +105,7 @@ public sealed class PilotHostCommands
                 AppLog.Write("Pilot", $"setlist_sync_push: {ex.GetType().Name}: {ex.Message}" +
                                       (ex.InnerException != null ? $" | wewnętrzny: {ex.InnerException.Message}" : ""));
             }
+            finally { _setlistGate.Release(); }
         };
         server.SetlistDeleteRequested += async (ws, setlistId) =>
         {
@@ -135,12 +137,12 @@ public sealed class PilotHostCommands
             try { await server.SendToClientAsync(ws, PilotPro.BuildStateJson(await ProAsync())); }
             catch (Exception ex) { AppLog.Write("Pilot", $"pro_state: {ex.Message}"); }
         };
-        server.ProStatusReceived += async (_, raw) =>
+        server.ProStatusRequested += async (_, raw) =>
         {
             try
             {
                 if (!PilotPro.ReportsActive(raw)) return;
-                await db.SaveSettingAsync(PilotPro.SettingKey, PilotPro.Extend(DateTime.UtcNow));
+                await db.SaveSettingAsync(PilotPro.SettingKey, PilotPro.Extend(await db.GetSettingAsync(PilotPro.SettingKey), DateTime.UtcNow));
                 await server.BroadcastJsonAsync(PilotPro.BuildStateJson(true));
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"pro_status: {ex.Message}"); }

@@ -1543,13 +1543,14 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         if (name.Length == 0) return false;
         var group = string.IsNullOrEmpty(SetlistGroup.Trim()) ? null : SetlistGroup.Trim();
 
+        var items = BuildItems();   // przed pierwszym await: w trakcie zapisu ktoś może otworzyć inny zestaw
         if (overwriteLoaded && _loadedSetlistId != 0
             && await _db.GetSetlistAsync(_loadedSetlistId) is { } existing)
         {
             existing.Name = name;
             existing.Group = group;
             await _db.SaveSetlistAsync(existing);
-            await _db.SaveSetlistItemsAsync(existing.Id, BuildItems());
+            await _db.SaveSetlistItemsAsync(existing.Id, items);
             SetLoadedSetlist(existing.Id, name);
         }
         else

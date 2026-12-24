@@ -258,7 +258,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
         else toast('Nie zapisano. Możesz użyć „Zapisz jako nowy”.');
       }
       else if (d.reason === 'other_setlist') toast('Nie zapisano: na innym urządzeniu otwarto inny zestaw. Sprawdź listę i zapisz ponownie.');
-      else if (d.reason === 'pro_required') HANDLERS.pro_state({ active: false });
+      else if (d.reason === 'pro_required') { HANDLERS.pro_state({ active: false }); toast('Nie zapisano: zapis zestawów wymaga CantioPilot PRO'); }
       else if (d.reason === 'empty') toast('Zestaw jest pusty, nie ma czego zapisać');
       else toast('Nie udało się zapisać zestawu');
     },
