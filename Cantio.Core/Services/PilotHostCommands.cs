@@ -41,6 +41,8 @@ public sealed class PilotHostCommands
     private readonly PilotImages.UploadStore _uploads;
     private readonly PilotImages.Scaler? _scaler;
     private readonly PilotHostCallbacks _cb;
+    private readonly SemaphoreSlim _setlistGate = new(1, 1);   // otwarcie i zapis zestawu nie mogą się przeplatać
+    private int _overwrittenId;                                // wczytany zestaw, którego rekord zmienił w bazie telefon
 
     public PilotHostCommands(RemoteControlServer server, DatabaseService db, IPilotSetlistHost host,
         Func<Func<Task>, Task> marshal, Action<Action> invokeOnUi, PilotSessionController pilot, PilotImages.UploadStore uploads,
@@ -94,7 +96,7 @@ public sealed class PilotHostCommands
             try
             {
                 // Konflikt (zmiana po obu stronach) → PilotSetlistSync zwraca setlist_sync_conflict zamiast acka
-                var json = await PilotSetlistSync.HandlePushAsync(db, rawJson);
+                var json = await PilotSetlistSync.HandlePushAsync(db, rawJson, id => { if (id == host.LoadedSetlistId) _overwrittenId = id; });
                 if (json != null) await server.SendToClientAsync(ws, json);
             }
             catch (Exception ex)
@@ -116,14 +118,59 @@ public sealed class PilotHostCommands
         };
         server.OpenSetlistRequested += (ws, setlistId) => _ = marshal(async () =>
         {
+            await _setlistGate.WaitAsync();
             try
             {
                 var setlist = await db.GetSetlistWithItemsAsync(setlistId);
                 if (setlist == null) return;
+                _overwrittenId = 0;
                 await host.OpenSetlistAsync(setlist);
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"open_setlist: {ex.Message}"); }
+            finally { _setlistGate.Release(); }
         });
+        async Task<bool> ProAsync() => PilotPro.IsActive(await db.GetSettingAsync(PilotPro.SettingKey), DateTime.UtcNow);
+        server.ClientConnected += async ws =>
+        {
+            try { await server.SendToClientAsync(ws, PilotPro.BuildStateJson(await ProAsync())); }
+            catch (Exception ex) { AppLog.Write("Pilot", $"pro_state: {ex.Message}"); }
+        };
+        server.ProStatusReceived += async (_, raw) =>
+        {
+            try
+            {
+                if (!PilotPro.ReportsActive(raw)) return;
+                await db.SaveSettingAsync(PilotPro.SettingKey, PilotPro.Extend(DateTime.UtcNow));
+                await server.BroadcastJsonAsync(PilotPro.BuildStateJson(true));
+            }
+            catch (Exception ex) { AppLog.Write("Pilot", $"pro_status: {ex.Message}"); }
+        };
+        server.SetlistSaveRequested += async (ws, raw) =>
+        {
+            string? reason = PilotSetlistSave.ReasonBadRequest;
+            int savedId = 0;
+            try
+            {
+                if (!await ProAsync()) reason = PilotSetlistSave.ReasonPro;
+                else if (PilotSetlistSave.Parse(raw) is { } request)
+                    await marshal(async () =>
+                    {
+                        await _setlistGate.WaitAsync();
+                        try
+                        {
+                            reason = PilotSetlistSave.Validate(request, host.LoadedSetlistId, host.SetlistItems.Count,
+                                _overwrittenId != 0 && _overwrittenId == host.LoadedSetlistId);
+                            if (reason != null) return;
+                            savedId = await host.SaveSetlistAsync(request.AsNew ? request.Name : host.LoadedSetlistName, request.AsNew);
+                            _overwrittenId = 0;
+                        }
+                        finally { _setlistGate.Release(); }
+                    });
+            }
+            catch (Exception ex) { AppLog.Write("Pilot", $"setlist_save: {ex.Message}"); reason = "error"; }
+            try { await server.SendToClientAsync(ws, PilotStatus.BuildAckJson(PilotSetlistSave.Command, reason == null, ("reason", reason), ("id", savedId > 0 ? savedId : null))); }
+            catch (Exception ex) { AppLog.Write("Pilot", $"setlist_save ack: {ex.Message}"); }
+        };
 
         // Przypinanie
         server.SetlistPinCommandRequested += async (ws, raw) =>

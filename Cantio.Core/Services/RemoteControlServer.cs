@@ -58,6 +58,8 @@ public sealed class RemoteControlServer : IDisposable
     public event Action? SetlistClearRequested;
     // pozycje zestawu (pieśni + teksty jednorazowe; obrazki odsiane w parserze), activeIndex (-1 = brak pola, starszy Pilot)
     public event Action<PilotSetlistItems.Entry[], int>? SetlistRestoreRequested;
+    public event Action<WebSocket, string>? SetlistSaveRequested;      // ws, raw json (setlist_save)
+    public event Action<WebSocket, string>? ProStatusReceived;         // ws, raw json (pro_status)
     public event Action<WebSocket, string>? TextItemCommandRequested;  // ws, raw json (setlist_add_text / setlist_update_text)
     public event Action<WebSocket>? GetSetlistsRequested;       // ws
     public event Action<WebSocket, int>? OpenSetlistRequested;  // ws, setlistId
@@ -576,6 +578,14 @@ public sealed class RemoteControlServer : IDisposable
                     if (doc.RootElement.TryGetProperty("desktopId", out var idEl) &&
                         idEl.ValueKind == JsonValueKind.Number)
                         SetlistDeleteRequested?.Invoke(ws, idEl.GetInt32());
+                }
+                else if (type == PilotSetlistSave.Command)
+                {
+                    SetlistSaveRequested?.Invoke(ws, Encoding.UTF8.GetString(ms.ToArray()));
+                }
+                else if (type == PilotPro.StatusCommand)
+                {
+                    ProStatusReceived?.Invoke(ws, Encoding.UTF8.GetString(ms.ToArray()));
                 }
                 else if (PilotSetlistPin.IsCommand(type))
                 {

@@ -80,11 +80,19 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     </div>
     <div id="paneCur" class="pane">
       <p id="curName"></p>
-      <button id="saveBtn" class="gold">Zapisz</button>
-      <button id="saveAsBtn">Zapisz jako nowy</button>
-      <button id="editBtn">Edytuj</button>
-      <button id="clearBtn">Wyczyść</button>
+      <div id="curActs" class="hide">
+        <button id="saveBtn" class="gold">Zapisz</button>
+        <button id="saveAsBtn">Zapisz jako nowy</button>
+        <button id="editBtn">Edytuj</button>
+        <button id="clearBtn">Wyczyść</button>
+      </div>
       <div id="curList"></div>
+    </div>
+    <div id="panePro" class="pane hide">
+      <p><b>Funkcja PRO</b></p>
+      <p>Pieśni i zarządzanie zestawami odblokowuje <b>CantioPilot PRO</b>: kup PRO w aplikacji CantioPilot na telefonie
+      i połącz ten telefon z Cantio. Strona odblokuje się sama i będzie działać 30 dni od ostatniego połączenia telefonu.</p>
+      <p class="dim">Przełączanie slajdów, wygaszanie ekranu i podgląd zestawu są bezpłatne.</p>
     </div>
     <div id="paneSets" class="pane hide">
       <input id="setsQ" type="text" placeholder="Szukaj zestawu" autocomplete="off" aria-label="Szukaj zestawu">
@@ -158,7 +166,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   }
   function drop(sock) {
     if (sock !== ws) return;
-    ws = null; authed = false; songLoad = null;
+    ws = null; authed = false; songLoad = null; songsFresh = false;
     if (pending) { clearTimeout(pending.timer); pending = null; toast('Połączenie przerwane. Sprawdź, czy zestaw się zapisał.'); }
     status('Rozłączono, łączę ponownie…', false);
     clearTimeout(retry); retry = setTimeout(connect, locked ? 15000 : 2000);
@@ -187,36 +195,28 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   // ── Stan ───────────────────────────────────────────────────────────────
   var items = [], active = -1, editing = false;
   var sets = null;          // zapisane zestawy (null = jeszcze nie pobrane)
-  // Zapisany zestaw, z ktorym powiazana jest biezaca lista. `skip` = numer, ktory serwer dalej rozglasza po
-  // "Zapisz jako nowy" (serwer nie zna nowego powiazania); pomijamy go, zeby "Zapisz" nie nadpisalo starego zestawu.
-  var link = null;          // {id, name, base, local, skip}
-  var pending = null;       // zapis czekajacy na odpowiedz: {name, stamp, id, songs, timer}
-  var blank = false;
-
-  function findSet(id) {
-    for (var i = 0; sets && i < sets.length; i++) if (sets[i].id === id) return sets[i];
-    return null;
-  }
+  var setId = 0, setName = '';   // zapisany zestaw, z ktorego jest biezaca lista (0 = niezapisana); zna go tylko serwer
+  var pending = null;            // zapis czekajacy na odpowiedz: {id, name, asNew, timer}
+  var blank = false, pro = false;
 
   var HANDLERS = {
     auth_required: function () {
-      var t = store('cantioToken');
+      var t = store('cantio_token');
       if (t) auth('token', t);
       else if (urlPin) auth('pin', urlPin);
       else { status('Połączono, czekam na PIN', false); askPin(); $('pin').focus(); }
     },
     auth_ok: function (d) {
       authed = true; locked = false;
-      if (d.token) store('cantioToken', d.token);
+      if (d.token) store('cantio_token', d.token);
       status('Połączono', true);
       show('auth', false); show('app', true); show('bar', true);
       send({ type: 'get_setlists' });
-      if (tab === 'Songs') loadSongs();
     },
     auth_failed: function (d) {
       if (d.retryAfter > 0) { locked = true; askPin('Za dużo prób. Odczekaj ' + d.retryAfter + ' s.'); return; }
       if (lastTry === 'token') {
-        store('cantioToken', null);
+        store('cantio_token', null);
         if (urlPin) auth('pin', urlPin); else askPin('Urządzenie odparowane, wpisz PIN');
         return;
       }
@@ -234,41 +234,39 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       if (total > 1) for (i = 0; i < total; i++) n.appendChild(slideButton(i, i === d.index));
     },
     setlist: function (d) {
-      var sid = d.setlistId || 0;
       items = d.songs || []; active = typeof d.activeIndex === 'number' ? d.activeIndex : -1;
-      if (sid > 0 && !(link && link.skip === sid)) {
-        if (!link || link.id !== sid) { link = { id: sid, name: d.name || '', base: null }; send({ type: 'get_setlists' }); }
-        else { link.name = d.name || link.name; link.local = false; }
-      } else if (sid === 0 && link && (!link.local || !items.length)) link = null;
-      if (sid === 0 && link) link.skip = 0;
+      setId = d.setlistId || 0; setName = d.name || '';
       drawCurrent();
     },
     setlists_data: function (d) {
       sets = d.setlists || [];
-      var s = link && findSet(link.id);
-      if (s && link.base === null) { link.base = s.updatedAt; if (!link.name) link.name = s.name; }
-      drawSets(); drawCurrent();
+      drawSets();
     },
-    setlist_sync_ack: function (d) {
-      if (!pending || d.name !== pending.name || d.updatedAt !== pending.stamp) return;
-      clearTimeout(pending.timer);
-      var isNew = pending.id !== d.desktopId;
-      link = { id: d.desktopId, name: d.name, base: d.updatedAt, local: isNew || !!(link && link.local),
-               skip: isNew ? (link ? (link.local ? link.skip : link.id) : 0) : (link ? link.skip : 0) };
-      pending = null;
-      toast('Zapisano: ' + d.name);
-      send({ type: 'get_setlists' });
+    pro_state: function (d) {
+      pro = !!d.active;
+      if (!pro) editing = false;
+      openTab(tab);
       drawCurrent();
     },
-    setlist_sync_conflict: function (d) {
-      if (!pending || pending.id !== d.desktopId) return;
+    ack: function (d) {
+      if (d.command !== 'setlist_save' || !pending) return;
       var p = pending; clearTimeout(p.timer); pending = null;
-      if (confirm('Zestaw „' + d.name + '” zmieniono w międzyczasie na innym urządzeniu.\n\nZastąpić go tym, co masz teraz?'))
-        push(p.id, p.name, d.updatedAt, p.songs, true);
-      else toast('Nie zapisano. Możesz użyć „Zapisz jako nowy”.');
+      if (d.ok) { toast('Zapisano: ' + p.name); send({ type: 'get_setlists' }); }
+      else if (d.reason === 'conflict') {
+        if (confirm('Zestaw „' + p.name + '” zmieniono w międzyczasie na innym urządzeniu.\n\nZastąpić go tym, co masz teraz?'))
+          push(p.id, p.name, false, true);
+        else toast('Nie zapisano. Możesz użyć „Zapisz jako nowy”.');
+      }
+      else if (d.reason === 'other_setlist') toast('Nie zapisano: na innym urządzeniu otwarto inny zestaw. Sprawdź listę i zapisz ponownie.');
+      else if (d.reason === 'pro_required') HANDLERS.pro_state({ active: false });
+      else if (d.reason === 'empty') toast('Zestaw jest pusty, nie ma czego zapisać');
+      else toast('Nie udało się zapisać zestawu');
     },
     songs_data: function (d) { onSongs(d); },
-    song_changed: function () { songsFresh = false; if (tab === 'Songs') loadSongs(); }
+    song_changed: function () {
+      songsFresh = false;
+      if (songLoad) songLoad.stale = true; else if (tab === 'Songs') loadSongs();
+    }
   };
 
   function slideButton(i, on) {
@@ -280,9 +278,12 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   function openTab(name) {
     tab = name;
     for (var i = 0; i < TABS.length; i++) {
-      show('pane' + TABS[i], TABS[i] === name);
+      show('pane' + TABS[i], TABS[i] === name && (pro || name === 'Cur'));
       $('tab' + TABS[i]).className = TABS[i] === name ? 'on' : '';
     }
+    show('panePro', !pro && name !== 'Cur');
+    show('curActs', pro);
+    if (!pro) return;
     if (name === 'Sets') { drawSets(); send({ type: 'get_setlists' }); }
     if (name === 'Songs') { drawSongs(); loadSongs(); }
   }
@@ -290,13 +291,13 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   // ── Biezacy zestaw ─────────────────────────────────────────────────────
   function drawCurrent() {
     var box = $('curList'), i;
-    $('curName').textContent = link ? 'Zestaw: ' + link.name : (items.length ? 'Zestaw niezapisany' : 'Zestaw jest pusty');
+    $('curName').textContent = setId ? 'Zestaw: ' + setName : (items.length ? 'Zestaw niezapisany' : 'Zestaw jest pusty');
     $('editBtn').textContent = editing ? 'Gotowe' : 'Edytuj';
     empty(box);
     for (i = 0; i < items.length; i++) box.appendChild(itemRow(i));
     if (!items.length) {
       var p = document.createElement('p'); p.className = 'dim';
-      p.textContent = 'Dodaj pieśni w karcie „Pieśni” albo otwórz zestaw w karcie „Zapisane”.';
+      p.textContent = pro ? 'Dodaj pieśni w karcie „Pieśni” albo otwórz zestaw w karcie „Zapisane”.' : 'Zestaw ułożony w Cantio albo w telefonie pojawi się tutaj.';
       box.appendChild(p);
     }
   }
@@ -315,18 +316,13 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     return row;
   }
 
-  // Stary tablet moze miec zly zegar (np. 1970), a od `updatedAt` zalezy wykrywanie konfliktow.
-  function stamp(base) {
-    var t = Math.max(new Date().getTime(), (base || 0) + 1), i;
-    for (i = 0; sets && i < sets.length; i++) if (sets[i].updatedAt >= t) t = sets[i].updatedAt + 1;
-    return t;
-  }
-  function push(id, name, base, songs, force) {
-    var o = { type: 'setlist_sync_push', name: name, updatedAt: stamp(base), songs: songs };
-    if (id) { o.desktopId = id; o.baseUpdatedAt = base; }
+  // `id` = zestaw, ktory widzial uzytkownik; gdy serwer ma juz wczytany inny, odmawia zamiast zapisac w zlym miejscu.
+  function push(id, name, asNew, force) {
+    var o = { type: 'setlist_save', id: id };
+    if (asNew) { o.asNew = true; o.name = name; }
     if (force) o.force = true;
     if (!send(o)) return;
-    pending = { id: id, name: name, stamp: o.updatedAt, songs: songs, timer: setTimeout(function () {
+    pending = { id: id, name: name, asNew: asNew, timer: setTimeout(function () {
       pending = null; toast('Cantio nie potwierdziło zapisu. Sprawdź kartę „Zapisane”.');
       send({ type: 'get_setlists' });
     }, SAVE_TIMEOUT) };
@@ -334,32 +330,25 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   function canSave() {
     if (pending) { toast('Zapisuję, chwileczkę…'); return false; }
     if (!items.length) { toast('Zestaw jest pusty, nie ma czego zapisać'); return false; }
-    if (sets === null) { toast('Pobieram listę zestawów, spróbuj za chwilę'); send({ type: 'get_setlists' }); return false; }
     return true;
   }
   function saveAs() {
     if (!canSave()) return;
-    var songs = items.slice(0), name = prompt('Nazwa nowego zestawu:', ''), i;
+    var id = setId, name = prompt('Nazwa nowego zestawu:', ''), i;
     name = name === null ? '' : name.replace(/^\s+|\s+$/g, '');
     if (!name) return;
-    for (i = 0; i < sets.length; i++)
+    for (i = 0; sets && i < sets.length; i++)
       if (sets[i].name.toLowerCase() === name.toLowerCase()) {
         if (!confirm('Zestaw „' + sets[i].name + '” już istnieje. Zapisać drugi o tej samej nazwie?')) return;
         break;
       }
-    push(null, name, 0, songs, false);
+    push(id, name, true, false);
   }
   function save() {
-    if (!link) { saveAs(); return; }
+    if (!setId) { saveAs(); return; }
     if (!canSave()) return;
-    if (link.base === null) {
-      if (!findSet(link.id)) toast('Tego zestawu nie ma już w bazie. Użyj „Zapisz jako nowy”.');
-      else toast('Pobieram zestaw, spróbuj za chwilę');
-      send({ type: 'get_setlists' });
-      return;
-    }
-    var l = link, songs = items.slice(0);
-    if (confirm('Zapisać zmiany w zestawie „' + l.name + '”?')) push(l.id, l.name, l.base, songs, false);
+    var id = setId, name = setName;
+    if (confirm('Zapisać zmiany w zestawie „' + name + '”?')) push(id, name, false, false);
   }
 
   // ── Zapisane zestawy ───────────────────────────────────────────────────
@@ -380,11 +369,11 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   }
   function setRow(s) {
     var row = document.createElement('div');
-    row.className = 'row' + (link && link.id === s.id ? ' on' : '');
+    row.className = 'row' + (setId === s.id ? ' on' : '');
     row.appendChild(button((s.pinned ? '★ ' : '') + s.name + '  (' + s.songCount + ')' + (s.group ? ' · ' + s.group : ''), 't', function () {
       if (!confirm('Otworzyć zestaw „' + s.name + '”?' +
           (items.length ? '\n\nZastąpi bieżącą listę. Niezapisane zmiany przepadną.' : ''))) return;
-      if (send({ type: 'open_setlist', id: s.id })) { link = null; openTab('Cur'); }
+      if (send({ type: 'open_setlist', id: s.id })) openTab('Cur');
     }));
     return row;
   }
@@ -396,7 +385,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     for (i = 0; i < c.length; i++) songs.push([c[i][0], c[i][1], c[i][2], fold(c[i][1])]);
   })();
   function loadSongs() {
-    if (songsFresh || songLoad || !authed) return;
+    if (songsFresh || songLoad || !authed || !pro) return;
     songLoad = { offset: 0, list: [], total: 0 };
     send({ type: 'get_songs', offset: 0, limit: PAGE });
     songsInfo();
@@ -409,11 +398,12 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     for (i = 0; i < d.items.length; i++) { s = d.items[i]; songLoad.list.push([s.id, s.title || '', s.number || 0, fold(s.title)]); }
     songLoad.total = d.total; songLoad.offset += PAGE;
     if (songLoad.offset < d.total) { send({ type: 'get_songs', offset: songLoad.offset, limit: PAGE }); songsInfo(); return; }
-    songs = songLoad.list; songLoad = null; songsFresh = true;
+    songs = songLoad.list; songsFresh = !songLoad.stale; songLoad = null;
     songs.sort(function (a, b) { return a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : 0; });
     var c = []; for (i = 0; i < songs.length; i++) c.push([songs[i][0], songs[i][1], songs[i][2]]);
     store('cantioSongs', JSON.stringify(c));
     drawSongs();
+    if (!songsFresh && tab === 'Songs') loadSongs();
   }
   function songsInfo(found) {
     var t = songLoad ? 'Pobieram pieśni: ' + songLoad.list.length + (songLoad.total ? ' z ' + songLoad.total : '') + '…'

@@ -49,9 +49,9 @@ public static class PilotSetlistSync
 
     /// <summary>
     /// `setlist_sync_push` → `setlist_sync_ack` albo `setlist_sync_conflict` (JSON do odesłania).
-    /// Zwraca null, gdy komunikat jest niepoprawny.
+    /// Zwraca null, gdy komunikat jest niepoprawny. <paramref name="saved"/> dostaje id zapisanego zestawu.
     /// </summary>
-    public static async Task<string?> HandlePushAsync(DatabaseService db, string rawJson)
+    public static async Task<string?> HandlePushAsync(DatabaseService db, string rawJson, Action<int>? saved = null)
     {
         int? desktopId;
         string name;
@@ -79,6 +79,7 @@ public static class PilotSetlistSync
         catch { return null; }
 
         var result = await db.SyncSetlistFromPilotAsync(desktopId, name, updatedAt, items, baseUpdatedAt, force);
+        if (!result.Conflict) saved?.Invoke(result.SetlistId);
 
         return result.Conflict
             ? JsonSerializer.Serialize(new

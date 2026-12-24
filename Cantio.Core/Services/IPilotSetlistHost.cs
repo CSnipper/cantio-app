@@ -23,6 +23,8 @@ public interface IPilotSetlistHost : IPilotSession
     void AddImage(string imageRef, bool insertAfterSelected);
     /// <summary>`open_setlist`: wczytuje zestaw i pokazuje jego pierwszą pozycję.</summary>
     Task OpenSetlistAsync(Setlist setlist);
+    /// <summary>`setlist_save`: zapis bieżącego zestawu tą samą drogą co przycisk w oknie; false = nadpisz wczytany. Zwraca id zapisanego.</summary>
+    Task<int> SaveSetlistAsync(string? name, bool asNew);
     /// <summary>Pieśń zmieniona/usunięta z Pilota: odśwież to, co na ekranie (z zachowaniem pozycji slajdu).</summary>
     Task OnSongEditedAsync(int songId, bool deleted);
 }

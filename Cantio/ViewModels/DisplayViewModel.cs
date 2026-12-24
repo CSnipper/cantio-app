@@ -1565,6 +1565,12 @@ public partial class DisplayViewModel : ObservableObject, IPilotSetlistHost
         return true;
     }
 
+    async Task<int> IPilotSetlistHost.SaveSetlistAsync(string? name, bool asNew)
+    {
+        if (!await SaveSetlistNoPromptAsync(name ?? "", overwriteLoaded: !asNew)) throw new InvalidOperationException("Zestaw bez nazwy");
+        return _loadedSetlistId;
+    }
+
     /// <summary>
     /// Zestaw opustoszał — nie ma czego wyświetlać. Czyścimy pieśń i GASIMY EKRAN: zostawienie
     /// na rzutniku slajdu pieśni, która przed chwilą wyleciała z zestawu, byłoby dla niewidomego
