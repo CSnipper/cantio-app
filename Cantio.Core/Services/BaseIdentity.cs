@@ -50,16 +50,15 @@ public static class BaseIdentity
     public static void Adopt(string incomingPath, string currentPath)
     {
         var current = new Dictionary<string, string>();
-        // Uszkodzona bieżąca baza nie może blokować przywrócenia dobrej kopii.
+        // Uszkodzona bieżąca baza nie może blokować przywrócenia dobrej kopii. Inny błąd (blokada, dysk) przerywa:
+        // bez znanej tożsamości komputer przejąłby cudzą.
         if (File.Exists(currentPath))
         {
             try
             {
-                // Tylko odczyt: żywa baza i jej dzienniki zostają nietknięte aż do podmiany.
-                using var cur = Open(currentPath, SqliteOpenMode.ReadOnly);
-                current = ReadIdentity(cur) ?? current;
+                current = ReadCurrent(currentPath, incomingPath + ".cur") ?? current;
             }
-            catch (SqliteException ex) { AppLog.Write("BaseIdentity", $"Bieżąca baza nieczytelna: {ex.Message}"); }
+            catch (SqliteException ex) when (ex.SqliteErrorCode is 11 or 26) { AppLog.Write("BaseIdentity", $"Bieżąca baza nieczytelna: {ex.Message}"); }
         }
 
         using var con = Open(incomingPath);
@@ -86,6 +85,28 @@ public static class BaseIdentity
             Set(con, KeyParishName, curName);
         }
         Execute(con, "PRAGMA wal_checkpoint(TRUNCATE)");
+    }
+
+    /// <summary>Tylko odczyt: żywa baza i jej dzienniki zostają nietknięte aż do podmiany.</summary>
+    private static Dictionary<string, string>? ReadCurrent(string path, string scratch)
+    {
+        try
+        {
+            using var con = Open(path, SqliteOpenMode.ReadOnly);
+            return ReadIdentity(con);
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 8)   // READONLY: dziennik przerwanej transakcji wymaga wycofania
+        {
+            string[] suffixes = ["", "-wal", "-journal"];
+            try
+            {
+                foreach (var s in suffixes)
+                    if (File.Exists(path + s)) File.Copy(path + s, scratch + s, overwrite: true);
+                using var con = Open(scratch);
+                return ReadIdentity(con);
+            }
+            finally { foreach (var s in suffixes.Append("-shm")) File.Delete(scratch + s); }
+        }
     }
 
     private static SqliteConnection Open(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWrite)

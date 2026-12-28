@@ -306,7 +306,12 @@ public static class MaintenanceOps
         var planned = new List<(ZipArchiveEntry Entry, string Path)>();
         // Plik, który import faktycznie nadpisuje (nie AppPaths.DbPath: przy DbPathOverride to inny plik).
         var dbTarget = Path.GetFullPath(Path.Combine(root, "cantio.db"));
+        // Nazwy zajęte z góry: wpis o nazwie pliku roboczego albo dziennika podmieniłby sprawdzoną bazę.
+        var dbTmp = dbTarget + ".import.tmp";
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in new[] { dbTarget, dbTmp })
+            foreach (var s in new[] { "-wal", "-shm", "-journal" }) seen.Add(f + s);
+        seen.Add(dbTmp);
         foreach (var entry in zip.Entries)
         {
             var dest = SafeExtractPath(root, entry.FullName);
@@ -330,7 +335,6 @@ public static class MaintenanceOps
         // Baza z archiwum idzie przez plik tymczasowy: tożsamość ustalana przed podmianą, a jej błąd
         // wywraca import, zanim cokolwiek zostanie zapisane.
         var dbEntry = planned.FirstOrDefault(p => string.Equals(p.Path, dbTarget, StringComparison.OrdinalIgnoreCase)).Entry;
-        var dbTmp = dbTarget + ".import.tmp";
         try
         {
             if (dbEntry != null)
@@ -338,6 +342,8 @@ public static class MaintenanceOps
                 DeleteWithJournals(dbTmp);
                 dbEntry.ExtractToFile(dbTmp);
                 BaseIdentity.Adopt(dbTmp, AppPaths.DbPath);
+                using var flush = new FileStream(dbTmp, FileMode.Open, FileAccess.ReadWrite);
+                flush.Flush(true);   // jak CopyDurable: zanik prądu po podmianie nie zostawia ściętej bazy
             }
 
             // Przebieg 2 — zapis.

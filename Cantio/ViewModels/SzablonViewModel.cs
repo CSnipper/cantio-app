@@ -748,7 +748,8 @@ public partial class SzablonViewModel : ObservableObject
         }
         if (MessageBox.Show(LocalizationManager.Get("Msg.RestoreDbConfirm"), "Cantio",
             MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        MaintenanceOps.RestoreDatabase(dlg.FileName);
+        try { MaintenanceOps.RestoreDatabase(dlg.FileName); }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) { ShowDatabaseUntouched(ex); return; }
         RestartApp();
     }
 
@@ -775,6 +776,11 @@ public partial class SzablonViewModel : ObservableObject
         // tylko ścieżka pochodzi z okna dialogowego zamiast z folderu wymiany.
         MaintenanceOps.ExportZip(dlg.FileName);
     }
+
+    /// <summary>Plik z nagłówkiem SQLite, ale uszkodzony w środku (albo bieżąca baza zablokowana): nic nie podmieniono.</summary>
+    private static void ShowDatabaseUntouched(Exception ex) =>
+        MessageBox.Show(LocalizationManager.Get("Msg.RestoreDbNotDatabase") + "\n\n" + ex.Message,
+            "Cantio", MessageBoxButton.OK, MessageBoxImage.Error);
 
     [RelayCommand]
     private void ImportZip()
@@ -808,6 +814,7 @@ public partial class SzablonViewModel : ObservableObject
                 "Cantio", MessageBoxButton.OK, MessageBoxImage.Error);
             return;   // NIC nie zostało rozpakowane — restart byłby kłamstwem o wykonanej operacji
         }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) { ShowDatabaseUntouched(ex); return; }
         RestartApp();
     }
 
