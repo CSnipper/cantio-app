@@ -217,6 +217,8 @@
     <sys:String x:Key="Settings.Background">Fondo</sys:String>
     <sys:String x:Key="Settings.Format">Formato</sys:String>
     <sys:String x:Key="Settings.Main">General</sys:String>
+    <sys:String x:Key="Settings.ParishName">Nombre de la parroquia</sys:String>
+    <sys:String x:Key="Settings.ParishNameDesc">CantioPilot lo muestra al conectarse y lo usa para distinguir las parroquias.</sys:String>
     <sys:String x:Key="Settings.LoadLastSetlist">Cargar último repertorio al iniciar</sys:String>
     <sys:String x:Key="Settings.RunOnStartup">Ejecutar al inicio del sistema</sys:String>
     <sys:String x:Key="Settings.SectionDatabase">BASE DE DATOS</sys:String>

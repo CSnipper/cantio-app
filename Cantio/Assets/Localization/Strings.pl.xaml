@@ -218,6 +218,8 @@
     <sys:String x:Key="Settings.Background">Tło</sys:String>
     <sys:String x:Key="Settings.Format">Format</sys:String>
     <sys:String x:Key="Settings.Main">Główne</sys:String>
+    <sys:String x:Key="Settings.ParishName">Nazwa parafii</sys:String>
+    <sys:String x:Key="Settings.ParishNameDesc">CantioPilot pokazuje ją po połączeniu i po niej odróżnia parafie.</sys:String>
     <sys:String x:Key="Settings.LoadLastSetlist">Ładuj ostatnio otwarty zestaw przy starcie</sys:String>
     <sys:String x:Key="Settings.RunOnStartup">Uruchamiaj przy starcie systemu</sys:String>
     <sys:String x:Key="Settings.SectionDatabase">BAZA DANYCH</sys:String>

@@ -156,25 +156,38 @@ public static class MaintenanceOps
     /// </summary>
     public static void RestoreDatabase(string sourcePath)
     {
-        if (DeferRestore)
-        {
-            // Przywrócenie odroczone (Linux): ClearAllPools zamyka tylko bezczynne połączenia, a transakcja w toku
-            // zostawiłaby dziennik ze stronami starej bazy obok nowej. Podmiana przy następnym starcie, przed otwarciem bazy.
-            CopyDurable(sourcePath, PendingRestorePath());
-            return;
-        }
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        if (!DeferRestore) Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         // Najpierw plik tymczasowy obok bazy i dopiero podmiana: nieudane kopiowanie nie zostawia ściętej bazy.
-        // Dzienniki starej bazy (-wal/-shm/-journal) kasujemy PRZED podmianą: SQLite odtworzyłby je na nowej bazie.
+        // Tożsamość ustalana na tym pliku — źródło użytkownika zostaje bez zmian.
         var db = AppPaths.DbPath;
         var tmp = db + ".restore.tmp";
         try
         {
+            DeleteWithJournals(tmp);   // dziennik po przerwanej próbie nie może trafić na nową kopię
             CopyDurable(sourcePath, tmp);
-            foreach (var s in new[] { "-wal", "-shm", "-journal" }) File.Delete(db + s);
+            BaseIdentity.Adopt(tmp, db);
+            if (DeferRestore)
+            {
+                // Przywrócenie odroczone (Linux): ClearAllPools zamyka tylko bezczynne połączenia, a transakcja w toku
+                // zostawiłaby dziennik ze stronami starej bazy obok nowej. Podmiana przy następnym starcie, przed otwarciem bazy.
+                File.Move(tmp, PendingRestorePath(), overwrite: true);
+                return;
+            }
+            DeleteJournals(db);   // PRZED podmianą: SQLite odtworzyłby dzienniki starej bazy na nowej
             File.Move(tmp, db, overwrite: true);
         }
-        finally { try { File.Delete(tmp); } catch { } }
+        finally { try { DeleteWithJournals(tmp); } catch { } }
+    }
+
+    private static void DeleteJournals(string db)
+    {
+        foreach (var s in new[] { "-wal", "-shm", "-journal" }) File.Delete(db + s);
+    }
+
+    private static void DeleteWithJournals(string db)
+    {
+        File.Delete(db);
+        DeleteJournals(db);
     }
 
     /// <summary>true = <see cref="RestoreDatabase"/> tylko zapisuje <c>cantio.db.restore-pending</c> (podmiana w <see cref="ApplyPendingRestore"/>). WPF: false.</summary>
@@ -211,7 +224,7 @@ public static class MaintenanceOps
         try
         {
             if (!LooksLikeSqliteDatabase(pending)) { File.Delete(pending); return "Oczekujące przywrócenie bazy odrzucone: plik nie jest bazą SQLite."; }
-            foreach (var s in new[] { "-wal", "-shm", "-journal" }) File.Delete(dbPath + s);
+            DeleteJournals(dbPath);
             File.Move(pending, dbPath, overwrite: true);
             return "ok";
         }
@@ -314,14 +327,34 @@ public static class MaintenanceOps
         // Pula trzyma plik bazy otwarty także po zamknięciu kontekstu — bez tego nadpisanie pada na blokadzie.
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
-        // Przebieg 2 — zapis.
-        for (int i = 0; i < planned.Count; i++)
+        // Baza z archiwum idzie przez plik tymczasowy: tożsamość ustalana przed podmianą, a jej błąd
+        // wywraca import, zanim cokolwiek zostanie zapisane.
+        var dbEntry = planned.FirstOrDefault(p => string.Equals(p.Path, dbTarget, StringComparison.OrdinalIgnoreCase)).Entry;
+        var dbTmp = dbTarget + ".import.tmp";
+        try
         {
-            var (entry, dest) = planned[i];
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            entry.ExtractToFile(dest, overwrite: true);
-            progress?.Invoke((int)((i + 1) * 100L / planned.Count));
+            if (dbEntry != null)
+            {
+                DeleteWithJournals(dbTmp);
+                dbEntry.ExtractToFile(dbTmp);
+                BaseIdentity.Adopt(dbTmp, AppPaths.DbPath);
+            }
+
+            // Przebieg 2 — zapis.
+            for (int i = 0; i < planned.Count; i++)
+            {
+                var (entry, dest) = planned[i];
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                if (entry == dbEntry)
+                {
+                    DeleteJournals(dest);
+                    File.Move(dbTmp, dest, overwrite: true);
+                }
+                else entry.ExtractToFile(dest, overwrite: true);
+                progress?.Invoke((int)((i + 1) * 100L / planned.Count));
+            }
         }
+        finally { try { DeleteWithJournals(dbTmp); } catch { } }
         if (planned.Count == 0) progress?.Invoke(100);
     }
 

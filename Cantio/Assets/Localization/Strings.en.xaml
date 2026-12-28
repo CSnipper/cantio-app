@@ -217,6 +217,8 @@
     <sys:String x:Key="Settings.Background">Background</sys:String>
     <sys:String x:Key="Settings.Format">Format</sys:String>
     <sys:String x:Key="Settings.Main">General</sys:String>
+    <sys:String x:Key="Settings.ParishName">Parish name</sys:String>
+    <sys:String x:Key="Settings.ParishNameDesc">CantioPilot shows it after connecting and uses it to tell parishes apart.</sys:String>
     <sys:String x:Key="Settings.LoadLastSetlist">Load last opened setlist on startup</sys:String>
     <sys:String x:Key="Settings.RunOnStartup">Run on system startup</sys:String>
     <sys:String x:Key="Settings.SectionDatabase">DATABASE</sys:String>

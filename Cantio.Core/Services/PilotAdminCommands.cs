@@ -169,6 +169,7 @@ public sealed class PilotAdminCommands
     {
         if (result.Response != null && ws != null) await _server.SendToClientAsync(ws, result.Response);
         if (result.Broadcast != null) await _server.BroadcastJsonAsync(result.Broadcast);
+        if (result.ParishNameChanged) await _server.BroadcastBaseInfoAsync();
 
         // Port i odpięcie urządzeń DOPIERO TERAZ — zrywają połączenia, a ack i broadcast muszą zdążyć wyjść wcześniej.
         if (result.ApplyPort is int newPort && PilotSystemSettings.PilotServer is { } ps)

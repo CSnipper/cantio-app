@@ -131,6 +131,7 @@ internal static class Startup
         }
 
         var db = new DatabaseService();
+        await BaseIdentity.EnsureAsync(db);
         PilotSystemSettings.ForcedMode = AppMode.Current;   // tryb ustalony w Program.Main; Pilot go nie zmienia (unavailable)
         MaintenanceOps.DeferRestore = true;   // restore_db z Pilota: podmiana przy następnym starcie (zob. ApplyPendingRestore)
         // Autostart robi instalator (autostart Openboxa) - wartość stała true, zapis = unavailable.
@@ -185,6 +186,7 @@ internal static class Startup
     {
         PilotSystemSettings.ForceRequirePin = true;   // Pilot ma widzieć to, co robi serwer (zawsze PIN)
         var server = _server = new RemoteControlServer();
+        server.BaseInfoProvider = () => BaseIdentity.Read(db);
         // Próba portu niepotwierdzona przed zamknięciem programu (D3): wraca poprzedni port, klucz znika.
         if (PilotPortTrial.RestoreOnStart(await db.GetSettingAsync(PilotPortTrial.Key)) is int restoredPort)
         {

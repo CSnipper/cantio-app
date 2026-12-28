@@ -39,6 +39,9 @@ public sealed class RemoteControlServer : IDisposable
     /// <summary>Czas na uwierzytelnienie od nawiązania połączenia.</summary>
     public TimeSpan AuthTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>Tożsamość bazy dla <c>base_info</c>; ustawia gospodarz. null = serwer się nie przedstawia.</summary>
+    public Func<BaseInfo>? BaseInfoProvider { get; set; }
+
     /// <summary>Nowy token wydany sparowanemu urządzeniu — do zapisania w ustawieniach.</summary>
     public event Action<string>? TokenIssued;
     /// <summary>Odrzucono niesparowane urządzenie (IP + powód) — do logu/UI.</summary>
@@ -226,6 +229,20 @@ public sealed class RemoteControlServer : IDisposable
     /// </summary>
     public Task BroadcastJsonAsync(string json) => BroadcastRawAsync(json);
 
+    /// <summary>Pełne <c>base_info</c> do uwierzytelnionych klientów (po zmianie nazwy parafii).</summary>
+    public Task BroadcastBaseInfoAsync() =>
+        ReadBaseInfo() is { } info ? BroadcastRawAsync(BaseIdentity.BuildJson(info, authed: true)) : Task.CompletedTask;
+
+    private Task SendBaseInfoAsync(WebSocket ws, bool authed) =>
+        ReadBaseInfo() is { } info ? SafeSendAsync(ws, BaseIdentity.BuildJson(info, authed)) : Task.CompletedTask;
+
+    // Błąd odczytu bazy nie może zerwać uwierzytelniania w połowie.
+    private BaseInfo? ReadBaseInfo()
+    {
+        try { return BaseInfoProvider?.Invoke() is { BaseId.Length: > 0 } info ? info : null; }
+        catch (Exception ex) { Debug.WriteLine($"[Pilot] base_info: {ex.Message}"); return null; }
+    }
+
     public Task SendToClientAsync(WebSocket ws, string json)
     {
         var bytes = Encoding.UTF8.GetBytes(json);
@@ -388,12 +405,14 @@ public sealed class RemoteControlServer : IDisposable
 
         if (authed)
         {
+            await SendBaseInfoAsync(ws, authed: true);   // przed _clients: ma być pierwszym komunikatem
             lock (_lock) _clients.Add(ws);
             ClientConnected?.Invoke(ws);
         }
         else
         {
             authCts.CancelAfter(AuthTimeout);
+            await SendBaseInfoAsync(ws, authed: false);
             await SafeSendAsync(ws, """{"type":"auth_required"}""");
         }
 
@@ -470,6 +489,7 @@ public sealed class RemoteControlServer : IDisposable
                         authed = true;
                         authCts.CancelAfter(Timeout.InfiniteTimeSpan);
                         ClearIpFailures(ip);
+                        await SendBaseInfoAsync(ws, authed: true);
                         await SendAuthOkAsync(ws, accepted);
                         lock (_lock) _clients.Add(ws);
                         ClientConnected?.Invoke(ws);

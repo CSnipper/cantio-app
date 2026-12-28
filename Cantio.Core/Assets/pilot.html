@@ -227,6 +227,12 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   var blank = false, pro = false;
 
   var HANDLERS = {
+    base_info: function (d) {
+      // Inne `libraryId` = numery piesni znacza co innego. Brak zapamietanego = nie wiadomo, skad jest lista: tez pobieramy od nowa.
+      if (!d.libraryId || store('cantioLibrary') === d.libraryId) return;
+      songs = []; songsFresh = false; songLoad = null; store('cantioSongs', null);
+      store('cantioLibrary', d.libraryId);
+    },
     auth_required: function () {
       var t = store('cantio_token');
       if (t) auth('token', t);

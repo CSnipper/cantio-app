@@ -61,6 +61,10 @@ Write-Host "Wersja: $Version" -ForegroundColor Cyan
 if (-not (Test-Path $SeedDbPath)) {
     Write-Error "Brak pliku bazy danych: $SeedDbPath`nUmieść Cantio.db w katalogu głównym repozytorium."
 }
+# base_id nadaje pierwszy start; wspolny z bazy startowej = Pilot mieszalby dane roznych parafii
+if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($SeedDbPath)).Contains('base_id')) {
+    Write-Error "Baza startowa ma juz nadany identyfikator parafii (base_id): $SeedDbPath"
+}
 
 Write-Host "Baza seed: OK ($SeedDbPath)" -ForegroundColor Cyan
 

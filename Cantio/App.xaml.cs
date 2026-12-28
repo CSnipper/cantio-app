@@ -89,6 +89,7 @@ public partial class App : Application
             }
 
             var db = new DatabaseService();
+            await BaseIdentity.EnsureAsync(db);
 
             if (isFirstRun)
             {

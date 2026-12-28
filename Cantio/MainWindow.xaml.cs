@@ -344,6 +344,7 @@ public partial class MainWindow : Window
             _ = _remoteControl.BroadcastJsonAsync(PilotDisplaySettings.BuildDataJson(db.GetSettings()));
         };
         _szablonVm.DioceseChanged += RefreshLitDay;
+        _szablonVm.ParishNameChanged += () => _ = _remoteControl.Server.BroadcastBaseInfoAsync();
         _szablonVm.PsalmsChanged += RefreshLitDay;   // przycisk „psalm dnia" zależy od kategorii psalmów i ich importu
         // Zmiana wydania lekcjonarza → przeładuj bieżącą pieśń (filtr zwrotek w LoadVersesAsync).
         _szablonVm.LectionaryChanged += async () => await _vm.ReloadCurrentSongAsync();
@@ -894,6 +895,8 @@ public partial class MainWindow : Window
             await _remoteControl.SendToClientAsync(ws, result.Response);
         if (result.Broadcast != null)
             await _remoteControl.BroadcastJsonAsync(result.Broadcast);
+        if (result.ParishNameChanged)
+            await _remoteControl.Server.BroadcastBaseInfoAsync();
 
         // Port przeładowujemy DOPIERO TERAZ — przeładowanie zrywa wszystkie połączenia, więc
         // ack i broadcast muszą zdążyć wyjść wcześniej. To samo dotyczy powrotu na stary port

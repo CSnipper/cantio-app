@@ -80,6 +80,7 @@ public partial class RemoteControlViewModel : ObservableObject, IDisposable
     public RemoteControlViewModel(DatabaseService? db = null)
     {
         _db = db;
+        if (db != null) _server.BaseInfoProvider = () => BaseIdentity.Read(db);
         _server.NextRequested           += (_, _)         => NextRequested?.Invoke(this, EventArgs.Empty);
         _server.PrevRequested           += (_, _)         => PrevRequested?.Invoke(this, EventArgs.Empty);
         _server.BlankRequested          += (_, _)         => BlankRequested?.Invoke(this, EventArgs.Empty);

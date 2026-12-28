@@ -1089,6 +1089,10 @@ public class DatabaseService
         db.Verses.RemoveRange(db.Verses);
         db.Songs.RemoveRange(db.Songs);
         db.Categories.RemoveRange(db.Categories);
+        // Nowe numery pieśni = nowe library_id (Pilot porzuca zapamiętane), w tej samej transakcji.
+        var library = await db.Settings.FirstOrDefaultAsync(a => a.Key == BaseIdentity.KeyLibraryId);
+        if (library is null) db.Settings.Add(new AppSettings { Key = BaseIdentity.KeyLibraryId, Value = BaseIdentity.NewId() });
+        else library.Value = BaseIdentity.NewId();
         await db.SaveChangesAsync();
     }
 

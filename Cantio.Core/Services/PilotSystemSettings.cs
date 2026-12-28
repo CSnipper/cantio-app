@@ -92,6 +92,8 @@ public static class PilotSystemSettings
     public const string KeyLoopInterval    = "loop_interval";
     public const string KeyLoadLastSetlist = "load_last_setlist";
 
+    public const string KeyParishName = BaseIdentity.KeyParishName;
+
     /// <summary>
     /// Autostart Windows. <b>NIE jest wierszem tabeli <c>settings</c></b> — stoi w rejestrze
     /// (<c>HKCU\…\Run</c>), zob. <see cref="RunOnStartupPort"/>.
@@ -217,7 +219,8 @@ public static class PilotSystemSettings
         bool DioceseChanged = false,
         bool LectionaryChanged = false,
         int? ApplyPort = null,
-        string? ApplyForgetPin = null);
+        string? ApplyForgetPin = null,
+        bool ParishNameChanged = false);
 
     private static readonly Result Ignored = new(null, null);
 
@@ -263,6 +266,7 @@ public static class PilotSystemSettings
                 [KeyPilotPin]        = ReadPin(db),
                 [KeyPilotRequirePin] = ReadRequirePin(db),
                 [KeyPilotPort]       = ReadPilotPort(db),
+                [KeyParishName]      = db.GetSettingSync(KeyParishName) ?? "",
             },
             screens = screens.Select(s => new
             {
@@ -487,6 +491,12 @@ public static class PilotSystemSettings
                     pending.Add((KeyPilotPort, pilotPort.ToString(CultureInfo.InvariantCulture)));
                     break;
 
+                case KeyParishName:
+                    if (!TryText(prop.Value, out var parish) || parish.Length > BaseIdentity.MaxParishNameLength)
+                        return Deny(ReasonInvalidValue, prop.Name);
+                    pending.Add((KeyParishName, parish));
+                    break;
+
                 default:
                     return Deny(ReasonUnknownKey, prop.Name);
             }
@@ -499,7 +509,7 @@ public static class PilotSystemSettings
         int screenBefore = ReadScreen(db, screens);
         int portBefore   = ReadPilotPort(db);
         int? applyScreen = null, applyPort = null;
-        bool dioceseChanged = false, lectionaryChanged = false;
+        bool dioceseChanged = false, lectionaryChanged = false, parishChanged = false;
         bool portTrial = false;
 
         foreach (var (key, value) in pending)
@@ -519,6 +529,7 @@ public static class PilotSystemSettings
             {
                 KeyDiocese    => ReadDiocese(db),
                 KeyLectionary => LectionaryFilter.Normalize(db.GetSettingSync(key)),
+                KeyParishName => db.GetSettingSync(key) ?? "",
                 _             => null
             };
             if (key == KeyPilotPort && PortTrialArm is { } arm && PilotServer?.IsRunning() == true &&
@@ -528,6 +539,7 @@ public static class PilotSystemSettings
 
             if (key == KeyDiocese)         dioceseChanged    = before != value;
             else if (key == KeyLectionary) lectionaryChanged = before != value;
+            else if (key == KeyParishName) parishChanged     = before != value;
 
             if (key == KeyMode)
             {
@@ -583,7 +595,8 @@ public static class PilotSystemSettings
             Refresh: true,
             DioceseChanged: dioceseChanged,
             LectionaryChanged: lectionaryChanged,
-            ApplyPort: applyPort);
+            ApplyPort: applyPort,
+            ParishNameChanged: parishChanged);
     }
 
     /// <summary>

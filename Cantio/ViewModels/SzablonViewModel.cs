@@ -366,6 +366,26 @@ public partial class SzablonViewModel : ObservableObject
         _ = _db.SaveSettingAsync("loop_interval", clamped.ToString());
     }
 
+    // Nazwa parafii — tak Cantio przedstawia się Pilotowi (zapis od razu, bez przycisku Zapisz)
+
+    /// <summary>Nazwa zapisana — MainWindow rozgłasza ją Pilotom.</summary>
+    public event Action? ParishNameChanged;
+
+    [ObservableProperty] private string _parishName = "";
+
+    private bool _parishNameLoading;
+
+    partial void OnParishNameChanged(string value)
+    {
+        if (!_parishNameLoading) _ = SaveParishNameAsync(value.Trim());
+    }
+
+    private async Task SaveParishNameAsync(string name)
+    {
+        await _db.SaveSettingAsync(BaseIdentity.KeyParishName, name);
+        ParishNameChanged?.Invoke();
+    }
+
     // Tagi formatowania
 
     [ObservableProperty] private ObservableCollection<TextFormatTag> _textTags = [];
@@ -925,6 +945,10 @@ public partial class SzablonViewModel : ObservableObject
         _loopIntervalLoading = true;
         LoopIntervalSeconds = SlideLoop.ParseInterval(await _db.GetSettingAsync("loop_interval"));
         _loopIntervalLoading = false;
+
+        _parishNameLoading = true;
+        ParishName = await _db.GetSettingAsync(BaseIdentity.KeyParishName) ?? "";
+        _parishNameLoading = false;
         FontAutoFit = s.FontAutoFit;
         FitScope = s.FontFitScope;
 

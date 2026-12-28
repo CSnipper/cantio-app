@@ -83,6 +83,8 @@ foreach ($n in 'cantio-run.sh', 'cantio-start', 'cantio-aktualizuj.sh') {
 # baza startowa jak w instalatorze Windows (cantio.iss): program kopiuje ja do katalogu danych przy braku bazy
 $start = Join-Path $repo 'Cantio.db'
 if (-not (Test-Path -LiteralPath $start -PathType Leaf)) { throw "Brak bazy startowej: $start" }
+# base_id nadaje pierwszy start; wspolny z bazy startowej = Pilot mieszalby dane roznych parafii
+if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($start)).Contains('base_id')) { throw "Baza startowa ma juz nadany identyfikator parafii (base_id): $start" }
 Copy-Item -LiteralPath $start -Destination (Join-Path $pub 'cantio.db') -Force
 # tar z System32 (bsdtar); tar z Git Bash (GNU) bierze "H:" za nazwe hosta
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
