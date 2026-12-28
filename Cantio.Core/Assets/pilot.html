@@ -25,18 +25,19 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 #pinErr { color: #ff7a7a; min-height: 24px; }
 
 #top { position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 58px; background: #1e2535; padding: 6px 8px 6px 12px; overflow: hidden; }
-#status { font-size: 14px; line-height: 46px; color: #ff9c7a; }
+#status { font-size: 14px; line-height: 20px; padding-top: 12px; color: #ff9c7a; }
 #status.ok { color: #7fd18b; }
 #devBtn { float: right; margin: 0; height: 46px; }
 #devBtn.on { border-color: #7fd18b; color: #7fd18b; }
 #auth { margin-top: 58px; }
 #app { padding: 68px 10px 90px 10px; }
-#song { color: #c9a84c; font-weight: bold; }
-#slide { background: #000; border: 1px solid #2a3347; border-radius: 4px; min-height: 130px; padding: 12px; margin: 8px 0;
-  text-align: center; font-size: 20px; line-height: 1.35; white-space: pre-wrap; word-wrap: break-word; }
-#slide.blank { color: #6b748c; }
-#nums button { min-width: 48px; padding: 8px 6px; }
-#nums button.on { border-color: #c9a84c; color: #c9a84c; font-weight: bold; }
+#song { color: #c9a84c; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#song.blank { color: #959fb9; }
+.card { display: block; width: 100%; margin: 0 0 6px 0; padding: 8px 12px 10px 12px; font-size: 17px; line-height: 1.35; white-space: normal; }
+.card b { display: block; text-align: left; font-size: 13px; font-weight: normal; color: #959fb9; }
+.card span { white-space: pre-wrap; word-wrap: break-word; }
+.card.on { background: #000; border: 2px solid #c9a84c; color: #c9a84c; font-size: 22px; font-weight: bold; }
+.blank .card.on { color: #959fb9; border-color: #959fb9; }
 
 #tabs { margin-top: 6px; border-bottom: 1px solid #2a3347; }
 #tabs button { width: 32%; margin: 0 1% 0 0; border-bottom: 0; border-radius: 4px 4px 0 0; padding: 8px 2px; }
@@ -55,21 +56,22 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   border-radius: 4px; text-align: center; }
 
 @media (min-width: 740px) {
-  #left { float: left; width: 46%; }
-  #right { float: right; width: 52%; }
-  #slide { min-height: 230px; font-size: 22px; }
+  #left { position: fixed; top: 58px; bottom: 80px; left: 10px; width: 46%; }
+  #right { margin-left: 49%; }
+  #song { position: absolute; top: 10px; left: 0; right: 0; height: 24px; overflow: hidden; }
+  #slides { position: absolute; top: 40px; left: 0; right: 0; bottom: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 }
 
 /* Uklad pionowy (klase nadaje skrypt): lista u gory, na dole na stale przyciski z lewej i podglad z prawej. */
 .port #app { padding: 0; }
-.port #right { position: fixed; float: none; width: auto; top: 58px; left: 0; right: 0; bottom: 50%; }
+.port #right { position: fixed; margin: 0; top: 58px; left: 0; right: 0; bottom: 50%; }
 .port #tabs { margin: 6px 8px 0 8px; }
 .port #panes { position: absolute; top: 54px; left: 0; right: 0; bottom: 0; padding: 0 8px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.port #left { position: fixed; float: none; width: auto; left: 32%; right: 0; bottom: 0; height: 50%; padding: 8px 8px 0 2px;
-  overflow-y: auto; border-top: 2px solid #c9a84c; }
-.port #slide { min-height: 62%; font-size: 22px; }
+.port #left { position: fixed; top: auto; left: 32%; right: 0; bottom: 0; width: auto; height: 50%; border-top: 2px solid #c9a84c; }
+.port #song { position: absolute; top: 8px; left: 2px; right: 8px; height: 24px; overflow: hidden; }
+.port #slides { position: absolute; top: 38px; left: 2px; right: 8px; bottom: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .port #bar { width: 32%; right: auto; height: 50%; padding: 0; border-top: 2px solid #c9a84c; }
-.port #bar button { position: absolute; left: 8px; right: 8px; width: auto; height: 30%; margin: 0; font-size: 22px; padding: 4px; }
+.port #bar button { position: absolute; left: 4%; width: 92%; height: 30%; margin: 0; font-size: 22px; padding: 4px; }
 .port #blankBtn { top: 3%; }
 .port #nextBtn { top: 35%; }
 .port #prevBtn { top: 67%; }
@@ -77,7 +79,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 /* klawiatura ekranowa zabiera pol ekranu: na czas pisania cala reszta dla listy */
 .port.typing #right { bottom: 0; }
 .port.typing #left, .port.typing #bar { display: none; }
-@media (max-width: 500px) { .port #slide { font-size: 18px; } .port #bar button { font-size: 19px; } }
+@media (max-width: 500px) { .card { font-size: 15px; } .card.on { font-size: 18px; } .port #bar button { font-size: 19px; } }
 </style>
 </head>
 <body>
@@ -94,8 +96,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 <div id="app" class="hide">
   <div id="left">
     <div id="song"></div>
-    <div id="slide">—</div>
-    <div id="nums"></div>
+    <div id="slides"></div>
   </div>
   <div id="right">
     <div id="tabs">
@@ -192,7 +193,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   function drop(sock) {
     if (sock !== ws) return;
     ws = null; authed = false; songLoad = null; songsFresh = false;
-    stopDevWait(); drawDevice();
+    drawDevice();
     if (pending) { clearTimeout(pending.timer); pending = null; toast('Połączenie przerwane. Sprawdź, czy zestaw się zapisał.'); }
     status('Rozłączono, łączę ponownie…', false);
     clearTimeout(retry); retry = setTimeout(connect, locked ? 15000 : 2000);
@@ -250,14 +251,21 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       $('pin').value = ''; askPin('Błędny PIN'); $('pin').focus();
     },
     slide: function (d) {
-      var i, n = $('nums'), total = d.total || 0;
+      var i, total = d.total || 0, box = $('slides'), key = d.songTitle + '|' + total + '|' + d.index, top = box.scrollTop, card, on = null;
+      var texts = d.slides && d.slides.length ? d.slides : [d.text], kinds = d.slideKinds || [];
       blank = !!d.isBlank;
-      $('song').textContent = (d.songTitle || '') + (total > 0 ? '  (' + (d.index + 1) + ' / ' + total + ')' : '');
-      $('slide').textContent = (blank ? '[ekran wygaszony]\n' : '') + (clean(d.text) || (d.imageRef ? '[obrazek]' : '—'));
-      $('slide').className = blank ? 'blank' : '';
+      $('song').textContent = (blank ? 'Ekran wygaszony · ' : '') + (d.songTitle || '') + (total > 1 ? '  (' + (d.index + 1) + ' / ' + total + ')' : '');
+      $('song').className = $('slides').className = blank ? 'blank' : '';
       $('blankBtn').textContent = blank ? 'Pokaż' : 'Wygaś';
-      empty(n);
-      if (total > 1) for (i = 0; i < total; i++) n.appendChild(slideButton(i, i === d.index));
+      empty(box);
+      for (i = 0; i < texts.length; i++) {
+        card = slideCard(i, texts[i], kinds[i], i === d.index || texts.length === 1);
+        if (i === d.index) on = card;
+        box.appendChild(card);
+      }
+      // nowy slajd zawsze widoczny (nad nim kawalek poprzedniego); samo wygaszenie nie rusza przewiniecia
+      box.scrollTop = key === slideKey || !on ? top : Math.max(0, on.offsetTop - 34);
+      slideKey = key;
     },
     setlist: function (d) {
       items = d.songs || []; active = typeof d.activeIndex === 'number' ? d.activeIndex : -1;
@@ -270,7 +278,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     },
     devices: function (d) {
       dev = { state: d.state, count: d.count || 0 };
-      if (devWant === d.state) stopDevWait();
+      if (devWant && (devWant === 'on') === (d.state !== 'off')) stopDevWait();
       drawDevice();
     },
     pro_state: function (d) {
@@ -301,8 +309,14 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     }
   };
 
-  function slideButton(i, on) {
-    return button(String(i + 1), on ? 'on' : '', function () { send({ type: 'goto', index: i }); });
+  var slideKey = '';
+  function slideCard(i, text, kind, on) {
+    var c = button('', 'card' + (on ? ' on' : ''), function () { send({ type: 'goto', index: i }); });
+    var n = document.createElement('b'), s = document.createElement('span');
+    n.textContent = (i + 1) + (kind === 'chorus' ? ' · Refren' : '');
+    s.textContent = clean(text) || (kind === 'image' ? '[obrazek]' : '—');
+    c.appendChild(n); c.appendChild(s);
+    return c;
   }
 
   // ── Projektor ──────────────────────────────────────────────────────────
@@ -310,20 +324,20 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   var DEV_WAIT = 75000, dev = { state: 'off', count: 0 }, devWant = null, devTimer;
   function stopDevWait() { clearTimeout(devTimer); devWant = null; }
   function drawDevice() {
-    var on = dev.state === 'on', what = dev.count > 1 ? 'ekrany' : 'projektor';
+    var on = dev.state !== 'off', what = dev.count > 1 ? 'ekrany' : 'projektor';
     $('devBtn').disabled = !!devWant;
     $('devBtn').textContent = devWant === 'on' ? 'Włączam ' + what + '…' : devWant === 'off' ? 'Wyłączam ' + what + '…'
       : (on ? 'Wyłącz ' : 'Włącz ') + what;
     $('devBtn').className = (on && !devWant ? 'on' : '') + (pro && authed && dev.count > 0 ? '' : ' hide');
   }
   function toggleDevice() {
-    var on = dev.state !== 'on';
-    if (devWant || (!on && !confirm('Wyłączyć projektor?\n\nObraz zniknie, a ponowne włączenie potrwa.'))) return;
+    var on = dev.state === 'off', what = dev.count > 1 ? 'ekrany' : 'projektor';
+    if (devWant || (!on && !confirm('Wyłączyć ' + what + '?\n\nObraz zniknie, a ponowne włączenie potrwa.'))) return;
     if (!send({ type: 'devices_power_all', on: on })) return;
     devWant = on ? 'on' : 'off';
     devTimer = setTimeout(function () {
       stopDevWait(); drawDevice();
-      toast('Projektor nie potwierdził ' + (on ? 'włączenia' : 'wyłączenia') + '. Sprawdź obraz i spróbuj ponownie.');
+      toast('Brak potwierdzenia, że udało się ' + (on ? 'włączyć ' : 'wyłączyć ') + what + '. Sprawdź obraz i spróbuj ponownie.');
     }, DEV_WAIT);
     drawDevice();
   }
@@ -527,6 +541,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   $('songsQ').oninput = drawSongs;
 
   if (!window.WebSocket || !window.JSON) {
+    $('top').style.height = 'auto';
     status('Ta przeglądarka jest za stara. Zainstaluj na tym urządzeniu Chrome albo Firefox i otwórz ten sam adres.', false);
     return;
   }
