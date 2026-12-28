@@ -24,9 +24,13 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 #auth button { width: 220px; margin: 16px 0; }
 #pinErr { color: #ff7a7a; min-height: 24px; }
 
-#status { background: #1e2535; padding: 8px 12px; font-size: 14px; color: #ff9c7a; }
+#top { position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 58px; background: #1e2535; padding: 6px 8px 6px 12px; overflow: hidden; }
+#status { font-size: 14px; line-height: 46px; color: #ff9c7a; }
 #status.ok { color: #7fd18b; }
-#app { padding: 10px 10px 90px 10px; }
+#devBtn { float: right; margin: 0; height: 46px; }
+#devBtn.on { border-color: #7fd18b; color: #7fd18b; }
+#auth { margin-top: 58px; }
+#app { padding: 68px 10px 90px 10px; }
 #song { color: #c9a84c; font-weight: bold; }
 #slide { background: #000; border: 1px solid #2a3347; border-radius: 4px; min-height: 130px; padding: 12px; margin: 8px 0;
   text-align: center; font-size: 20px; line-height: 1.35; white-space: pre-wrap; word-wrap: break-word; }
@@ -55,10 +59,29 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   #right { float: right; width: 52%; }
   #slide { min-height: 230px; font-size: 22px; }
 }
+
+/* Uklad pionowy (klase nadaje skrypt): lista u gory, na dole na stale przyciski z lewej i podglad z prawej. */
+.port #app { padding: 0; }
+.port #right { position: fixed; float: none; width: auto; top: 58px; left: 0; right: 0; bottom: 50%; }
+.port #tabs { margin: 6px 8px 0 8px; }
+.port #panes { position: absolute; top: 54px; left: 0; right: 0; bottom: 0; padding: 0 8px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.port #left { position: fixed; float: none; width: auto; left: 32%; right: 0; bottom: 0; height: 50%; padding: 8px 8px 0 2px;
+  overflow-y: auto; border-top: 2px solid #c9a84c; }
+.port #slide { min-height: 62%; font-size: 22px; }
+.port #bar { width: 32%; right: auto; height: 50%; padding: 0; border-top: 2px solid #c9a84c; }
+.port #bar button { position: absolute; left: 8px; right: 8px; width: auto; height: 30%; margin: 0; font-size: 22px; padding: 4px; }
+.port #blankBtn { top: 3%; }
+.port #nextBtn { top: 35%; }
+.port #prevBtn { top: 67%; }
+.port #toast { bottom: auto; top: 64px; }
+/* klawiatura ekranowa zabiera pol ekranu: na czas pisania cala reszta dla listy */
+.port.typing #right { bottom: 0; }
+.port.typing #left, .port.typing #bar { display: none; }
+@media (max-width: 500px) { .port #slide { font-size: 18px; } .port #bar button { font-size: 19px; } }
 </style>
 </head>
 <body>
-<div id="status">Łączenie…</div>
+<div id="top"><button id="devBtn" class="hide">Projektor</button><div id="status">Łączenie…</div></div>
 <div id="auth" class="hide">
   <h2>Cantio Pilot</h2>
   <p>Wpisz PIN parowania</p>
@@ -78,6 +101,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     <div id="tabs">
       <button id="tabCur">Zestaw</button><button id="tabSets">Zapisane</button><button id="tabSongs">Pieśni</button>
     </div>
+    <div id="panes">
     <div id="paneCur" class="pane">
       <p id="curName"></p>
       <div id="curActs" class="hide">
@@ -103,10 +127,11 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       <p id="songsInfo" class="dim"></p>
       <div id="songsList"></div>
     </div>
+    </div>
   </div>
 </div>
 <div id="bar" class="hide">
-  <button id="prevBtn" aria-label="Poprzedni slajd">◀</button><button id="blankBtn">Wygaś</button><button id="nextBtn" class="gold" aria-label="Następny slajd">▶</button>
+  <button id="prevBtn">◀ Wstecz</button><button id="blankBtn">Wygaś</button><button id="nextBtn" class="gold">Dalej ▶</button>
 </div>
 <div id="toast" class="hide"></div>
 <script>
@@ -167,6 +192,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   function drop(sock) {
     if (sock !== ws) return;
     ws = null; authed = false; songLoad = null; songsFresh = false;
+    stopDevWait(); drawDevice();
     if (pending) { clearTimeout(pending.timer); pending = null; toast('Połączenie przerwane. Sprawdź, czy zestaw się zapisał.'); }
     status('Rozłączono, łączę ponownie…', false);
     clearTimeout(retry); retry = setTimeout(connect, locked ? 15000 : 2000);
@@ -242,8 +268,14 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       sets = d.setlists || [];
       drawSets();
     },
+    devices: function (d) {
+      dev = { state: d.state, count: d.count || 0 };
+      if (devWant === d.state) stopDevWait();
+      drawDevice();
+    },
     pro_state: function (d) {
       pro = !!d.active;
+      drawDevice();
       if (!pro) editing = false;
       openTab(tab);
       drawCurrent();
@@ -273,9 +305,44 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     return button(String(i + 1), on ? 'on' : '', function () { send({ type: 'goto', index: i }); });
   }
 
+  // ── Projektor ──────────────────────────────────────────────────────────
+  // Lampa rozgrzewa sie kilkadziesiat sekund: do potwierdzenia stanu albo DEV_WAIT przycisk pokazuje, co sie dzieje.
+  var DEV_WAIT = 75000, dev = { state: 'off', count: 0 }, devWant = null, devTimer;
+  function stopDevWait() { clearTimeout(devTimer); devWant = null; }
+  function drawDevice() {
+    var on = dev.state === 'on', what = dev.count > 1 ? 'ekrany' : 'projektor';
+    $('devBtn').disabled = !!devWant;
+    $('devBtn').textContent = devWant === 'on' ? 'Włączam ' + what + '…' : devWant === 'off' ? 'Wyłączam ' + what + '…'
+      : (on ? 'Wyłącz ' : 'Włącz ') + what;
+    $('devBtn').className = (on && !devWant ? 'on' : '') + (pro && authed && dev.count > 0 ? '' : ' hide');
+  }
+  function toggleDevice() {
+    var on = dev.state !== 'on';
+    if (devWant || (!on && !confirm('Wyłączyć projektor?\n\nObraz zniknie, a ponowne włączenie potrwa.'))) return;
+    if (!send({ type: 'devices_power_all', on: on })) return;
+    devWant = on ? 'on' : 'off';
+    devTimer = setTimeout(function () {
+      stopDevWait(); drawDevice();
+      toast('Projektor nie potwierdził ' + (on ? 'włączenia' : 'wyłączenia') + '. Sprawdź obraz i spróbuj ponownie.');
+    }, DEV_WAIT);
+    drawDevice();
+  }
+
+  // ── Uklad ──────────────────────────────────────────────────────────────
+  // Nie media query: klawiatura ekranowa zmniejsza okno i pionowy tablet wygladalby na poziomy.
+  var fullH = {};
+  function layout() {
+    var w = window.innerWidth, h = window.innerHeight, a = document.activeElement;
+    if (!fullH[w] || h > fullH[w]) fullH[w] = h;
+    var typing = !!a && a.tagName === 'INPUT' && h < fullH[w] * 0.75;
+    document.body.className = (fullH[w] > w ? 'port' : '') + (typing ? ' typing' : '');
+  }
+  window.onresize = layout;
+
   // ── Karty ──────────────────────────────────────────────────────────────
   var tab = 'Cur', TABS = ['Cur', 'Sets', 'Songs'];
   function openTab(name) {
+    if (name !== tab) $('panes').scrollTop = 0;
     tab = name;
     for (var i = 0; i < TABS.length; i++) {
       show('pane' + TABS[i], TABS[i] === name && (pro || name === 'Cur'));
@@ -445,6 +512,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   $('pin').onkeydown = function (e) { if (e.keyCode === 13) sendPin(); };
   $('prevBtn').onclick = function () { send({ type: 'prev' }); };
   $('nextBtn').onclick = function () { send({ type: 'next' }); };
+  $('devBtn').onclick = toggleDevice;
   $('blankBtn').onclick = function () { send({ type: 'blank' }); };
   $('saveBtn').onclick = save;
   $('saveAsBtn').onclick = saveAs;
@@ -463,6 +531,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     return;
   }
   $('tabCur').className = 'on';
+  layout();
   connect();
 })();
 </script>
