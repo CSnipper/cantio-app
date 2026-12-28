@@ -55,7 +55,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 #toast { position: fixed; left: 8px; right: 8px; bottom: 88px; background: #e8eaf0; color: #0f1117; padding: 12px;
   border-radius: 4px; text-align: center; }
 
-@media (min-width: 740px) {
+@media (min-width: 480px) {
   #left { position: fixed; top: 58px; bottom: 80px; left: 10px; width: 46%; }
   #right { margin-left: 49%; }
   #song { position: absolute; top: 10px; left: 0; right: 0; height: 24px; overflow: hidden; }
@@ -244,6 +244,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       if (d.retryAfter > 0) { locked = true; askPin('Za dużo prób. Odczekaj ' + d.retryAfter + ' s.'); return; }
       if (lastTry === 'token') {
         store('cantio_token', null);
+        songs = []; store('cantioSongs', null);   // nieznany token = pewnie inne Cantio pod tym samym adresem: tam numery piesni znacza co innego
         if (urlPin) auth('pin', urlPin); else askPin('Urządzenie odparowane, wpisz PIN');
         return;
       }
@@ -251,20 +252,20 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       $('pin').value = ''; askPin('Błędny PIN'); $('pin').focus();
     },
     slide: function (d) {
-      var i, total = d.total || 0, box = $('slides'), key = d.songTitle + '|' + total + '|' + d.index, top = box.scrollTop, card, on = null;
-      var texts = d.slides && d.slides.length ? d.slides : [d.text], kinds = d.slideKinds || [];
+      var i, total = d.total || 0, box = $('slides'), top = box.scrollTop, key;
+      var texts = d.slides || [], kinds = d.slideKinds || [];
+      // obrazek z zestawu nie ma slajdow; bez niczego na ekranie nie ma zadnej karty
+      if (!texts.length && (d.imageRef || d.text)) { texts = [d.text]; kinds = [d.imageRef ? 'image' : '']; }
+      key = d.songTitle + '|' + d.index + '|' + texts.join('|');
       blank = !!d.isBlank;
       $('song').textContent = (blank ? 'Ekran wygaszony · ' : '') + (d.songTitle || '') + (total > 1 ? '  (' + (d.index + 1) + ' / ' + total + ')' : '');
       $('song').className = $('slides').className = blank ? 'blank' : '';
       $('blankBtn').textContent = blank ? 'Pokaż' : 'Wygaś';
       empty(box);
       for (i = 0; i < texts.length; i++) {
-        card = slideCard(i, texts[i], kinds[i], i === d.index || texts.length === 1);
-        if (i === d.index) on = card;
-        box.appendChild(card);
+        box.appendChild(slideCard(i, texts[i], kinds[i], i === d.index || texts.length === 1));
       }
-      // nowy slajd zawsze widoczny (nad nim kawalek poprzedniego); samo wygaszenie nie rusza przewiniecia
-      box.scrollTop = key === slideKey || !on ? top : Math.max(0, on.offsetTop - 34);
+      if (key === slideKey) box.scrollTop = top; else scrollToSlide();   // samo wygaszenie nie rusza przewiniecia
       slideKey = key;
     },
     setlist: function (d) {
@@ -310,6 +311,10 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   };
 
   var slideKey = '';
+  function scrollToSlide() {   // biezacy slajd u gory, nad nim kawalek poprzedniego
+    var c = $('slides').childNodes, i;
+    for (i = 0; i < c.length; i++) if (/ on$/.test(c[i].className)) $('slides').scrollTop = Math.max(0, c[i].offsetTop - 34);
+  }
   function slideCard(i, text, kind, on) {
     var c = button('', 'card' + (on ? ' on' : ''), function () { send({ type: 'goto', index: i }); });
     var n = document.createElement('b'), s = document.createElement('span');
@@ -349,7 +354,9 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     var w = window.innerWidth, h = window.innerHeight, a = document.activeElement;
     if (!fullH[w] || h > fullH[w]) fullH[w] = h;
     var typing = !!a && a.tagName === 'INPUT' && h < fullH[w] * 0.75;
+    var hidden = /typing/.test(document.body.className);
     document.body.className = (fullH[w] > w ? 'port' : '') + (typing ? ' typing' : '');
+    if (hidden && !typing) scrollToSlide();   // slajd mogl sie zmienic, gdy lista byla schowana pod klawiatura
   }
   window.onresize = layout;
 
