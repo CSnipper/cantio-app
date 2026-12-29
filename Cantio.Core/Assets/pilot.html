@@ -57,6 +57,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 .row.on .t { border-color: #c9a84c; background: #1e2535; }
 .row .acts { padding: 6px 0 0 6px; }
 .row .acts button { margin-bottom: 2px; }
+#curActs button { padding: 8px 13px; }
 
 #bar { position: fixed; left: 0; right: 0; bottom: 0; background: #0f1117; border-top: 1px solid #2a3347; padding: 8px 6px; }
 #bar button { width: 32%; height: 62px; margin: 0 1% 0 0; font-size: 20px; }
@@ -72,13 +73,13 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 
 /* Uklad pionowy (klase nadaje skrypt): lista u gory, na dole na stale przyciski z lewej i podglad z prawej. */
 .port #app { padding: 0; }
-.port #right { position: fixed; margin: 0; top: 58px; left: 0; right: 0; bottom: 50%; }
+.port #right { position: fixed; margin: 0; top: 58px; left: 0; right: 0; bottom: 40%; }
 .port #tabs { margin: 6px 8px 0 8px; }
 .port #panes { position: absolute; top: 54px; left: 0; right: 0; bottom: 0; padding: 0 8px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.port #left { position: fixed; top: auto; left: 32%; right: 0; bottom: 0; width: auto; height: 50%; border-top: 2px solid #c9a84c; }
+.port #left { position: fixed; top: auto; left: 32%; right: 0; bottom: 0; width: auto; height: 40%; border-top: 2px solid #c9a84c; }
 .port #song { position: absolute; top: 8px; left: 2px; right: 8px; height: 24px; overflow: hidden; }
 .port #slides { position: absolute; top: 38px; left: 2px; right: 8px; bottom: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.port #bar { width: 32%; right: auto; height: 50%; padding: 0; border-top: 2px solid #c9a84c; }
+.port #bar { width: 32%; right: auto; height: 40%; padding: 0; border-top: 2px solid #c9a84c; }
 .port #bar button { position: absolute; left: 4%; width: 92%; height: 30%; margin: 0; font-size: 22px; padding: 4px; }
 .port #blankBtn { top: 3%; }
 .port #nextBtn { top: 35%; }
@@ -115,7 +116,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       <p id="curName"></p>
       <div id="curActs" class="hide">
         <button id="saveBtn" class="gold">Zapisz</button>
-        <button id="saveAsBtn">Zapisz jako nowy</button>
+        <button id="saveAsBtn">Zapisz jako</button>
         <button id="editBtn">Edytuj</button>
         <button id="clearBtn">Wyczyść</button>
       </div>
@@ -310,7 +311,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       else if (d.reason === 'conflict') {
         if (confirm('Zestaw „' + p.name + '” zmieniono w międzyczasie na innym urządzeniu.\n\nZastąpić go tym, co masz teraz?'))
           push(p.id, p.name, false, true);
-        else toast('Nie zapisano. Możesz użyć „Zapisz jako nowy”.');
+        else toast('Nie zapisano. Możesz użyć „Zapisz jako”.');
       }
       else if (d.reason === 'other_setlist') toast('Nie zapisano: na innym urządzeniu otwarto inny zestaw. Sprawdź listę i zapisz ponownie.');
       else if (d.reason === 'pro_required') { HANDLERS.pro_state({ active: false }); toast('Nie zapisano: zapis zestawów wymaga CantioPilot PRO'); }
