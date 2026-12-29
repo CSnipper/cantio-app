@@ -166,7 +166,7 @@ public static class DiocesanCalendarService
     /// <summary>
     /// Efektywna nazwa zestawu dla dnia — do „Przypnij tydzień" i wyświetlania:
     /// ręczny wybór > uroczystość/święto wypierające dzień powszedni (na niedzielę tylko
-    /// uroczystość; wyjątek: 8 XII w niedzielę Adwentu) > temporalna nazwa dnia.
+    /// uroczystość; poza okresem zwykłym tylko 8 XII, 25 XII, 1 I i 6 I) > temporalna nazwa dnia.
     /// </summary>
     public static string EffectiveSetlistName(DateOnly date, LiturgicalDay day)
         => EffectiveSetlistName(date, day, CurrentDiocese);
