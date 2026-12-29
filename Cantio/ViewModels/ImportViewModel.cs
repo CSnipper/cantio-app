@@ -300,12 +300,15 @@ public partial class ImportViewModel : ObservableObject
 
             var group = OszSelectedGroup == NoGroupLabel ? null : OszSelectedGroup;
             var importer = new OszImporter(_db, group);
+            // Progress<T> dostarcza wpisy z opóźnieniem — spóźniony postęp nadpisywał wynik importu.
+            var finished = false;
             var progress = new Progress<ImportProgress>(p =>
             {
-                OszStatus = $"[{p.Current}/{p.Total}] {p.Message}";
+                if (!finished) OszStatus = $"[{p.Current}/{p.Total}] {p.Message}";
             });
 
             var result = await importer.ImportFilesAsync(dialog.FileNames, progress);
+            finished = true;
             SetlistsImported?.Invoke();
 
             OszStatus = result.Errors.Count == 0

@@ -3610,8 +3610,7 @@
                                     </Grid>
                                     <TextBlock Text="{Binding OszStatus}"
                                                Foreground="{DynamicResource Brush.TextMuted}" FontSize="14"
-                                               Margin="0,8,0,0" TextWrapping="Wrap"
-                                               Visibility="{Binding OszStatus, Converter={StaticResource BoolToVis}}"/>
+                                               Margin="0,8,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
