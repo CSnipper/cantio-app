@@ -378,6 +378,15 @@
     <sys:String x:Key="Import.OszDialogTitle">Seleccionar listas OpenLP (.osz)</sys:String>
     <sys:String x:Key="Import.OszDialogFilter">Listas OpenLP (*.osz)|*.osz</sys:String>
     <sys:String x:Key="Import.OszHeader">LISTAS DE OPENLP (.OSZ)</sys:String>
+    <sys:String x:Key="YearSets.Header">LISTAS PARA EL AÑO LITÚRGICO</sys:String>
+    <sys:String x:Key="YearSets.Desc">Crea listas vacías que después usará «Fijar la semana». No cambia las existentes. Elige antes la diócesis.</sys:String>
+    <sys:String x:Key="YearSets.Weekdays">también días feriales y memorias</sys:String>
+    <sys:String x:Key="YearSets.Btn">CREAR</sys:String>
+    <sys:String x:Key="YearSets.Confirm" xml:space="preserve">Diócesis: {0}&#10;Listas nuevas: {1}&#10;&#10;¿Crearlas?</sys:String>
+    <sys:String x:Key="YearSets.Done">✓ Listas creadas: {0}.</sys:String>
+    <sys:String x:Key="YearSets.Nothing">Todas las listas ya existen, no se añadió nada.</sys:String>
+    <sys:String x:Key="YearSets.Error">✗ No se pudieron crear las listas: {0}</sys:String>
+    <sys:String x:Key="YearSets.GeneralCalendar">calendario general</sys:String>
     <sys:String x:Key="Font.GroupEmbedded">Incorporadas</sys:String>
     <sys:String x:Key="Font.GroupSystem">Del sistema</sys:String>
     <sys:String x:Key="Settings.ImportPsalmy">Importar salmos</sys:String>

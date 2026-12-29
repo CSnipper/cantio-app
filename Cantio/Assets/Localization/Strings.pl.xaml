@@ -379,6 +379,15 @@
     <sys:String x:Key="Import.OszDialogTitle">Wybierz zestawy OpenLP (.osz)</sys:String>
     <sys:String x:Key="Import.OszDialogFilter">OpenLP Zestawy (*.osz)|*.osz</sys:String>
     <sys:String x:Key="Import.OszHeader">ZESTAWY OPENLP (.OSZ)</sys:String>
+    <sys:String x:Key="YearSets.Header">ZESTAWY NA ROK LITURGICZNY</sys:String>
+    <sys:String x:Key="YearSets.Desc">Zakłada puste zestawy, które potem przypina „Przypnij tydzień”. Istniejących nie zmienia. Najpierw wybierz diecezję.</sys:String>
+    <sys:String x:Key="YearSets.Weekdays">także dni powszednie i wspomnienia</sys:String>
+    <sys:String x:Key="YearSets.Btn">UTWÓRZ</sys:String>
+    <sys:String x:Key="YearSets.Confirm" xml:space="preserve">Diecezja: {0}&#10;Nowych zestawów: {1}&#10;&#10;Utworzyć?</sys:String>
+    <sys:String x:Key="YearSets.Done">✓ Utworzono zestawów: {0}.</sys:String>
+    <sys:String x:Key="YearSets.Nothing">Wszystkie zestawy już są, nic nie dodano.</sys:String>
+    <sys:String x:Key="YearSets.Error">✗ Nie udało się utworzyć zestawów: {0}</sys:String>
+    <sys:String x:Key="YearSets.GeneralCalendar">kalendarz ogólny</sys:String>
     <sys:String x:Key="Font.GroupEmbedded">Wbudowane</sys:String>
     <sys:String x:Key="Font.GroupSystem">Systemowe</sys:String>
     <sys:String x:Key="Settings.ImportPsalmy">Importuj psalmy</sys:String>

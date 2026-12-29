@@ -300,12 +300,15 @@ public partial class ImportViewModel : ObservableObject
 
             var group = OszSelectedGroup == NoGroupLabel ? null : OszSelectedGroup;
             var importer = new OszImporter(_db, group);
+            // Progress<T> dostarcza wpisy z opóźnieniem — spóźniony postęp nadpisywał wynik importu.
+            var finished = false;
             var progress = new Progress<ImportProgress>(p =>
             {
-                OszStatus = $"[{p.Current}/{p.Total}] {p.Message}";
+                if (!finished) OszStatus = $"[{p.Current}/{p.Total}] {p.Message}";
             });
 
             var result = await importer.ImportFilesAsync(dialog.FileNames, progress);
+            finished = true;
             SetlistsImported?.Invoke();
 
             OszStatus = result.Errors.Count == 0
@@ -314,6 +317,43 @@ public partial class ImportViewModel : ObservableObject
                   + string.Join("\n", result.Errors);
     }
    
+
+    // Zestawy na rok liturgiczny
+
+    [ObservableProperty] private bool _yearSetsWeekdays;
+    [ObservableProperty] private string? _yearSetsStatus;
+
+    [RelayCommand]
+    private async Task CreateYearSetsAsync()
+    {
+        static string Text(string key) => (string)Application.Current.FindResource("YearSets." + key);
+        YearSetsStatus = null;
+        try
+        {
+            var diocese = await PilotPinWeek.DioceseAsync(_db);
+            var plan = await LiturgicalYearSetlists.PlanAsync(_db, DateOnly.FromDateTime(DateTime.Today), diocese);
+            List<LiturgicalYearSetlists.NewSetlist> setlists = [.. plan.Main, .. YearSetsWeekdays ? plan.Weekdays : []];
+            if (setlists.Count == 0)
+            {
+                YearSetsStatus = Text("Nothing");
+                return;
+            }
+
+            var question = string.Format(Text("Confirm"),
+                diocese.Length > 0 ? diocese : Text("GeneralCalendar"), setlists.Count);
+            if (MessageBox.Show(question, "Cantio", MessageBoxButton.YesNo, MessageBoxImage.Question)
+                != MessageBoxResult.Yes) return;
+
+            await LiturgicalYearSetlists.CreateAsync(_db, setlists);
+            YearSetsStatus = string.Format(Text("Done"), setlists.Count);
+            SetlistsImported?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("YearSets", ex.ToString());
+            YearSetsStatus = string.Format(Text("Error"), ex.Message);
+        }
+    }
 
     private void BrowseXmlOrFolder(string fileFilter)
     {

@@ -357,7 +357,11 @@ public partial class MainWindow : Window
 
         _shortcutsVm = new ShortcutsViewModel(db, _shortcutService);
 
-        _importVm.SetlistsImported += async () => await _vm.LoadPinnedSetlistsAsync();
+        _importVm.SetlistsImported += async () =>
+        {
+            await _vm.LoadPinnedSetlistsAsync();
+            await _vm.RefreshSetlistGroupsExternallyAsync();
+        };
 
         PaneAbout.DataContext = _aboutVm;
 

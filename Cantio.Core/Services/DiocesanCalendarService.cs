@@ -166,7 +166,7 @@ public static class DiocesanCalendarService
     /// <summary>
     /// Efektywna nazwa zestawu dla dnia — do „Przypnij tydzień" i wyświetlania:
     /// ręczny wybór > uroczystość/święto wypierające dzień powszedni (na niedzielę tylko
-    /// uroczystość; wyjątek: 8 XII w niedzielę Adwentu) > temporalna nazwa dnia.
+    /// uroczystość; poza okresem zwykłym tylko 8 XII, 25 XII, 1 I i 6 I) > temporalna nazwa dnia.
     /// </summary>
     public static string EffectiveSetlistName(DateOnly date, LiturgicalDay day)
         => EffectiveSetlistName(date, day, CurrentDiocese);
@@ -198,14 +198,16 @@ public static class DiocesanCalendarService
     /// <para>Wyświetlanie dnia w pasku górnym zostaje przy <see cref="EffectiveSetlistName"/> —
     /// to etykieta dnia liturgicznego, nie nazwa zestawu.</para>
     /// </summary>
-    public static SetlistNameForDay PinSetlistName(DateOnly date, LiturgicalDay day, string diocese)
-        => NameFor(date, day, diocese, Ranga.WspObowiazkowe);
+    /// <param name="ignoreOverride">pomija ręczny wybór formularza (dotyczy tej jednej daty, nie co roku)</param>
+    public static SetlistNameForDay PinSetlistName(
+        DateOnly date, LiturgicalDay day, string diocese, bool ignoreOverride = false)
+        => NameFor(date, day, diocese, Ranga.WspObowiazkowe, ignoreOverride);
 
     /// <param name="weekdayMin">od jakiej rangi obchód wypiera nazwę dnia POWSZEDNIEGO</param>
     private static SetlistNameForDay NameFor(
-        DateOnly date, LiturgicalDay day, string diocese, Ranga weekdayMin)
+        DateOnly date, LiturgicalDay day, string diocese, Ranga weekdayMin, bool ignoreOverride = false)
     {
-        var ovr = GetOverride(date);
+        var ovr = ignoreOverride ? null : GetOverride(date);
         if (ovr != null) return new SetlistNameForDay(ovr, null);
         var top = ForDate(date, diocese).FirstOrDefault();
         if (top == null) return new SetlistNameForDay(day.SetlistName, null);
@@ -214,8 +216,10 @@ public static class DiocesanCalendarService
         // wspomnień w niedzielę się nie obchodzi, więc zestaw wspomnienia byłby fałszywką.
         // 8 XII: w Polsce Niepokalane Poczęcie w niedzielę Adwentu NIE jest przenoszone i wypiera ją
         // (to jedyna uroczystość stała, która wypiera niedzielę poza okresem zwykłym).
+        // 25 XII, 1 I i 6 I w niedzielę zostają sobą — bez tego dostawały inną nazwę (i drugi zestaw) niż w pozostałe lata.
         bool displaces = isSunday
-            ? top.Ranga == Ranga.Uroczystosc && (day.Group == "zwykly" || (date.Month == 12 && date.Day == 8))
+            ? top.Ranga == Ranga.Uroczystosc && (day.Group == "zwykly"
+                || (date.Month, date.Day) is (12, 8) or (12, 25) or (1, 1) or (1, 6))
             : top.Ranga >= weekdayMin;
         // Dzień z WŁASNĄ rangą (obchód ruchomy: Boże Ciało, Chrystus Król…) ustępuje tylko
         // obchodowi WYŻSZEJ rangi. Bez tego warunku święto Nawiedzenia NMP (31 V) zabierało

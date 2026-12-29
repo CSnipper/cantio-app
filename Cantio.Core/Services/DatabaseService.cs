@@ -734,6 +734,14 @@ public class DatabaseService
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Dodaje wiele nowych zestawów jednym zapisem (jedna transakcja: wszystkie albo żaden).</summary>
+    public async Task AddSetlistsAsync(IEnumerable<Setlist> setlists)
+    {
+        await using var db = new CantioDbContext();
+        db.Setlists.AddRange(setlists);
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>Id zestawów tygodniowych (<see cref="Setlist.IsWeeklyExpr"/>) — pole `weekly` w `setlists_data`.
     /// Osobno od <see cref="GetSetlistSummariesAsync"/>, żeby nie zmieniać kształtu jego krotki.</summary>
     public async Task<HashSet<int>> GetWeeklySetlistIdsAsync()
@@ -915,22 +923,20 @@ public class DatabaseService
     public async Task<Setlist?> GetSetlistForPinAsync(string name, string seasonKey)
     {
         await using var db = new CantioDbContext();
-        var candidates = await db.Setlists.AsNoTracking().ToListAsync();
-
-        var match = candidates.FirstOrDefault(s =>
-            NameEquals(s.Name, name) && s.SeasonKey == seasonKey);
-        if (match != null) return match;
-
-        var fallback = candidates.FirstOrDefault(s =>
-            NameEquals(s.Name, name) && SeasonKeyFromGroupName(s.Group) == seasonKey);
-        if (fallback != null)
+        var match = MatchForPin(await db.Setlists.AsNoTracking().ToListAsync(), name, seasonKey);
+        if (match != null && match.SeasonKey != seasonKey)
         {
-            fallback.SeasonKey = seasonKey;
-            db.Setlists.Update(fallback);
+            match.SeasonKey = seasonKey;
+            db.Setlists.Update(match);
             await db.SaveChangesAsync();
         }
-        return fallback;
+        return match;
     }
+
+    /// <summary>Reguła dopasowania z <see cref="GetSetlistForPinAsync"/> bez zapisu do bazy.</summary>
+    public static Setlist? MatchForPin(IReadOnlyCollection<Setlist> setlists, string name, string seasonKey) =>
+        setlists.FirstOrDefault(s => NameEquals(s.Name, name) && s.SeasonKey == seasonKey)
+        ?? setlists.FirstOrDefault(s => NameEquals(s.Name, name) && SeasonKeyFromGroupName(s.Group) == seasonKey);
 
     public async Task<Setlist?> GetSetlistByNameAndGroupAsync(string name, string group)
     {
