@@ -25,6 +25,9 @@ namespace Cantio.Services;
 /// <item>składanie polskich znaków przez <see cref="DatabaseService.FoldPolish"/> —
 ///       <c>CompareInfo</c> z <c>IgnoreNonSpace</c> nie wystarcza, bo „ł" nie jest w Unicode
 ///       znakiem diakrytycznym.</item>
+/// <item>zestaw należy do obchodu, który opisuje NAJDOKŁADNIEJ (<see cref="Find"/>): po odsianiu
+///       słów funkcyjnych „Narodzenie NMP" to samo „narodz", które pokrywa też „Narodzenie
+///       Pańskie" — a 8 IX pokrywa w całości, więc 25 XII go nie dostaje.</item>
 /// </list>
 ///
 /// PRZY NIEJEDNOZNACZNOŚCI NIE ZGADUJEMY — <see cref="Find"/> zwraca <c>null</c> i listę
@@ -59,7 +62,7 @@ public static class CelebrationStems
         "patronki", "glownego", "glownej", "rodziny", "zakonu",
         // człony maryjne — różnicuje wyłącznie przydomek
         "najswietszej", "najswietszy", "najswietsza", "najswietszego", "najsw", "nmp",
-        "maryi", "maryja", "maryjnej", "panny", "panna", "bozej", "boza", "bozego",
+        "maryi", "maryja", "maryjnej", "panny", "panna", "bozej", "boza",
     };
 
     /// <summary>
@@ -73,7 +76,16 @@ public static class CelebrationStems
         var significant = new List<string>();
         foreach (var w in Words(title))
         {
-            var s = w.Length <= Stem ? w : w[..Stem];
+            // Dopisek „głównego patrona archidiecezji…" nie mówi, KOGO się obchodzi.
+            if (significant.Count > 0 && (w.StartsWith("patron") || w.StartsWith("glown"))) break;
+            var s = w switch
+            {
+                "boze" or "bozego" => "panski",   // „Boże Narodzenie" = „Narodzenie Pańskie"
+                "pawel" => "pawla",               // ruchome „e": Paweł → Pawła
+                "marek" => "marka",
+                "jacek" => "jacka",
+                _ => w.Length <= Stem ? w : w[..Stem],
+            };
             if (!all.Contains(s)) all.Add(s);
             if (!Stopwords.Contains(w) && !significant.Contains(s)) significant.Add(s);
         }
@@ -99,13 +111,15 @@ public static class CelebrationStems
     /// deklinacja („domini"≡„domini", „teresa"≡„teresy", „regina"≡„reginy", „jan"≡„jana").
     /// <para>Świadomie NIE tolerujemy dwóch liter: „maria"/„marek" mają wspólne trzy i przy
     /// luźniejszym progu zlewałyby się w jeden obchód.</para>
+    /// <para>Różnica długości najwyżej 2: „jan"/„jana" to jedno imię, „pio"/„piotra" — dwa.</para>
     /// </summary>
     public static bool StemsMatch(string a, string b)
     {
         int common = 0;
         while (common < a.Length && common < b.Length && a[common] == b[common]) common++;
         int shorter = Math.Min(a.Length, b.Length);
-        return common >= 3 && common >= shorter - 1;
+        if (a == b) return true;   // „II" jest za krótkie na próg trzech znaków
+        return common >= 3 && common >= shorter - 1 && Math.Abs(a.Length - b.Length) <= 2;
     }
 
     /// <summary>
@@ -137,14 +151,36 @@ public static class CelebrationStems
     /// ignoreCase) wygrywa i nie jest niejednoznacznością — inaczej użytkownik mający „Dominik"
     /// obok „Św. Dominika, prezbitera" dostawałby przy każdym przypinaniu trzeci zestaw.
     /// </summary>
-    public static Result Find(string celebrationTitle, IEnumerable<Candidate> candidates)
+    /// <param name="year">obchody całego roku (<see cref="DiocesanCalendarService.WithOwnSetlist"/>) — zestaw
+    /// pasujący dokładniej do obchodu z innego dnia („Jan Apostoł" przy „Św. Jana Chryzostoma") odpada</param>
+    public static Result Find(
+        Celebration celebration, IEnumerable<Candidate> candidates, IReadOnlyCollection<Celebration> year)
     {
+        var celebrationTitle = celebration.Tytul;
         var list = candidates as IList<Candidate> ?? candidates.ToList();
 
         var exact = list.Where(c => DatabaseService.NameEquals(c.Name, celebrationTitle)).ToList();
         if (exact.Count > 0) return new Result(exact[0], exact);
 
-        var hits = list.Where(c => Covers(celebrationTitle, c.Name)).ToList();
-        return new Result(hits.Count == 1 ? hits[0] : null, hits);
+        var hits = list.Where(c => Covers(celebrationTitle, c.Name) && BelongsToDay(c.Name)).ToList();
+        // „Wincenty a Paulo" obok „Wincenty": wygrywa nazwa pełniej opisująca obchód; remis = nie zgadujemy.
+        var best = hits.GroupBy(c => Unnamed(celebrationTitle, c.Name)).MinBy(g => g.Key)?.ToList() ?? hits;
+        return new Result(best.Count == 1 ? best[0] : null, best);
+
+        // Porównujemy DNI, nie tytuły: ten sam obchód bywa w kalendarzu pod dłuższym tytułem diecezjalnym.
+        bool BelongsToDay(string name)
+        {
+            var fits = year.Append(celebration).Where(x => Covers(x.Tytul, name))
+                .Select(x => (x.Data, Missing: Unnamed(x.Tytul, name))).ToList();
+            int fewest = fits.Min(f => f.Missing);
+            return fits.Any(f => f.Data == celebration.Data && f.Missing == fewest);
+        }
+    }
+
+    /// <summary>Ile rdzeni tytułu obchodu NIE występuje w nazwie zestawu (0 = nazwa opisuje go w całości).</summary>
+    private static int Unnamed(string celebrationTitle, string setlistName)
+    {
+        var name = Stems(setlistName);
+        return Stems(celebrationTitle).Count(c => !name.Any(n => StemsMatch(c, n)));
     }
 }

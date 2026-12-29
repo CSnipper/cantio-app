@@ -144,6 +144,16 @@ public static class DiocesanCalendarService
         return byTitle.Values.OrderByDescending(c => (int)c.Ranga).ToList();
     }
 
+    /// <summary>Obchody stałe roku, które dostają WŁASNY zestaw (od wspomnienia obowiązkowego):
+    /// powszechne + wybranej diecezji.</summary>
+    public static List<Celebration> WithOwnSetlist(string diocese)
+    {
+        Load();
+        return _byDate!.Values.SelectMany(l => l)
+            .Where(c => c.Ranga >= Ranga.WspObowiazkowe && (c.Powszechny || c.Diecezje.Contains(diocese)))
+            .ToList();
+    }
+
     public static void SetOverride(DateOnly date, string? title)
     {
         if (string.IsNullOrEmpty(title)) _overrides.Remove(date);
