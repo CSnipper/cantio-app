@@ -305,7 +305,7 @@ public sealed class RemoteControlServer : IDisposable
         try
         {
             var stream = client.GetStream();
-            var (headers, _) = await ReadHttpHeadersAsync(stream, ct);
+            var (headers, requestLine) = await ReadHttpHeadersAsync(stream, ct);
 
             if (headers.TryGetValue("Upgrade", out var upgrade) &&
                 upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase))
@@ -327,7 +327,10 @@ public sealed class RemoteControlServer : IDisposable
             }
             else
             {
-                await ServeHtmlAsync(stream, ct);
+                if (requestLine.StartsWith("GET /ikona.png", StringComparison.Ordinal))
+                    await ServeAsync(stream, PilotIcon, "image/png", ct);
+                else
+                    await ServeAsync(stream, PilotPage, "text/html; charset=utf-8", ct);
             }
         }
         catch { /* client disconnected mid-handshake */ }
@@ -377,12 +380,11 @@ public sealed class RemoteControlServer : IDisposable
         await stream.WriteAsync(Encoding.UTF8.GetBytes(response), ct);
     }
 
-    private static async Task ServeHtmlAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task ServeAsync(NetworkStream stream, byte[] body, string contentType, CancellationToken ct)
     {
-        var body = PilotPage;
         var header =
             $"HTTP/1.1 200 OK\r\n" +
-            $"Content-Type: text/html; charset=utf-8\r\n" +
+            $"Content-Type: {contentType}\r\n" +
             $"Content-Length: {body.Length}\r\n" +
             $"Cache-Control: no-store\r\n" +   // po aktualizacji Cantio tablet ma dostać nową stronę
             $"Connection: close\r\n\r\n";
@@ -804,12 +806,15 @@ public sealed class RemoteControlServer : IDisposable
     }
 
     /// <summary>Strona pilota w przeglądarce (Assets/pilot.html, zasób wbudowany).</summary>
-    public static readonly byte[] PilotPage = LoadPilotPage();
+    public static readonly byte[] PilotPage = LoadAsset("pilot.html");
 
-    private static byte[] LoadPilotPage()
+    /// <summary>Ikona skrótu strony pilota na ekranie telefonu.</summary>
+    public static readonly byte[] PilotIcon = LoadAsset("pilot-ikona.png");
+
+    private static byte[] LoadAsset(string name)
     {
-        using var s = typeof(RemoteControlServer).Assembly.GetManifestResourceStream("Cantio.Assets.pilot.html")
-            ?? throw new InvalidOperationException("Brak zasobu Cantio.Assets.pilot.html");
+        using var s = typeof(RemoteControlServer).Assembly.GetManifestResourceStream("Cantio.Assets." + name)
+            ?? throw new InvalidOperationException("Brak zasobu Cantio.Assets." + name);
         using var ms = new MemoryStream();
         s.CopyTo(ms);
         return ms.ToArray();

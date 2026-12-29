@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cantio Pilot</title>
+<!-- Skrot na ekranie telefonu. Android po http robi tylko skrot (instalacja wymaga https), wiec bez manifestu; iPhone otwiera bez paska adresu. -->
+<link rel="icon" type="image/png" sizes="192x192" href="/ikona.png">
+<link rel="apple-touch-icon" href="/ikona.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cantio Pilot">
+<meta name="theme-color" content="#1e2535">
 <!-- Strona dla STARYCH przegladarek (Android 4.4+): tylko ES5, bez flexa i grida, bez zewnetrznych plikow. -->
 <style>
 * { -webkit-box-sizing: border-box; box-sizing: border-box; }
@@ -28,6 +34,8 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 #status { font-size: 14px; line-height: 20px; padding-top: 12px; color: #ff9c7a; }
 #status.ok { color: #7fd18b; }
 #devBtn { float: right; margin: 0; height: 46px; }
+#fsBtn { float: right; margin: 0 0 0 6px; width: 46px; height: 46px; padding: 11px; }
+#fsBtn svg { display: block; width: 22px; height: 22px; }
 #devBtn.on { border-color: #7fd18b; color: #7fd18b; }
 #auth { margin-top: 58px; }
 #app { padding: 68px 10px 90px 10px; }
@@ -83,7 +91,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 </style>
 </head>
 <body>
-<div id="top"><button id="devBtn" class="hide">Projektor</button><div id="status">Łączenie…</div></div>
+<div id="top"><button id="fsBtn" class="hide" aria-label="Pełny ekran" title="Pełny ekran"><svg viewBox="0 0 22 22" fill="none" stroke="#e8eaf0" stroke-width="2"><path d="M1 7V1H7M15 1H21V7M21 15V21H15M7 21H1V15"/></svg></button><button id="devBtn" class="hide">Projektor</button><div id="status">Łączenie…</div></div>
 <div id="auth" class="hide">
   <h2>Cantio Pilot</h2>
   <p>Wpisz PIN parowania</p>
@@ -366,6 +374,22 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   }
   window.onresize = layout;
 
+  // Pelny ekran wlacza tylko dotkniecie (przegladarka nie pozwala samej stronie). Bez obslugi (iPhone) przycisku nie ma.
+  function fullEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
+  function toggleFull() {
+    var r = document.documentElement, p;
+    if (fullEl()) p = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else p = (r.requestFullscreen || r.webkitRequestFullscreen).call(r);
+    if (p && p['catch']) p['catch'](function () { toast('Przeglądarka nie pozwala na pełny ekran'); });
+  }
+  function fullLabel() {
+    var t = fullEl() ? 'Zamknij pełny ekran' : 'Pełny ekran';
+    $('fsBtn').title = t; $('fsBtn').setAttribute('aria-label', t);
+  }
+  document.addEventListener('fullscreenchange', fullLabel);
+  document.addEventListener('webkitfullscreenchange', fullLabel);
+  show('fsBtn', !!(document.fullscreenEnabled || document.webkitFullscreenEnabled));
+
   // ── Karty ──────────────────────────────────────────────────────────────
   var tab = 'Cur', TABS = ['Cur', 'Sets', 'Songs'];
   function openTab(name) {
@@ -540,6 +564,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   $('prevBtn').onclick = function () { send({ type: 'prev' }); };
   $('nextBtn').onclick = function () { send({ type: 'next' }); };
   $('devBtn').onclick = toggleDevice;
+  $('fsBtn').onclick = toggleFull;
   $('blankBtn').onclick = function () { send({ type: 'blank' }); };
   $('saveBtn').onclick = save;
   $('saveAsBtn').onclick = saveAs;
