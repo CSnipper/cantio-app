@@ -376,6 +376,15 @@
     <sys:String x:Key="Import.OszDialogTitle">Select OpenLP sets (.osz)</sys:String>
     <sys:String x:Key="Import.OszDialogFilter">OpenLP Sets (*.osz)|*.osz</sys:String>
     <sys:String x:Key="Import.OszHeader">OPENLP SETS (.OSZ)</sys:String>
+    <sys:String x:Key="YearSets.Header">SETS FOR THE LITURGICAL YEAR</sys:String>
+    <sys:String x:Key="YearSets.Desc">Creates empty sets that “Pin the week” will then use. Existing sets are not changed. Choose your diocese first.</sys:String>
+    <sys:String x:Key="YearSets.Weekdays">weekdays and memorials too</sys:String>
+    <sys:String x:Key="YearSets.Btn">CREATE</sys:String>
+    <sys:String x:Key="YearSets.Confirm" xml:space="preserve">Diocese: {0}&#10;New sets: {1}&#10;&#10;Create them?</sys:String>
+    <sys:String x:Key="YearSets.Done">✓ Sets created: {0}.</sys:String>
+    <sys:String x:Key="YearSets.Nothing">All sets already exist, nothing was added.</sys:String>
+    <sys:String x:Key="YearSets.Error">✗ Could not create the sets: {0}</sys:String>
+    <sys:String x:Key="YearSets.GeneralCalendar">general calendar</sys:String>
     <sys:String x:Key="Font.GroupEmbedded">Built-in</sys:String>
     <sys:String x:Key="Font.GroupSystem">System</sys:String>
     <sys:String x:Key="Settings.ImportPsalmy">Import psalms</sys:String>

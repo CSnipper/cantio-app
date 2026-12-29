@@ -315,6 +315,43 @@ public partial class ImportViewModel : ObservableObject
     }
    
 
+    // Zestawy na rok liturgiczny
+
+    [ObservableProperty] private bool _yearSetsWeekdays;
+    [ObservableProperty] private string? _yearSetsStatus;
+
+    [RelayCommand]
+    private async Task CreateYearSetsAsync()
+    {
+        static string Text(string key) => (string)Application.Current.FindResource("YearSets." + key);
+        YearSetsStatus = null;
+        try
+        {
+            var diocese = await PilotPinWeek.DioceseAsync(_db);
+            var plan = await LiturgicalYearSetlists.PlanAsync(_db, DateOnly.FromDateTime(DateTime.Today), diocese);
+            List<LiturgicalYearSetlists.NewSetlist> setlists = [.. plan.Main, .. YearSetsWeekdays ? plan.Weekdays : []];
+            if (setlists.Count == 0)
+            {
+                YearSetsStatus = Text("Nothing");
+                return;
+            }
+
+            var question = string.Format(Text("Confirm"),
+                diocese.Length > 0 ? diocese : Text("GeneralCalendar"), setlists.Count);
+            if (MessageBox.Show(question, "Cantio", MessageBoxButton.YesNo, MessageBoxImage.Question)
+                != MessageBoxResult.Yes) return;
+
+            await LiturgicalYearSetlists.CreateAsync(_db, setlists);
+            YearSetsStatus = string.Format(Text("Done"), setlists.Count);
+            SetlistsImported?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("YearSets", ex.ToString());
+            YearSetsStatus = string.Format(Text("Error"), ex.Message);
+        }
+    }
+
     private void BrowseXmlOrFolder(string fileFilter)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog

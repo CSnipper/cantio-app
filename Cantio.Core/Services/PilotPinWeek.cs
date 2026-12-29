@@ -134,12 +134,26 @@ public static class PilotPinWeek
     private static async Task<Setlist?> FindCelebrationSetlistAsync(
         DatabaseService db, DiocesanCalendarService.SetlistNameForDay pinName, string diocese)
     {
+        if (!pinName.FromCelebration) return null;
+        return FindCelebrationSetlist(
+            await db.GetAllSetlistsAsync(), pinName, DiocesanCalendarService.WithOwnSetlist(diocese));
+    }
+
+    /// <summary>
+    /// Zestaw, który <see cref="RunAsync"/> podstawi pod dzień, albo <c>null</c>, gdy założy nowy.
+    /// Ta sama kolejność reguł, ale na wczytanej liście i bez zapisu do bazy.
+    /// </summary>
+    public static Setlist? FindForDay(IReadOnlyCollection<Setlist> all,
+        DiocesanCalendarService.SetlistNameForDay pinName, string seasonKey, IReadOnlyCollection<Celebration> year)
+        => DatabaseService.MatchForPin(all, pinName.Name, seasonKey) ?? FindCelebrationSetlist(all, pinName, year);
+
+    private static Setlist? FindCelebrationSetlist(IReadOnlyCollection<Setlist> all,
+        DiocesanCalendarService.SetlistNameForDay pinName, IReadOnlyCollection<Celebration> year)
+    {
         if (pinName.Celebration is not { } celebration) return null;
 
-        var all = await db.GetAllSetlistsAsync();
         var found = CelebrationStems.Find(
-            celebration, all.Select(s => new CelebrationStems.Candidate(s.Id, s.Name)),
-            DiocesanCalendarService.WithOwnSetlist(diocese));
+            celebration, all.Select(s => new CelebrationStems.Candidate(s.Id, s.Name)), year);
 
         if (found.Match is { } m)
         {
