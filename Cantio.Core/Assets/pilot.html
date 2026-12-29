@@ -57,7 +57,12 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 .row.on .t { border-color: #c9a84c; background: #1e2535; }
 .row .acts { padding: 6px 0 0 6px; }
 .row .acts button { margin-bottom: 2px; }
-#curActs button { padding: 8px 13px; }
+/* jeden pasek zlaczonych komorek: stale szerokosci, wiec nigdy sie nie zawija */
+#curActs { overflow: hidden; margin-bottom: 8px; }
+#curActs button { float: left; width: 23%; margin: 0; padding: 0; border-right-width: 0; border-radius: 0; font-size: 16px; white-space: nowrap; }
+#curActs #saveBtn { border-radius: 4px 0 0 4px; }
+#curActs #saveAsBtn { width: 31%; }
+#curActs #clearBtn { border-right-width: 1px; border-radius: 0 4px 4px 0; }
 
 #bar { position: fixed; left: 0; right: 0; bottom: 0; background: #0f1117; border-top: 1px solid #2a3347; padding: 8px 6px; }
 #bar button { width: 32%; height: 62px; margin: 0 1% 0 0; font-size: 20px; }
