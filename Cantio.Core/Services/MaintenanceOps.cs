@@ -405,16 +405,18 @@ public static class MaintenanceOps
     /// </summary>
     public static async Task<SongImportOutcome> ImportSongsAsync(
         DatabaseService db, string path, SongImportFormat format,
-        Import.ImportOptions options, Action<int>? progress = null)
+        Import.ImportOptions options, Action<int>? progress = null,
+        List<string>? errorMessages = null, string? oszGroup = null)
     {
-        var reporter = progress is null ? null : new Progress<Import.ImportProgress>(p =>
+        var reporter = progress is null && errorMessages is null ? null : new InlineProgress(p =>
         {
-            if (p.Total > 0) progress(Math.Clamp((int)(p.Current * 100L / p.Total), 0, 100));
+            if (p.IsError) errorMessages?.Add(p.Message);
+            if (p.Total > 0) progress?.Invoke(Math.Clamp((int)(p.Current * 100L / p.Total), 0, 100));
         });
 
         if (format == SongImportFormat.Osz)
         {
-            var osz = await new Import.OszImporter(db).ImportFilesAsync([path], reporter);
+            var osz = await new Import.OszImporter(db, oszGroup).ImportFilesAsync([path], reporter);
             return new SongImportOutcome(0, 0, osz.Errors.Count, osz.ImportedSetlists);
         }
 
@@ -427,5 +429,11 @@ public static class MaintenanceOps
 
         var result = await importer.ImportAsync(db, options, reporter);
         return new SongImportOutcome(result.Imported, result.Skipped, result.Errors, 0);
+    }
+
+    /// <summary>Bez <see cref="Progress{T}"/>: tamten dostarcza z opóźnieniem i lista błędów byłaby niepełna po imporcie.</summary>
+    private sealed class InlineProgress(Action<Import.ImportProgress> report) : IProgress<Import.ImportProgress>
+    {
+        public void Report(Import.ImportProgress value) => report(value);
     }
 }

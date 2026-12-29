@@ -132,7 +132,13 @@ internal static class Startup
 
         var db = new DatabaseService();
         await BaseIdentity.EnsureAsync(db);
-        PilotSystemSettings.ForcedMode = AppMode.Current;   // tryb ustalony w Program.Main; Pilot go nie zmienia (unavailable)
+        // Tryb żyje w initial_mode.cfg obok bazy (czyta go Program.Main); Pilot i okno zapisują tam, nie do bazy (D9).
+        var dataDir = Path.GetDirectoryName(dbPath) ?? ".";
+        PilotSystemSettings.Mode = new PilotSystemSettings.ModePort(
+            () => AppMode.ParseLinux(AppMode.ReadConfigFile(dataDir)),
+            mode => AppMode.WriteConfigFile(dataDir, mode));
+        PilotSystemSettings.LoadLastSetlistWhenMissing = true;
+        await PilotSystemSettings.KeepLoadingLastSetlistAsync(db);
         MaintenanceOps.DeferRestore = true;   // restore_db z Pilota: podmiana przy następnym starcie (zob. ApplyPendingRestore)
         // Autostart robi instalator (autostart Openboxa) - wartość stała true, zapis = unavailable.
         PilotSystemSettings.RunOnStartup = new PilotSystemSettings.RunOnStartupPort(() => true, _ => { }, Writable: false);
@@ -160,7 +166,11 @@ internal static class Startup
         await StartServerAsync(db, session);
 
         var idText = await db.GetSettingAsync("last_setlist_id");
-        if (!int.TryParse(idText, out var setlistId) || setlistId <= 0)
+        if (!PilotSystemSettings.LoadsLastSetlist(await db.GetSettingAsync(PilotSystemSettings.KeyLoadLastSetlist)))
+        {
+            AppLog.Write("Linux", "Wczytywanie ostatniego zestawu wyłączone (load_last_setlist).");
+        }
+        else if (!int.TryParse(idText, out var setlistId) || setlistId <= 0)
         {
             AddNotice("Brak zestawu do wczytania (last_setlist_id puste).");
         }
@@ -300,6 +310,7 @@ internal static class Startup
                 server.Pin = p;
                 server.DisconnectAllClients();
                 _ = SaveTokensAsync();
+                RefreshOverlay();   // nowy PIN w pasku także bez połączonych telefonów
             });
         _ = InitDevicesAsync();
         async Task InitDevicesAsync()

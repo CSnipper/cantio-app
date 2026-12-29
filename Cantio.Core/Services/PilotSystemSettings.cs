@@ -151,6 +151,33 @@ public static class PilotSystemSettings
     public static AppModeKind? ForcedMode { get; set; }
 
     /// <summary>
+    /// Gospodarz trzyma tryb pracy poza bazą (Linux: <c>initial_mode.cfg</c>). Z portem <c>app_mode</c> czytany i zapisywany
+    /// jest wyłącznie przez niego (ma pierwszeństwo przed <see cref="ForcedMode"/>). WPF: null.
+    /// </summary>
+    public sealed record ModePort(Func<AppModeKind> Read, Action<AppModeKind> Write);
+
+    /// <inheritdoc cref="ModePort"/>
+    public static ModePort? Mode { get; set; }
+
+    /// <summary>Gospodarz, który przy braku klucza <c>load_last_setlist</c> wczytuje zestaw (Linux). WPF: false.</summary>
+    public static bool LoadLastSetlistWhenMissing { get; set; }
+
+    /// <summary>Czy program z taką wartością <c>load_last_setlist</c> wczytuje ostatni zestaw przy starcie.</summary>
+    public static bool LoadsLastSetlist(string? raw) => LoadLastSetlistWhenMissing ? raw != "0" : raw == "1";
+
+    /// <summary>
+    /// Raz na bazę, na Linuksie: dotąd program zawsze wczytywał ostatni zestaw i nie patrzył na ten klucz, a Windows przy
+    /// pierwszym uruchomieniu sam wpisuje „0". Bez tego minipc po aktualizacji startowałby z pustą listą.
+    /// </summary>
+    public static async Task KeepLoadingLastSetlistAsync(DatabaseService db)
+    {
+        const string marker = "linux_load_last_setlist";
+        if (await db.GetSettingAsync(marker) != null) return;
+        await db.SaveSettingAsync(KeyLoadLastSetlist, "1");
+        await db.SaveSettingAsync(marker, "1");
+    }
+
+    /// <summary>
     /// Wstrzyknięty przez gospodarza dostęp do autostartu. Brak portu (host bez rejestru)
     /// = klucz w komunikacie jest <c>false</c>, a próba zapisu kończy się <c>invalid_value</c>;
     /// świadomie NIE udajemy, że zapis się udał.
@@ -259,7 +286,7 @@ public static class PilotSystemSettings
                 [KeyDiocese]         = ReadDiocese(db),
                 [KeyLectionary]      = LectionaryFilter.Normalize(db.GetSettingSync(KeyLectionary)),
                 [KeyLoopInterval]    = SlideLoop.ParseInterval(db.GetSettingSync(KeyLoopInterval)),
-                [KeyLoadLastSetlist] = db.GetSettingSync(KeyLoadLastSetlist) == "1",
+                [KeyLoadLastSetlist] = LoadsLastSetlist(db.GetSettingSync(KeyLoadLastSetlist)),
                 [KeyRunOnStartup]    = RunOnStartup?.Read() ?? false,
                 // PIN leci normalnym kluczem: tablet jest już sparowany, a PIN i tak siedzi
                 // w kodzie QR, więc nie jest przed nim tajemnicą.
@@ -293,7 +320,7 @@ public static class PilotSystemSettings
     private static bool RestartRequired(AppModeKind saved) => saved != AppMode.Current;
 
     private static AppModeKind ReadMode(DatabaseService db) =>
-        ForcedMode ?? AppMode.Parse(db.GetSettingSync(KeyMode));
+        Mode?.Read() ?? ForcedMode ?? AppMode.Parse(db.GetSettingSync(KeyMode));
 
     /// <summary>
     /// Indeks ekranu PRZYCIĘTY do zakresu — dokładnie tak zachowuje się otwieranie projekcji
@@ -398,7 +425,7 @@ public static class PilotSystemSettings
                 case KeyMode:
                     if (!TryText(prop.Value, out var mode) || mode is not ("dual" or "server"))
                         return Deny(ReasonInvalidValue, prop.Name);
-                    if (ForcedMode is { } forced && mode != AppMode.ToSettingValue(forced))
+                    if (Mode is null && ForcedMode is { } forced && mode != AppMode.ToSettingValue(forced))
                         return Deny(ReasonUnavailable, prop.Name);
                     pending.Add((KeyMode, mode));
                     break;
@@ -512,6 +539,17 @@ public static class PilotSystemSettings
         bool dioceseChanged = false, lectionaryChanged = false, parishChanged = false;
         bool portTrial = false;
 
+        // Plik trybu PRZED bazą: nieudany zapis (np. dowiązanie) ma odrzucić cały pakiet, zanim cokolwiek się zmieni.
+        if (Mode is { } modePort && pending.FindLast(p => p.Key == KeyMode).Value is { } newMode)
+        {
+            try { modePort.Write(AppMode.Parse(newMode)); }
+            catch (Exception ex)
+            {
+                AppLog.Write("Pilot", $"Zapis trybu pracy: {ex.Message}");
+                return Deny(ReasonUnavailable, KeyMode);
+            }
+        }
+
         foreach (var (key, value) in pending)
         {
             if (key == KeyRunOnStartup)
@@ -535,7 +573,7 @@ public static class PilotSystemSettings
             if (key == KeyPilotPort && PortTrialArm is { } arm && PilotServer?.IsRunning() == true &&
                 int.Parse(value, CultureInfo.InvariantCulture) != portBefore)
                 await arm(trial.PreviousPort ?? portBefore);   // druga zmiana w trakcie próby: ślad = port sprzed PIERWSZEJ
-            await db.SaveSettingAsync(key, value);
+            if (key != KeyMode || Mode is null) await db.SaveSettingAsync(key, value);
 
             if (key == KeyDiocese)         dioceseChanged    = before != value;
             else if (key == KeyLectionary) lectionaryChanged = before != value;

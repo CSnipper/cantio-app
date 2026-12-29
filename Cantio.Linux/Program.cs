@@ -91,8 +91,8 @@ internal static class Program
         AppMode.Initialize(mode);
         var dbMode = ReadAppModeSetting(dbPath);
         AppLog.Write("Linux", dbMode is null
-            ? $"Tryb pracy: {AppMode.ToSettingValue(mode)} (z install.sh)"
-            : $"app_mode w bazie = {dbMode} - na Linuxie pomijany, tryb z install.sh: {AppMode.ToSettingValue(mode)}");
+            ? $"Tryb pracy: {AppMode.ToSettingValue(mode)} (z {AppMode.ConfigFileName})"
+            : $"app_mode w bazie = {dbMode} - na Linuxie pomijany, tryb z {AppMode.ConfigFileName}: {AppMode.ToSettingValue(mode)}");
         // Motyw tylko dla desktopu; serwer nie czyta ui_theme ani nie ładuje stylów. Błąd odczytu = Obsidian (ReadSetting loguje).
         if (mode == AppModeKind.Dual)
         {

@@ -16,11 +16,9 @@ public static class AppLog
     // Zapisy lecą z równoległych zadań sieciowych (Task.WhenAll po urządzeniach).
     private static readonly object Gate = new();
 
-    public static string LogDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Cantio", "logs");
+    public static string LogDirectory => Path.Combine(Helpers.AppPaths.Root, "logs");
 
-    public static string LogFilePath { get; } = Path.Combine(LogDirectory, "cantio.log");
+    public static string LogFilePath => Path.Combine(LogDirectory, "cantio.log");
 
     /// <summary>Dopisuje jedną linię: <c>data godzina [kategoria] treść</c>.</summary>
     public static void Write(string category, string message)
