@@ -133,6 +133,14 @@
         <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
     </Style>
 
+    <!-- Zakładki z prawą kreską (WYGLĄD, WESPRZYJ; WPF BorderThickness="1,0,1,1") - stylem, żeby aktywna zachowała złoty dół -->
+    <Style Selector="Button.TabBtn.edge">
+        <Setter Property="BorderThickness" Value="1,0,1,1"/>
+    </Style>
+    <Style Selector="Button.TabBtnActive.edge">
+        <Setter Property="BorderThickness" Value="1,0,1,3"/>
+    </Style>
+
     <!-- OutlineBtn / PinnedSetBtn (jak aktywna pozycja ZESTAW; hover z OutlineBtn) -->
     <Style Selector="Button.OutlineBtn, Button.PinnedSetBtn">
         <Setter Property="Background" Value="Transparent"/>
@@ -530,6 +538,12 @@
     <Style Selector="Button.OutlineBtn.active">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+
+    <!-- ===== Zakładki inne niż WYŚWIETLANIE (etap 5c, D3): kontrolki bez fokusu, żeby Spacja i strzałki dalej prowadziły projekcję.
+         Pola tekstowe zostają fokusowalne. Klasę OpTab nadaje OperatorTabs.cs. ===== -->
+    <Style Selector=":is(UserControl).OpTab :is(Button), :is(UserControl).OpTab :is(ComboBox), :is(UserControl).OpTab :is(Slider), :is(UserControl).OpTab :is(ListBox), :is(UserControl).OpTab :is(ListBoxItem)">
+        <Setter Property="Focusable" Value="False"/>
     </Style>
 
     <!-- ===== Przewijanie ===== -->

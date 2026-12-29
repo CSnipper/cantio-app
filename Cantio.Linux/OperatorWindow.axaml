@@ -64,34 +64,34 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Zakładki: WYŚWIETLANIE aktywna, reszta "Wkrótce" (Q2) -->
+                <!-- Zakładki (OperatorTabs.cs): włączane po AttachAsync; bez fabryki zostają "Wkrótce" (Q2) -->
                 <Viewbox Grid.Column="2" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Right">
                     <StackPanel Orientation="Horizontal">
-                        <Button x:Name="TabShow" Classes="TabBtnActive" Height="56">
+                        <Button x:Name="TabShow" AutomationProperties.AutomationId="TabShow" Classes="TabBtnActive" Height="56">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabDisplay}"/>
                                 <TextBlock Text="WYŚWIETLANIE" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="TabSettings" AutomationProperties.AutomationId="TabSettings" Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabSettings}"/>
                                 <TextBlock Text="USTAWIENIA" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Classes="TabBtn" Height="56" BorderThickness="1,0,1,1" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="TabAppearance" AutomationProperties.AutomationId="TabAppearance" Classes="TabBtn edge" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabAppearance}"/>
                                 <TextBlock Text="WYGLĄD" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="TabAbout" AutomationProperties.AutomationId="TabAbout" Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabAbout}"/>
                                 <TextBlock Text="O PROGRAMIE" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Classes="TabBtn" Height="56" BorderThickness="1,0,1,1" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="TabSupport" AutomationProperties.AutomationId="TabSupport" Classes="TabBtn edge" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabSupport}"/>
                                 <TextBlock Text="WESPRZYJ" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>

@@ -69,6 +69,7 @@ internal sealed partial class OperatorWindow : Window
             e.Handled = HandleKey(e, fromProjection: false);
             if (e.Handled && Perf.On) Perf.KeyToFrame(this, $"klawisz {e.Key}", t0);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        WireTabs();
 
         // Jak WPF (DisplaySongCommand): dwuklik pokazuje pieśń; dodawanie = ＋ i Enter. Zdarzenia z przycisków wiersza pomijamy (szybkie 2 kliki w ＋).
         Songs.DoubleTapped += (_, e) =>
@@ -212,6 +213,7 @@ internal sealed partial class OperatorWindow : Window
         RefreshLitDay();
         SetNoteUnread((await OperatorNote.LoadAsync(db)).Unread);
         Body.IsEnabled = true;
+        EnableTabs();
         Sync();
         await SearchAsync();
     }
@@ -531,9 +533,15 @@ internal sealed partial class OperatorWindow : Window
         var s = _s;
         if (s == null) return false;
         var f = fromProjection ? null : FocusManager?.GetFocusedElement();
+        bool inText = f is TextBox;
+        if (_ov == Ov.None)   // zakładka inna niż WYŚWIETLANIE: Enter, cyfry i Ctrl+S nie mają tam czego dotyczyć
+            switch (OperatorKeys.Route(_tab == OperatorTab.Show, inText, e.Key.ToString(), ctrl))
+            {
+                case TabKeyRoute.LeaveText: RootGrid.Focus(); return true;
+                case TabKeyRoute.Swallow: return true;
+            }
         if (ctrl && e.Key == Key.S) { CloseOverlay(); Run(SaveAsync); return true; }
 
-        bool inText = f is TextBox;
         bool inList = f is ListBox or ListBoxItem || (f is ComboBox cb && cb.IsDropDownOpen) || f is ComboBoxItem;
         switch (e.Key)
         {

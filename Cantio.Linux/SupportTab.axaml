@@ -1,0 +1,17 @@
+<!-- Zakładka WESPRZYJ: na minipc nie ma przeglądarki, więc adres i kod QR do zeskanowania telefonem. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Cantio.Linux.SupportTab"
+             Background="{DynamicResource Brush.BgApp}">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Width="640" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,16" Spacing="14">
+            <TextBlock Text="Wesprzyj Cantio" FontFamily="{DynamicResource HeaderFont}" FontSize="44"
+                       Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center"/>
+            <TextBlock Text="Jeśli Cantio się przydaje, możesz wesprzeć jego rozwój. Zeskanuj kod telefonem." FontSize="18"
+                       TextWrapping="Wrap" TextAlignment="Center"/>
+            <Image x:Name="Qr" AutomationProperties.AutomationId="SupportQr" Width="360" Height="360"
+                   RenderOptions.BitmapInterpolationMode="None"/>
+            <TextBlock x:Name="Address" AutomationProperties.AutomationId="SupportAddress" FontSize="24" HorizontalAlignment="Center"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
