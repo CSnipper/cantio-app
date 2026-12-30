@@ -25,6 +25,16 @@ internal sealed class ProjectionCanvas : Control
     /// <summary>Rozmiar obszaru rysowania się zmienił (DIP) — sesja ma przebudować slajdy.</summary>
     public event Action<Size>? Resized;
 
+    private ProjectorFrame? _sample;   // tryb podglądu (WYGLĄD): przykładowa ramka i podane ustawienia zamiast sesji
+    private bool _sampleBlanked;
+
+    /// <summary>Podgląd szkicu wyglądu: bez sesji, komunikatów i PIN-u.</summary>
+    public void ShowSample(DisplaySettings settings, ProjectorFrame sample, bool blanked)
+    {
+        (_settings, _sample, _sampleBlanked) = (settings, sample, blanked);
+        InvalidateVisual();
+    }
+
     public void Attach(ProjectionSession session, DatabaseService db)
     {
         _session = session;
@@ -76,14 +86,14 @@ internal sealed class ProjectionCanvas : Control
         var s = _settings;
         var session = _session;
 
-        if (session == null)
+        if (session == null && _sample == null)
         {
             ctx.FillRectangle(Brushes.Black, area);
             DrawOverlay(ctx, area);
             return;
         }
 
-        if (session.ScreenBlanked)
+        if (_sample != null ? _sampleBlanked : session!.ScreenBlanked)
         {
             ctx.FillRectangle(Solid(s.BlankColor, Colors.Black), area);
             DrawImage(ctx, area, s.BlankImagePath, 1, fill: true);
@@ -91,7 +101,7 @@ internal sealed class ProjectionCanvas : Control
             return;
         }
 
-        var frame = session.Frame;
+        var frame = _sample ?? session!.Frame;
         if (frame is { IsImage: true })
         {
             ctx.FillRectangle(Brushes.Black, area);
@@ -186,6 +196,15 @@ internal sealed class ProjectionCanvas : Control
         ctx.DrawImage(bmp, new Rect(bmp.Size), new Rect((area.Width - dest.Width) / 2, (area.Height - dest.Height) / 2, dest.Width, dest.Height));
     }
 
+    /// <summary>Podglądy są małe: pełne zdjęcie w każdym z nich zajęłoby pamięć minipc.</summary>
+    private static Bitmap Small(Bitmap full)
+    {
+        double k = 960.0 / Math.Max(full.PixelSize.Width, full.PixelSize.Height);
+        if (k >= 1) return full;
+        using (full)
+            return full.CreateScaledBitmap(new PixelSize(Math.Max(1, (int)(full.PixelSize.Width * k)), Math.Max(1, (int)(full.PixelSize.Height * k))));
+    }
+
     private Bitmap? Load(string path)
     {
         if (_bitmaps.TryGetValue(path, out var cached)) return cached;
@@ -193,7 +212,7 @@ internal sealed class ProjectionCanvas : Control
         Bitmap? bmp = null;
         try
         {
-            if (File.Exists(path)) bmp = new Bitmap(path);
+            if (File.Exists(path)) bmp = _sample == null ? new Bitmap(path) : Small(new Bitmap(path));
             else AppLog.Write("Linux", $"Brak pliku obrazka: {path}");
         }
         catch (Exception ex) { AppLog.Write("Linux", $"Nie da się wczytać obrazka {path}: {ex.Message}"); }

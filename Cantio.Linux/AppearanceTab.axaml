@@ -1,0 +1,98 @@
+<!-- Zakładka WYGLĄD (wzór: Cantio/MainWindow.xaml PaneImport): CZCIONKA | KOLORY | tagi i PODGLĄD, na dole pasek zapisu.
+     Pola w kolumnach dokłada kod (AppearanceTab.axaml.cs). Wszystko to szkic: do bazy i na projekcję dopiero po ZAPISZ. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Cantio.Linux.AppearanceTab"
+             Background="{DynamicResource Brush.BgApp}">
+    <UserControl.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="TextBlock.title">
+            <Setter Property="FontFamily" Value="{DynamicResource HeaderFont}"/>
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+        <Style Selector="TextBlock.label">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+            <Setter Property="Margin" Value="0,12,0,4"/>
+        </Style>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+        </Style>
+        <Style Selector="Slider">
+            <Setter Property="MinHeight" Value="44"/>
+        </Style>
+        <Style Selector="TextBox.DarkTextBox">
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Padding" Value="8,11"/>
+        </Style>
+        <Style Selector="ComboBox.DarkCombo">
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="Button.OutlineBtn">
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="MinWidth" Value="44"/>
+        </Style>
+        <Style Selector="ToggleButton.PinBtn">
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Padding" Value="0"/>
+        </Style>
+        <Style Selector="Border.sep">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.Border}"/>
+            <Setter Property="Margin" Value="0,16"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="*,Auto">
+        <Grid x:Name="Columns" Grid.Row="0" ColumnDefinitions="*,*,440">
+            <Border Grid.Column="0" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="FontColumn" Margin="20,16"/>
+                </ScrollViewer>
+            </Border>
+            <Border Grid.Column="1" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="ColorColumn" Margin="20,16"/>
+                </ScrollViewer>
+            </Border>
+            <Grid Grid.Column="2" RowDefinitions="*,Auto">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="20,16">
+                        <TextBlock Classes="title" Text="Tagi formatowania"/>
+                        <StackPanel x:Name="Tags" Spacing="6"/>
+                        <Button x:Name="AddTag" AutomationProperties.AutomationId="LookTagAdd" Classes="OutlineBtn" Content="+ Dodaj tag" Margin="0,8"/>
+                        <TextBlock Classes="hint" Text="Składnia: {tag}tekst{/tag}. Wbudowane: {b} {i} {u}. „P” = tylko podgląd (nie na projektorze). Kolor i style tagów widać na projekcji tylko w Cantio na Windows; na Linuksie działa samo „P”."/>
+                    </StackPanel>
+                </ScrollViewer>
+                <StackPanel Grid.Row="1" Margin="20,8">
+                    <TextBlock AutomationProperties.AutomationId="LookPreview" Classes="title" Text="PODGLĄD"/>
+                    <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" ClipToBounds="True">
+                        <Viewbox x:Name="PreviewBox" Stretch="Uniform"/>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <Border Grid.Row="1" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="20,10">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                <Button x:Name="Save" Grid.Column="0" AutomationProperties.AutomationId="LookSave" Classes="GoldBtn" Content="ZAPISZ USTAWIENIA"
+                        FontSize="22" Height="48" MinWidth="300"/>
+                <Button x:Name="Reload" Grid.Column="1" AutomationProperties.AutomationId="LookReload" Classes="OutlineBtn" Content="Wczytaj"
+                        Margin="12,0,0,0" IsVisible="False"/>
+                <TextBlock x:Name="Message" Grid.Column="2" AutomationProperties.AutomationId="LookMessage" Margin="12,0" VerticalAlignment="Center"/>
+                <Button x:Name="ResetButton" Grid.Column="3" AutomationProperties.AutomationId="LookReset" Classes="RedBtn" Content="RESETUJ" MinHeight="44"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

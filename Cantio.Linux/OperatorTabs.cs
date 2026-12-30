@@ -19,6 +19,8 @@ internal sealed partial class OperatorWindow
     {
         [OperatorTab.Settings] = () => new SettingsTab(_settings!, _db!, _s!,
             new SettingsWindow(Run, Say, (text, yes) => ShowDialog(text, yes, yesPrimary: false), AskScreen, RefreshLitDay, _devices!)),
+        [OperatorTab.Appearance] = () => new AppearanceTab(_settings!, _db!, _s!,
+            new AppearanceWindow(Run, (text, yes) => ShowDialog(text, yes, yesPrimary: false), (title, ext) => PickFileAsync(title, ext))),
         [OperatorTab.About] = () => new AboutTab(),
         [OperatorTab.Support] = () => new SupportTab(),
     };
