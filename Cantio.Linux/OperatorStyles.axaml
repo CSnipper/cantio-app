@@ -546,6 +546,19 @@
         <Setter Property="Focusable" Value="False"/>
     </Style>
 
+    <!-- Zakładki pod dotyk: pola wyboru i pozycje list rozwijanych min. 44 px -->
+    <Style Selector=":is(UserControl).OpTab :is(CheckBox), :is(UserControl).OpTab :is(RadioButton)">
+        <Setter Property="MinHeight" Value="44"/>
+    </Style>
+    <!-- Fluent trzyma znacznik przy górnej krawędzi; przy 44 px napis (na środku) by mu uciekł -->
+    <Style Selector=":is(UserControl).OpTab CheckBox /template/ Grid > Grid, :is(UserControl).OpTab RadioButton /template/ Grid > Grid">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector=":is(UserControl).OpTab ComboBox.DarkCombo ComboBoxItem">
+        <Setter Property="MinHeight" Value="44"/>
+        <Setter Property="FontSize" Value="16"/>
+    </Style>
+
     <!-- ===== Przewijanie ===== -->
     <Style Selector="ScrollViewer.SlimScrollViewer">
         <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>

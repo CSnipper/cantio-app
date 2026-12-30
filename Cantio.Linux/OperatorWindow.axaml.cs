@@ -46,7 +46,9 @@ internal sealed partial class OperatorWindow : Window
     private Ov _ov;                          // otwarta nakładka (jedna naraz)
     private string _noteAtOpen = "";
     private List<SetlistRow> _pinAll = [], _openAll = [];
-    private Func<Task>? _onDialogYes, _onDialogNew;
+    private Func<Task>? _onDialogYes, _onDialogNew, _onDialogNo;
+    private DispatcherTimer? _screenTimer;   // odliczanie przy pytaniu o ekran projekcji
+    private SettingsContext? _settings;
     private static readonly StringComparer PlComparer = StringComparer.Create(new System.Globalization.CultureInfo("pl-PL"), ignoreCase: true);
 
     public OperatorWindow()
@@ -116,15 +118,16 @@ internal sealed partial class OperatorWindow : Window
         PinSearch.TextChanged += (_, _) => PinList.ItemsSource = FilterPin();
         OpenSearch.TextChanged += (_, _) => OpenList.ItemsSource = FilterOpen();
         PreviewHost.SizeChanged += (_, _) => FitPreview();
-        // X, Alt+F4: otwarta notatka i trwający zapis dokończone PRZED zamknięciem (Closing anulowane, potem Close() ponownie)
+        // X, Alt+F4: otwarta notatka, pole tekstowe zakładki i trwający zapis dokończone PRZED zamknięciem (Closing anulowane, potem Close() ponownie)
         Closing += (_, e) =>
         {
-            if (_ov != Ov.Note && _noteSave.IsCompleted) return;
+            var tabText = SaveTabText();
+            if (_ov != Ov.Note && _noteSave.IsCompleted && tabText.IsCompleted) return;
             // zamknięcie systemowe (Shutdown z kodem restartu/stopu, SIGTERM) nie może być wstrzymane ani zmienić kodu wyjścia: zapis tylko „na ile zdąży”
             if (e.CloseReason != WindowCloseReason.WindowClosing) { if (_ov == Ov.Note) CloseOverlay(); return; }
             e.Cancel = true;
             CloseOverlay();
-            Run(async () => { await NoteSavedAsync(); Close(); });
+            Run(async () => { await TextSavedAsync(); Close(); });
         };
         Closed += (_, _) => { _loopTimer?.Stop(); _loop?.Dispose(); };        Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -175,7 +178,7 @@ internal sealed partial class OperatorWindow : Window
         catch (Exception ex)
         {
             AppLog.Write("Linux", $"Okno operatora: {ex}");
-            SetStatus($"Błąd: {ex.Message}", null, error: true);
+            Say($"Błąd: {ex.Message}", true);
         }
     }
 
@@ -189,9 +192,9 @@ internal sealed partial class OperatorWindow : Window
         PilotInfo.Text = pilot ?? "";
     }
 
-    public async Task AttachAsync(ProjectionSession session, DatabaseService db, OperatorHost? host)
+    public async Task AttachAsync(ProjectionSession session, DatabaseService db, OperatorHost? host, SettingsContext settings)
     {
-        _s = session; _db = db; _host = host;
+        _s = session; _db = db; _host = host; _settings = settings;
         PinWeek.IsEnabled = host != null;
         BtnPinPermanent.IsEnabled = host != null;
         _songSort = await db.GetSettingAsync("song_sort") == "alpha" ? "alpha" : "number";
@@ -362,7 +365,7 @@ internal sealed partial class OperatorWindow : Window
     {
         if (song == null || _db == null) return null;
         var full = await _db.GetSongWithVersesAsync(song.Id);
-        if (full == null || full.Verses.Count == 0) { SetStatus($"Pieśń „{song.Title}” nie ma zwrotek.", null, error: true); return null; }
+        if (full == null || full.Verses.Count == 0) { Say($"Pieśń „{song.Title}” nie ma zwrotek.", true); return null; }
         return full;
     }
 
@@ -468,7 +471,7 @@ internal sealed partial class OperatorWindow : Window
         if (_s == null) return;
         if (!asNew && string.IsNullOrWhiteSpace(name)) name = _s.LoadedSetlistName; // puste pole nie zmienia nazwy nadpisywanego zestawu
         await _s.SaveSetlistAsync(name, asNew);
-        SetStatus($"Zapisano zestaw „{_s.LoadedSetlistName}”.", null, error: false);
+        Say($"Zapisano zestaw „{_s.LoadedSetlistName}”.");
         await ReloadPinnedAsync();
     }
 
@@ -481,7 +484,7 @@ internal sealed partial class OperatorWindow : Window
     public void Stop() => Run(async () =>
     {
         // Wyjście także po błędzie zapisu: inaczej aktualizacja zostałaby z `oczekuje` i działającym programem.
-        try { CloseOverlay(); await NoteSavedAsync(); }
+        try { CloseOverlay(); await TextSavedAsync(); }
         finally { Exit(Startup.StopExitCode); }
     });
 
@@ -650,6 +653,7 @@ internal sealed partial class OperatorWindow : Window
         if (was == Ov.None) return;
         _ov = Ov.None;
         UpdateQuestionOpen = false;
+        _screenTimer?.Stop();
         Overlay.IsVisible = false;
         foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
         if (was == Ov.Note && (NoteText.Text ?? "") is var text && text != _noteAtOpen) _noteSave = SaveNoteAsync(text);   // bez zmiany nic nie zapisujemy
@@ -699,11 +703,11 @@ internal sealed partial class OperatorWindow : Window
 
     private Task _noteSave = Task.CompletedTask;   // ostatni zapis notatki: otwarcie i zamknięcie okna czekają na niego (nic nie ginie)
 
-    /// <summary>Zamknięcie czeka na zapis notatki najwyżej 3 s — zablokowana baza nie może zablokować wyjścia w trakcie mszy.</summary>
-    private async Task NoteSavedAsync()
+    /// <summary>Zamknięcie czeka na zapis notatki i pola zakładki najwyżej 3 s — zablokowana baza nie może zablokować wyjścia w trakcie mszy.</summary>
+    private async Task TextSavedAsync()
     {
-        try { await _noteSave.WaitAsync(TimeSpan.FromSeconds(3)); }
-        catch (TimeoutException) { AppLog.Write("Linux", "Zapis notatki trwa ponad 3 s — zamykam bez czekania"); }
+        try { await Task.WhenAll(_noteSave, SaveTabText()).WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (TimeoutException) { AppLog.Write("Linux", "Zapis notatki lub ustawienia trwa ponad 3 s — zamykam bez czekania"); }
     }
 
     private async Task SaveNoteAsync(string text)
@@ -713,7 +717,7 @@ internal sealed partial class OperatorWindow : Window
         catch (Exception ex)
         {
             AppLog.Write("Linux", $"Zapis notatki: {ex}");
-            SetStatus($"Błąd zapisu notatki: {ex.Message}", null, error: true);
+            Say($"Błąd zapisu notatki: {ex.Message}", true);
         }
     }
 
@@ -817,10 +821,10 @@ internal sealed partial class OperatorWindow : Window
 
     // okno Tak/Nie: Enter go nie zatwierdza (przyciski bez fokusu, HandleKey), Esc = Nie
 
-    private void ShowDialog(string text, Func<Task> yes, bool yesPrimary, Func<Task>? addNew = null)
+    private void ShowDialog(string text, Func<Task> yes, bool yesPrimary, Func<Task>? addNew = null, Func<Task>? no = null)
     {
         DialogText.Text = text;
-        _onDialogYes = yes; _onDialogNew = addNew;
+        _onDialogYes = yes; _onDialogNew = addNew; _onDialogNo = no;
         DialogYes.IsVisible = true;
         DialogNo.Content = "Nie";
         DialogNew.IsVisible = addNew != null;
@@ -829,7 +833,20 @@ internal sealed partial class OperatorWindow : Window
         OpenOverlay(Ov.Dialog, modal: true);
     }
 
-    private void OnDialogNoClick(object? sender, RoutedEventArgs e) => CloseOverlay();
+    /// <summary>Próba ekranu projekcji: „Tak" zostawia, „Nie" cofa od razu; pytanie znika, gdy próbę zakończy telefon albo czas.
+    /// Zamknięcie inaczej (Esc, klik obok) nie odpowiada - wtedy ekran wraca sam po czasie.</summary>
+    private void AskScreen(Func<Task> yes, Func<Task> no, Func<bool> pending)
+    {
+        var end = DateTime.UtcNow.AddSeconds(SystemSettingsTrial.DefaultSeconds);
+        string Question() => "Widzisz obraz na właściwym ekranie?\n\n" +
+            $"Bez odpowiedzi za {Math.Max(0, (int)Math.Ceiling((end - DateTime.UtcNow).TotalSeconds))} s wróci poprzedni ekran.";
+        ShowDialog(Question(), yes, yesPrimary: true, no: no);
+        _screenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _screenTimer.Tick += (_, _) => { if (!pending()) CloseOverlay(); else DialogText.Text = Question(); };
+        _screenTimer.Start();
+    }
+
+    private void OnDialogNoClick(object? sender, RoutedEventArgs e) { var a = _onDialogNo; CloseOverlay(); if (a != null) Run(a); }
     private void OnDialogYesClick(object? sender, RoutedEventArgs e) { var a = _onDialogYes; CloseOverlay(); if (a != null) Run(a); }
     private void OnDialogNewClick(object? sender, RoutedEventArgs e) { var a = _onDialogNew; CloseOverlay(); if (a != null) Run(a); }
 

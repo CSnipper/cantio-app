@@ -30,6 +30,7 @@ internal static class Startup
     private static OperatorWindow? _operator;   // null = tryb serwerowy; komunikaty i PIN idą wtedy na ekran projekcji (D4)
     private static ProjectionSession? _session;
     private static OperatorHost? _host;         // przypinanie z okna operatora (D11); ustawiany w StartServerAsync
+    private static PilotAdminCommands? _admin;  // ustawienia z okna operatora; ustawiany w StartServerAsync
     private static RemoteControlServer? _server;
     private static string _notice = "";
     private static string _pin = "";
@@ -179,7 +180,8 @@ internal static class Startup
             AddNotice($"Nie ma zestawu o id {setlistId} (last_setlist_id).");
         }
         else AppLog.Write("Linux", $"Zestaw {setlistId} \"{session.LoadedSetlistName}\": {session.SetlistItems.Count} pozycji, {session.Slides.Count} slajdów pierwszej");
-        if (_operator != null) await _operator.AttachAsync(session, db, _host);
+        if (_operator != null)
+            await _operator.AttachAsync(session, db, _host, new SettingsContext(_admin!, PilotPanel, RequestRestart));
         Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
         // Aktualizacja z pendrive'a (6a) i komunikat o powrocie do starej wersji: dopiero po udanym starcie.
@@ -266,6 +268,8 @@ internal static class Startup
                 // Restart = zamknięcie programu kodem 3; pętla cantio-run.sh podniesie go po 2 s (bez Process.Start).
                 Restart       = RequestRestart,
             }, UpdateHost.Task);
+
+        _admin = admin;
 
         // Zapis tokenów: zawsze aktualna lista serwera (FIFO, max 20), zapisy jeden po drugim.
         var saveGate = new SemaphoreSlim(1, 1);
@@ -458,6 +462,7 @@ internal static class Startup
             string? pilot = _server is { IsRunning: true } srv
                 ? $"Pilot: {string.Join(", ", LocalIps().Select(ip => $"{ip}:{srv.Port}"))}   PIN: {_pin}   Połączone: {Connected.Count}" : null;
             _operator.SetStatus(string.Join("\n", lines), pilot, error: _serverFailure != null);
+            _operator.PilotChanged();
             return;
         }
 
@@ -472,6 +477,11 @@ internal static class Startup
         }
         _canvas.SetOverlay(lines.Count == 0 ? null : string.Join("\n", lines));
     }
+
+    /// <summary>Dane dla kolumny PILOT w USTAWIENIACH: te same co w pasku stanu.</summary>
+    private static PilotPanelInfo PilotPanel() => new(
+        _server?.IsRunning == true, LocalIps().Select(ip => $"http://{ip}:{_server?.Port}").ToList(),
+        _pin, Connected.Count, _server?.Tokens.Count ?? 0);
 
     /// <summary>Zdarzenie sieciowe przychodzi z wątku tła, dlatego napis przeliczamy na wątku UI.</summary>
     private static void OnNetworkAddressChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(RefreshOverlay);

@@ -65,6 +65,8 @@ internal static class Program
         }
         // Zawsze jawna ścieżka: CantioDbContext bez niej robi CreateDirectory i podałby SQLite do utworzenia pliku.
         CantioDbContext.DbPathOverride = Path.GetFullPath(db ?? Helpers.AppPaths.DbPath);
+        // Próby na kopii (--db): logi, obrazki i folder wymiany obok niej, nie w prawdziwym profilu.
+        if (db != null) Helpers.AppPaths.RootOverride = Path.GetDirectoryName(CantioDbContext.DbPathOverride);
         MeasurementCopy = db != null && Path.GetFileName(Path.GetDirectoryName(CantioDbContext.DbPathOverride)) == "pomiar";
 
         // D11: blokada PRZED serwerem, kopią i bazą; druga kopia kończy się kodem 11. Uchwyt żyje do końca procesu.

@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 
 namespace Cantio.Linux;
 
@@ -14,6 +17,8 @@ internal sealed partial class OperatorWindow
     /// <summary>Jedna pozycja na zakładkę. Brak wpisu = przycisk zostaje wyszarzony „Wkrótce”.</summary>
     private Dictionary<OperatorTab, Func<Control>> TabFactories => new()
     {
+        [OperatorTab.Settings] = () => new SettingsTab(_settings!, _db!, _s!,
+            new SettingsWindow(Run, Say, (text, yes) => ShowDialog(text, yes, yesPrimary: false), AskScreen, RefreshLitDay)),
         [OperatorTab.About] = () => new AboutTab(),
         [OperatorTab.Support] = () => new SupportTab(),
     };
@@ -27,6 +32,22 @@ internal sealed partial class OperatorWindow
     private void WireTabs()
     {
         foreach (var tab in Enum.GetValues<OperatorTab>()) TabButton(tab).Click += (_, _) => SelectTab(tab);
+        // Kontrolki zakładek nie biorą fokusu, więc klik obok pola tekstowego musi go zabrać sam (LostFocus = zapis pola).
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (TabTextBox() is { } box && !(e.Source is Visual v && (v == box || box.IsVisualAncestorOf(v)))) RootGrid.Focus();
+        }, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>Pole tekstowe zakładki, w którym operator właśnie pisze.</summary>
+    private TextBox? TabTextBox() =>
+        FocusManager?.GetFocusedElement() is TextBox box && _tabs.Values.Any(t => t.IsVisualAncestorOf(box)) ? box : null;
+
+    /// <summary>Oddaje fokus z pola zakładki (to je zapisuje) i zwraca trwający zapis.</summary>
+    private Task SaveTabText()
+    {
+        if (TabTextBox() != null) RootGrid.Focus();
+        return (_tabs.GetValueOrDefault(OperatorTab.Settings) as SettingsTab)?.TextSave ?? Task.CompletedTask;
     }
 
     /// <summary>Po podłączeniu sesji i bazy (fabryki mogą z nich korzystać).</summary>
@@ -38,6 +59,9 @@ internal sealed partial class OperatorWindow
             ToolTip.SetTip(TabButton(tab), null);
         }
     }
+
+    /// <summary>Startup po każdej zmianie PIN-u, portu, sieci i połączeń.</summary>
+    public void PilotChanged() => (_tabs.GetValueOrDefault(OperatorTab.Settings) as SettingsTab)?.ShowPilot();
 
     private void SetTabActive(OperatorTab tab, bool active)
     {

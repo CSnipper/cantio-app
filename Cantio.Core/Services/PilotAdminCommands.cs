@@ -92,6 +92,9 @@ public sealed class PilotAdminCommands
     /// </summary>
     public event Action<PilotChangeSource, PilotChangeKind>? Changed;
 
+    /// <summary>Czy trwa próba ekranu (okno zamyka pytanie, gdy potwierdził telefon albo minął czas).</summary>
+    public bool ScreenTrialPending => _trial.IsScreenPending(DateTime.UtcNow);
+
     /// <summary>Komenda <c>PilotSystemSettings</c> z okna — ta sama ścieżka co z telefonu. Zwraca ack (JSON) albo null (błąd, w logu).</summary>
     public Task<string?> ApplySystemAsync(string rawJson) => RunSystemAsync(null, rawJson);
 
