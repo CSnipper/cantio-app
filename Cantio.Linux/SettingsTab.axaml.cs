@@ -12,7 +12,8 @@ internal sealed record SettingsContext(PilotAdminCommands Admin, DevicesHost Dev
 /// <summary>Czego zakładka potrzebuje od okna operatora (komunikaty, pytania, łapanie wyjątków).</summary>
 internal sealed record SettingsWindow(
     Action<Func<Task>> Run, Action<string, bool> Say, Action<string, Func<Task>> Ask,
-    Action<Func<Task>, Func<Task>, Func<bool>> AskScreen, Action RefreshLitDay, DeviceActions Devices);
+    Action<Func<Task>, Func<Task>, Func<bool>> AskScreen, Action RefreshLitDay, DeviceActions Devices,
+    Func<string, IReadOnlyCollection<string>, bool, Task<string?>> PickFile, Func<Task> ReloadLibrary, Func<Action?> BeginUsbWrite);
 
 /// <summary>
 /// Zapisuje od razu, tymi samymi drogami co Pilot (plan 5c D1a). Wartości czyta z <c>system_settings_data</c>;
@@ -29,6 +30,7 @@ internal sealed partial class SettingsTab : UserControl
     private readonly ProjectionSession _session;
     private readonly SettingsWindow _w;
     private readonly DevicesPanel _devicesPanel;
+    private readonly MaintenancePanel _maintenance;
     private bool _syncing;
     private string _loop = "", _parish = "";   // ostatnio wczytane: pole w edycji ich nie traci
     private int _screen;
@@ -40,6 +42,7 @@ internal sealed partial class SettingsTab : UserControl
         InitializeComponent();
         _c = context; _db = db; _session = session; _w = window;
         Devices.Content = _devicesPanel = new DevicesPanel(window.Devices, window);
+        Maintenance.Content = _maintenance = new MaintenancePanel(context.Admin, db, window);
 
         LoadLast.IsCheckedChanged += (_, _) => Save(() => SystemAsync(PilotSystemSettings.KeyLoadLastSetlist, LoadLast.IsChecked == true));
         ServerMode.IsCheckedChanged += (_, _) => Save(ServerModeChangedAsync);
@@ -69,6 +72,7 @@ internal sealed partial class SettingsTab : UserControl
     {
         var json = await _c.Admin.ApplySystemAsync("""{"type":"get_system_settings"}""");
         if (json == null) { _w.Say("Nie udało się wczytać ustawień (szczegóły w logu).", true); return; }
+        await _maintenance.LoadChoicesAsync();   // kategorie i grupy mogły się zmienić
         var categories = await _db.GetCategoriesAsync();
         var display = _db.GetSettings();
 

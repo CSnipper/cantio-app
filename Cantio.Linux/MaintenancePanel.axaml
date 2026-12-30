@@ -1,0 +1,97 @@
+<!-- Kolumna IMPORT I KOPIE BAZY zakładki USTAWIENIA (W9–W11). Stan operacji przypięty u góry, żeby był widać bez przewijania.
+     Style dziedziczy po SettingsTab. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Cantio.Linux.MaintenancePanel">
+    <UserControl.Styles>
+        <Style Selector="Button.RedBtn">
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="CheckBox TextBlock, Button TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="UniformGrid > Button">
+            <Setter Property="Margin" Value="0,0,8,8"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,*">
+        <StackPanel Margin="20,16,20,0">
+            <TextBlock Classes="title" Text="IMPORT I KOPIE BAZY"/>
+            <ScrollViewer MaxHeight="190" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <TextBlock x:Name="Status" AutomationProperties.AutomationId="MaintStatus" IsVisible="False" FontSize="16"/>
+                    <TextBlock x:Name="Errors" AutomationProperties.AutomationId="MaintErrors" IsVisible="False" Classes="hint"/>
+                </StackPanel>
+            </ScrollViewer>
+            <ProgressBar x:Name="Progress" AutomationProperties.AutomationId="MaintProgress" Maximum="100" IsVisible="False" Margin="0,6,0,0"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Body" Margin="20,8,20,16">
+                <TextBlock Classes="label" Text="Kopia bazy (trafia do folderu wymiany i na pendrive)"/>
+                <UniformGrid Columns="2">
+                    <Button x:Name="Backup" AutomationProperties.AutomationId="MaintBackup" Classes="OutlineBtn" Content="Backup bazy"/>
+                    <Button x:Name="Export" AutomationProperties.AutomationId="MaintExport" Classes="OutlineBtn" Content="Eksportuj ZIP"/>
+                </UniformGrid>
+                <TextBlock Classes="hint" Text="W kopii jest też PIN, dostęp sparowanych telefonów i hasła urządzeń. Nie dawaj jej obcym."/>
+                <StackPanel x:Name="UsbList" Spacing="8"/>
+
+                <TextBlock Classes="label" Text="Odtworzenie (przed zmianą powstaje kopia)"/>
+                <UniformGrid Columns="2">
+                    <Button x:Name="Restore" AutomationProperties.AutomationId="MaintRestore" Classes="OutlineBtn" Content="Przywróć bazę"/>
+                    <Button x:Name="ImportZip" AutomationProperties.AutomationId="MaintImportZip" Classes="OutlineBtn" Content="Importuj ZIP"/>
+                </UniformGrid>
+                <StackPanel x:Name="Pending" IsVisible="False" Spacing="8" Margin="0,0,0,8">
+                    <TextBlock x:Name="PendingText" AutomationProperties.AutomationId="MaintPendingText"/>
+                    <Button x:Name="PendingRun" AutomationProperties.AutomationId="MaintPendingRun" Classes="RedBtn" Content="Zastąp bazę tym plikiem…"/>
+                    <Button x:Name="PendingCancel" AutomationProperties.AutomationId="MaintPendingCancel" Classes="OutlineBtn" Content="Anuluj"/>
+                </StackPanel>
+                <Button x:Name="Clear" AutomationProperties.AutomationId="MaintClear" Classes="RedBtn" Content="Wyczyść bazę"/>
+
+                <Border Classes="sep"/>
+                <TextBlock Classes="title" Text="IMPORT PIEŚNI"/>
+                <WrapPanel>
+                    <RadioButton x:Name="FmtSqlite" AutomationProperties.AutomationId="MaintFmtSqlite" GroupName="fmt" Content="OpenLP (sqlite)" IsChecked="True" Margin="0,0,16,0"/>
+                    <RadioButton x:Name="FmtXml" AutomationProperties.AutomationId="MaintFmtXml" GroupName="fmt" Content="OpenLP (xml)" Margin="0,0,16,0"/>
+                    <RadioButton x:Name="FmtSong" AutomationProperties.AutomationId="MaintFmtSong" GroupName="fmt" Content="OpenSong (plik)" Margin="0,0,16,0"/>
+                    <RadioButton x:Name="FmtFolder" AutomationProperties.AutomationId="MaintFmtFolder" GroupName="fmt" Content="OpenSong (folder)"/>
+                </WrapPanel>
+                <CheckBox x:Name="Categories" AutomationProperties.AutomationId="MaintCategories" IsChecked="True">
+                    <TextBlock Text="Importuj kategorie (tworzy brakujące)"/>
+                </CheckBox>
+                <WrapPanel x:Name="CategorySource">
+                    <RadioButton x:Name="SourceBooks" AutomationProperties.AutomationId="MaintSourceBooks" GroupName="src" Content="Ze śpiewników (song__books)" IsChecked="True" Margin="0,0,16,0"/>
+                    <RadioButton x:Name="SourceTopics" AutomationProperties.AutomationId="MaintSourceTopics" GroupName="src" Content="Z tematów (topics)"/>
+                </WrapPanel>
+                <CheckBox x:Name="Overwrite" AutomationProperties.AutomationId="MaintOverwrite">
+                    <TextBlock Text="Nadpisuj istniejące pieśni"/>
+                </CheckBox>
+                <TextBlock Classes="label" Text="Kategoria domyślna (dla pieśni bez kategorii w pliku)"/>
+                <ComboBox x:Name="Fallback" AutomationProperties.AutomationId="MaintFallback" Classes="DarkCombo"/>
+                <Button x:Name="PickSongs" AutomationProperties.AutomationId="MaintPickSongs" Classes="OutlineBtn" Content="Wybierz plik lub folder…" Margin="0,8,0,0"/>
+
+                <TextBlock Classes="label" Text="Zestawy OpenLP (.osz) — grupa zestawów"/>
+                <ComboBox x:Name="OszGroup" AutomationProperties.AutomationId="MaintOszGroup" Classes="DarkCombo"/>
+                <Button x:Name="PickOsz" AutomationProperties.AutomationId="MaintPickOsz" Classes="OutlineBtn" Content="Wybierz plik OSZ…" Margin="0,8,0,0"/>
+
+                <StackPanel x:Name="Preview" IsVisible="False" Spacing="8" Margin="0,8,0,0">
+                    <TextBlock x:Name="PreviewText" AutomationProperties.AutomationId="MaintPreviewText"/>
+                    <Button x:Name="ImportRun" AutomationProperties.AutomationId="MaintImportRun" Classes="OutlineBtn active" Content="IMPORTUJ"/>
+                </StackPanel>
+                <Button x:Name="Psalms" AutomationProperties.AutomationId="MaintPsalms" Classes="OutlineBtn" Content="Importuj psalmy" Margin="0,8,0,0"/>
+
+                <Border Classes="sep"/>
+                <TextBlock Classes="title" Text="ZESTAWY NA ROK LITURGICZNY"/>
+                <TextBlock Classes="hint" Text="Zakłada puste zestawy, które potem przypina „Przypnij tydzień”. Istniejących nie zmienia. Najpierw wybierz diecezję."/>
+                <CheckBox x:Name="Weekdays" AutomationProperties.AutomationId="MaintWeekdays">
+                    <TextBlock Text="także dni powszednie i wspomnienia"/>
+                </CheckBox>
+                <Button x:Name="YearSets" AutomationProperties.AutomationId="MaintYearSets" Classes="OutlineBtn" Content="UTWÓRZ"/>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

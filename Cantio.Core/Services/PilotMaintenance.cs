@@ -95,6 +95,8 @@ public static class PilotMaintenance
     public const string MessageFileNotFound    = "file_not_found";
     /// <summary>Plik podany do przywrócenia NIE JEST bazą SQLite — działająca baza NIE została tknięta.</summary>
     public const string MessageNotADatabase    = "not_a_database";
+    /// <summary>Baza do przywrócenia pochodzi z nowszego Cantio — po podmianie program by nie wstał.</summary>
+    public const string MessageDatabaseTooNew  = "database_too_new";
     /// <summary>Archiwum zawiera wpis wychodzący poza katalog danych („zip slip") — ODRZUCONE w całości.</summary>
     public const string MessageUnsafeEntry     = "zip_entry_outside_target";
     /// <summary>Kategoria zastępcza o podanej nazwie nie istnieje (nie zgadujemy, do której trafią pieśni).</summary>
@@ -536,7 +538,7 @@ public static class PilotMaintenance
             runner.Finish(taskId);
         }
 
-        if (failure != null) AppLog.Write("Maintenance", $"{op}: {failure}");
+        if (failure != null) AppLog.Write("Maintenance", $"{op}: {WithoutFolder(failure, request.FilePath)}");
 
         // RESTART NA SAMYM KOŃCU, już PO komunikacie terminalnym i po zwolnieniu blokady.
         // Odwrotna kolejność znaczy, że tablet nigdy się nie dowie, czy operacja się udała —
@@ -570,24 +572,19 @@ public static class PilotMaintenance
         {
             if (!File.Exists(request.FilePath!)) return (MessageFileNotFound, null);
 
-            if (request.Op == OpRestoreDb && !MaintenanceOps.LooksLikeSqliteDatabase(request.FilePath!))
-                return (MessageNotADatabase, null);
-
-            if (request.Op == OpImportZip)
+            // Sprawdzenie pliku PRZED kopią zapasową: pomyłka ani archiwum-pułapka nie kosztują nawet kopii bazy.
+            // ImportZip sprawdza drugi raz (jest jedynym strażnikiem dla przycisku w oknie).
+            try
             {
-                // Sprawdzenie „zip slipa" PRZED kopią zapasową i przed rozpakowaniem czegokolwiek.
-                // Samo rozpakowanie robi tę kontrolę drugi raz (jest jedynym strażnikiem dla
-                // przycisku w oknie) — tu chodzi o to, żeby archiwum-pułapka nie kosztowało nawet
-                // kopii bazy.
-                try
-                {
-                    using var zip = System.IO.Compression.ZipFile.OpenRead(request.FilePath!);
-                    foreach (var entry in zip.Entries)
-                        if (MaintenanceOps.SafeExtractPath(Helpers.AppPaths.Root, entry.FullName) is null)
-                            return (MessageUnsafeEntry, null);
-                }
-                catch (Exception ex) { return (Describe(ex), null); }
+                var check = request.Op == OpRestoreDb
+                    ? MaintenanceOps.CheckDatabase(request.FilePath!)
+                    : MaintenanceOps.CheckArchive(request.FilePath!);
+                if (check.Problem != null) return (check.Problem, null);
             }
+            catch (MaintenanceOps.NotADatabaseEntryException) { return (MessageNotADatabase, null); }
+            catch (MaintenanceOps.ZipRefusedException ex) { return (ex.EntryName, null); }
+            catch (MaintenanceOps.UnsafeZipEntryException) { return (MessageUnsafeEntry, null); }
+            catch (Exception ex) { return (Describe(ex), null); }
         }
 
         // ── 2. Automatyczna kopia zapasowa ──
@@ -611,20 +608,21 @@ public static class PilotMaintenance
         return (null, backupName);
     }
 
-    /// <summary>Krótki opis błędu dla tabletu — typ wyjątku niesie sens, gdy komunikat jest po angielsku.</summary>
     /// <summary>Do telefonów idzie sama nazwa pliku: okno może wskazać dowolny katalog komputera.</summary>
     private static string WithoutFolder(string text, string? path) =>
         string.IsNullOrEmpty(path) ? text : text.Replace(path, Path.GetFileName(path));
 
+    /// <summary>Krótki opis błędu dla tabletu — typ wyjątku niesie sens, gdy komunikat jest po angielsku.</summary>
     private static string Describe(Exception ex) =>
         string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : $"{ex.GetType().Name}: {ex.Message}";
 
     /// <summary>
     /// Wysyłka, która NIE MOŻE przewrócić operacji: zerwane łącze w trakcie kopiowania bazy
-    /// jest normalne (tablet uśpiono), a wyjątek stąd zjadłby komunikat terminalny.
+    /// jest normalne (tablet uśpiono), a wyjątek stąd zjadłby komunikat terminalny. Limit czasu: telefon,
+    /// który przestał odbierać, nie może trzymać blokady operacji (i zamykania programu) bez końca.
     /// </summary>
     private static async Task SafeSendAsync(Func<string, Task> broadcast, string json)
     {
-        try { await broadcast(json); } catch { }
+        try { await broadcast(json).WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
     }
 }

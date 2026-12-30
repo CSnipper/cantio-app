@@ -64,7 +64,7 @@ public sealed class PilotAdminCommands
             {
                 var result = PilotMaintenance.Handle(_runner, db, raw);
                 // Work musi wystartować zawsze — zwalnia blokadę „busy", nawet gdy tablet zniknął przed ack.
-                try { if (result.Response != null) await server.SendToClientAsync(ws, result.Response); }
+                try { if (result.Response != null) await server.SendToClientAsync(ws, result.Response).WaitAsync(TimeSpan.FromSeconds(5)); }
                 finally { if (result.Work != null) _ = result.Work(json => server.BroadcastJsonAsync(json)); }
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda konserwacji: {ex.Message}"); }
@@ -110,6 +110,17 @@ public sealed class PilotAdminCommands
     /// <summary>Konserwacja z okna: ta sama blokada „jedna naraz" co komendy telefonu; telefony widzą postęp.</summary>
     public Task<PilotMaintenance.LocalResult> RunMaintenanceAsync(PilotMaintenance.LocalRequest request, Action<int>? progress = null) =>
         PilotMaintenance.RunLocalAsync(_runner, _db, request, progress, json => _server.BroadcastJsonAsync(json));
+
+    /// <summary>true = trwa operacja na bazie (z okna albo z telefonu) — programu nie wolno wtedy urwać.</summary>
+    public bool MaintenanceBusy => _runner.IsBusy;
+
+    /// <summary>Ta sama blokada dla operacji okna spoza konserwacji (zestawy na rok, zapis na pendrive). null = zajęte.</summary>
+    public IDisposable? TryHoldMaintenance() => _runner.TryStart(out var id) ? new Hold(_runner, id) : null;
+
+    private sealed class Hold(PilotMaintenance.Runner runner, string id) : IDisposable
+    {
+        public void Dispose() => runner.Finish(id);
+    }
 
     private static PilotChangeSource SourceOf(WebSocket? ws) => ws == null ? PilotChangeSource.Window : PilotChangeSource.Phone;
 

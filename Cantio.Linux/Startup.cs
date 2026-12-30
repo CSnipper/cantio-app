@@ -79,6 +79,13 @@ internal static class Startup
         }
     }
 
+    /// <summary>Po zamknięciu okien: operacja na bazie (także zlecona z telefonu) kończy się, zanim proces zniknie.</summary>
+    public static void WaitForMaintenance()
+    {
+        var until = DateTime.UtcNow.AddMinutes(5);
+        while (_admin?.MaintenanceBusy == true && DateTime.UtcNow < until) Thread.Sleep(100);
+    }
+
     private static async Task BootAsync(Window window, ProjectionCanvas canvas)
     {
         var dbPath = AppPaths.DbPath;
@@ -98,13 +105,15 @@ internal static class Startup
         }
         if (new FileInfo(dbPath).Length == 0) { Fail($"Plik bazy jest pusty: {dbPath}"); return; }
 
+        WorkCopy.Clean();   // kopia robocza po przerwanym przywracaniu albo imporcie
+
         // D5: kopia przy każdym starcie, przed migracjami; nieudana nie blokuje startu.
         if (DbBackup.CreateAtStart(dbPath) == null)
             AddNotice("Nie udało się zrobić kopii bazy przy starcie (szczegóły w logu).");
 
         // Przywracanie bazy z Pilota jest odroczone (restart kodem 3): podmiana PO kopii startowej (zabezpiecza stan sprzed), PRZED otwarciem bazy.
         var restored = MaintenanceOps.ApplyPendingRestore(dbPath);
-        if (restored != null) AddNotice(restored == "ok" ? "Baza przywrócona z kopii (zlecenie z Pilota)." : restored);
+        if (restored != null) AddNotice(restored == "ok" ? "Baza zastąpiona (przywrócenie z kopii albo import ZIP)." : restored);
 
         List<string> applied, known, pending;
         await using (var ctx = new CantioDbContext())
@@ -186,7 +195,9 @@ internal static class Startup
         Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
         // Aktualizacja z pendrive'a (6a) i komunikat o powrocie do starej wersji: dopiero po udanym starcie.
-        UpdateHost.TrySetResult(UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window));
+        var updater = UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window);
+        if (_operator != null) _operator.Updater = updater;
+        UpdateHost.TrySetResult(updater);
         if (Perf.Auto)
         {
             if (!Program.MeasurementCopy) AppLog.Write("Perf", "CANTIO_PERF=auto pominięte – tylko na kopii w katalogu pomiar (--db <katalog>/pomiar/cantio.db).");

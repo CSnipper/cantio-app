@@ -1,5 +1,5 @@
 <!-- Zakładka USTAWIENIA (wzór: Cantio/MainWindow.xaml PaneTemplate + Views/RemoteControlTab.xaml):
-     OGÓLNE, LITURGIA, EKRAN | PILOT | import i kopie (krok 7). -->
+     OGÓLNE, LITURGIA, EKRAN | PILOT | import i kopie (MaintenancePanel). -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Cantio.Linux.SettingsTab"
@@ -117,11 +117,6 @@
             </ScrollViewer>
         </Border>
 
-        <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="20,16">
-                <TextBlock Classes="title" Text="IMPORT I KOPIE BAZY"/>
-                <TextBlock Classes="hint" Text="Import pieśni i kopie bazy będą tu wkrótce."/>
-            </StackPanel>
-        </ScrollViewer>
+        <ContentControl Grid.Column="2" x:Name="Maintenance"/>
     </Grid>
 </UserControl>

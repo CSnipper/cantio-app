@@ -232,7 +232,10 @@
     <sys:String x:Key="Msg.RestoreDbConfirm">¿Reemplazar la base de datos actual con el archivo seleccionado? La aplicación se reiniciará.</sys:String>
     <sys:String x:Key="Msg.ImportZipConfirm">¿Reemplazar base de datos e imágenes con datos del ZIP? La aplicación se reiniciará.</sys:String>
     <sys:String x:Key="Msg.RestoreDbNotDatabase">El archivo seleccionado no es una base de datos de Cantio. No se ha cambiado nada.</sys:String>
-    <sys:String x:Key="Msg.ImportZipUnsafeEntry">El archivo comprimido contiene una entrada que apunta fuera de la carpeta de datos de la aplicación. La importación se rechazó por completo: no se ha cambiado nada.</sys:String>
+    <sys:String x:Key="Msg.ImportZipUnsafeEntry">El archivo comprimido contiene algo más que la base de datos y las imágenes de Cantio. La importación se rechazó por completo: no se ha cambiado nada.</sys:String>
+    <sys:String x:Key="Msg.ImportZipRefused.zip_too_large">El archivo descomprimido es demasiado grande. No se ha cambiado nada.</sys:String>
+    <sys:String x:Key="Msg.ImportZipRefused.zip_no_space">No hay suficiente espacio en el disco. No se ha cambiado nada.</sys:String>
+    <sys:String x:Key="Msg.ImportZipRefused.database_too_new">La base de datos del archivo procede de una versión más reciente de Cantio. Actualiza primero el programa. No se ha cambiado nada.</sys:String>
     <sys:String x:Key="Msg.ImportZipNotADatabase">El archivo cantio.db incluido en el archivo comprimido no es una base de datos de Cantio. La importación se detuvo y no se ha cambiado nada.</sys:String>
     <sys:String x:Key="About.InstallUpdate">Instalar actualización</sys:String>
     <sys:String x:Key="About.Downloading">Descargando...</sys:String>

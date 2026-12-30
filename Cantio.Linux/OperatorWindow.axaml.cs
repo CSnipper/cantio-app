@@ -124,6 +124,12 @@ internal sealed partial class OperatorWindow : Window
         // X, Alt+F4: otwarta notatka, pole tekstowe zakładki i trwający zapis dokończone PRZED zamknięciem (Closing anulowane, potem Close() ponownie)
         Closing += (_, e) =>
         {
+            if (_settings?.Admin.MaintenanceBusy == true && e.CloseReason == WindowCloseReason.WindowClosing)
+            {
+                e.Cancel = true;
+                Say(BusyOnClose, true);
+                return;
+            }
             var tabText = SaveTabText();
             if (_ov != Ov.Note && _noteSave.IsCompleted && tabText.IsCompleted) return;
             // zamknięcie systemowe (Shutdown z kodem restartu/stopu, SIGTERM) nie może być wstrzymane ani zmienić kodu wyjścia: zapis tylko „na ile zdąży”
@@ -210,12 +216,7 @@ internal sealed partial class OperatorWindow : Window
         session.SetlistStateChanged += Sync;
         session.SlideStateChanged += Sync;
         session.ProjectionChanged += Sync;
-        var cats = new List<CatItem>();
-        foreach (var c in await db.GetCategoriesAsync()) cats.Add(new CatItem(c.Id, c.DisplayName));
-        if (await db.CountUncategorizedSongsAsync() > 0) cats.Add(new CatItem(0, "Bez kategorii"));
-        _syncing = true;
-        try { Categories.ItemsSource = cats; Categories.SelectedIndex = cats.Count > 0 ? 0 : -1; }
-        finally { _syncing = false; }
+        await ReloadCategoriesAsync();
         await ReloadPinnedAsync();
         RefreshLitDay();
         SetNoteUnread((await OperatorNote.LoadAsync(db)).Unread);
@@ -224,6 +225,39 @@ internal sealed partial class OperatorWindow : Window
         Sync();
         await SearchAsync();
     }
+
+    private async Task ReloadCategoriesAsync()
+    {
+        var selected = (Categories.SelectedItem as CatItem)?.Id;
+        var cats = new List<CatItem>();
+        foreach (var c in await _db!.GetCategoriesAsync()) cats.Add(new CatItem(c.Id, c.DisplayName));
+        if (await _db.CountUncategorizedSongsAsync() > 0) cats.Add(new CatItem(0, "Bez kategorii"));
+        _syncing = true;
+        try
+        {
+            Categories.ItemsSource = cats;
+            Categories.SelectedIndex = cats.Count > 0 ? Math.Max(0, cats.FindIndex(c => c.Id == selected)) : -1;
+            SongsCategory.Text = (Categories.SelectedItem as CatItem)?.Text ?? "";
+        }
+        finally { _syncing = false; }
+    }
+
+    /// <summary>Po imporcie i zestawach na rok: listy od nowa. Sesji projekcji nie dotyka.</summary>
+    private async Task ReloadLibraryAsync()
+    {
+        await ReloadCategoriesAsync();
+        await ReloadPinnedAsync();
+        await SearchAsync();
+    }
+
+    /// <summary>Aktualizacje z pendrive'a (ustawia Startup); null = nie ma czego pilnować.</summary>
+    public UsbUpdater? Updater { get; set; }
+
+    /// <returns>Zwolnienie nośnika po zapisie albo null, gdy trwa lub czeka aktualizacja.</returns>
+    private Action? BeginUsbWrite() =>
+        Updater == null ? () => { } : Updater.TryBeginWrite() ? Updater.EndWrite : null;
+
+    private const string BusyOnClose = "Trwa operacja na bazie. Zamknij program po jej zakończeniu.";
 
     /// <summary>Kafelki TYDZIEŃ / STAŁE (z obchodem) i PRZYPNIJ/ODEPNIJ; woła Startup po każdej zmianie przypięć.</summary>
     public async Task ReloadPinnedAsync()
@@ -541,6 +575,9 @@ internal sealed partial class OperatorWindow : Window
     public void Stop() => Run(async () =>
     {
         // Wyjście także po błędzie zapisu: inaczej aktualizacja zostałaby z `oczekuje` i działającym programem.
+        // Czekamy, nie odmawiamy: tędy wychodzi też instalacja aktualizacji.
+        if (_settings?.Admin.MaintenanceBusy == true) Say("Zamknę program po zakończeniu operacji na bazie.", true);
+        while (_settings?.Admin.MaintenanceBusy == true) await Task.Delay(200);
         try { CloseOverlay(); await TextSavedAsync(); }
         finally { Exit(Startup.StopExitCode); }
     });

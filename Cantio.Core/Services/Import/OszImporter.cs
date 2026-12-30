@@ -61,16 +61,24 @@ public class OszImporter
         return result;
     }
 
-    private async Task ImportSingleOszAsync(string oszPath, string setlistName)
+    /// <summary>Podgląd przed importem: ile pieśni jest w zestawie. Rzuca dla pliku, który nie jest zestawem.</summary>
+    public static async Task<int> CountSongsAsync(string oszPath) => (await ReadItemsAsync(oszPath)).Count;
+
+    private static async Task<List<OsjServiceItem>> ReadItemsAsync(string oszPath)
     {
         using var archive = ZipFile.OpenRead(oszPath);
         var entry = archive.GetEntry("service_data.osj")
             ?? archive.Entries.FirstOrDefault(e => e.Name.EndsWith(".osj"))
             ?? throw new Exception("Brak pliku .osj w archiwum");
+        if (entry.Length > 50 << 20) throw new InvalidDataException("Plik .osj w archiwum jest za duży");
 
         using var stream = entry.Open();
-        var json = await new StreamReader(stream).ReadToEndAsync();
-        var parsedItems = ParseOsj(json);
+        return ParseOsj(await new StreamReader(stream).ReadToEndAsync());
+    }
+
+    private async Task ImportSingleOszAsync(string oszPath, string setlistName)
+    {
+        var parsedItems = await ReadItemsAsync(oszPath);
 
         var setlist = new Setlist
         {

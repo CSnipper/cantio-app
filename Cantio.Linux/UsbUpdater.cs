@@ -33,6 +33,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
     private (Version Version, string Device)? _staged;   // rozpakowana, czeka na wyjście programu
     private bool _exiting;
     private bool _pilotLease;   // trwa wysyłka/instalacja z Pilota - pendrive czeka
+    private bool _writeLease;   // trwa zapis kopii bazy na pendrive - aktualizacje czekają
     private PilotUpdateResult? _lastResult;   // z bieżącego uruchomienia, dla update_info
 
     private Process? _monitor;
@@ -109,6 +110,19 @@ internal sealed class UsbUpdater : IPilotUpdateHost
         DispatcherTimer.RunOnce(() => { if (_canvas.Notice == text) _canvas.SetNotice(null); }, TimeSpan.FromSeconds(10));
     }
 
+    /// <summary>Zapis kopii na pendrive z okna (wątek UI). false = aktualizacja trwa albo czeka.</summary>
+    public bool TryBeginWrite()
+    {
+        if (_installing != null || _staged != null || _exiting || _pilotLease || _writeLease || OfferWaiting) return false;
+        return _writeLease = true;
+    }
+
+    public void EndWrite()
+    {
+        _writeLease = false;
+        _changed.Set();
+    }
+
     // ─── nośniki (wątek w tle) ────────────────────────────────────────────────
 
     private void StartWatching()
@@ -148,6 +162,8 @@ internal sealed class UsbUpdater : IPilotUpdateHost
     private void Scan()
     {
         List<(string Device, string? MountPoint)>? parts;
+        var packages = new List<UsbPackage>();
+        var unsigned = new List<(string Device, string Name)>();
         lock (UsbDrives.Gate)
         {
             parts = UsbDrives.Partitions();
@@ -158,16 +174,14 @@ internal sealed class UsbUpdater : IPilotUpdateHost
                 if (mountPoint == null && _mountTried.Add(device))
                     mounted |= UsbDrives.MountReadOnly(device);
             if (mounted) parts = UsbDrives.Partitions() ?? parts;
-        }
-
-        var packages = new List<UsbPackage>();
-        var unsigned = new List<(string Device, string Name)>();
-        foreach (var (device, mountPoint) in parts)
-        {
-            if (mountPoint == null) continue;
-            var names = new List<string>();
-            if (UpdateMarkers.FindPackage(device, mountPoint, names) is { } package) packages.Add(package);
-            unsigned.AddRange(names.Select(n => (device, n)));
+            // Pod tą samą blokadą: zapis kopii odmontowuje nośnik, a "brak paczki" z tej chwili nie może dotrzeć do OnScan.
+            foreach (var (device, mountPoint) in parts)
+            {
+                if (mountPoint == null) continue;
+                var names = new List<string>();
+                if (UpdateMarkers.FindPackage(device, mountPoint, names) is { } package) packages.Add(package);
+                unsigned.AddRange(names.Select(n => (device, n)));
+            }
         }
         var present = parts.Select(p => p.Device).ToList();
         bool allMounted = parts.All(p => p.MountPoint != null);
@@ -189,7 +203,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
 
     private void OnScan(List<string> present, List<UsbPackage> packages, List<(string Device, string Name)> unsigned, bool allMounted)
     {
-        if (_pilotLease) return;   // pendrive czeka; Release przejrzy nośniki od nowa
+        if (_pilotLease || _writeLease) return;   // pendrive czeka; Release / EndWrite przejrzy nośniki od nowa
         _unsignedShown.IntersectWith(present);
         if (_installing != null)
         {
@@ -243,7 +257,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
 
     private void TryAsk()
     {
-        if (_pilotLease || !_askPending || _op == null || _op.IsOverlayOpen || _offer is not { } offer) return;
+        if (_pilotLease || _writeLease || !_askPending || _op == null || _op.IsOverlayOpen || _offer is not { } offer) return;
         _askPending = false;
         _op.AskUpdate($"Jest nowa wersja {offer.Version} — zainstalować?", () => Install(offer));
     }
@@ -278,7 +292,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
 
     private async void Install(UsbPackage package)
     {
-        if (_installing != null || _staged != null || _pilotLease) return;
+        if (_installing != null || _staged != null || _pilotLease || _writeLease) return;
         try
         {
             _offer = null;
@@ -357,7 +371,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
     public PilotUpdateInfo Info() => Dispatcher.UIThread.Invoke(() => new PilotUpdateInfo(PilotStatus.AppVersion(),
         UpdateMarkers.LoopSupportsUpdates(_appDir), _markers.ReadRejected(), Busy, _lastResult));
 
-    private bool Busy => _installing != null || _staged != null || _exiting || OfferWaiting || _pilotLease || (_op?.IsOverlayOpen ?? false);
+    private bool Busy => _installing != null || _staged != null || _exiting || OfferWaiting || _pilotLease || _writeLease || (_op?.IsOverlayOpen ?? false);
 
     public string? CanStart(Version version) => Dispatcher.UIThread.Invoke(() =>
     {

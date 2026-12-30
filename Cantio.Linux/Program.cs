@@ -135,6 +135,8 @@ internal static class Program
             ctx.Cancel = true;
             Dispatcher.UIThread.Post(() => desktop.Shutdown(0));
         });
-        return builder.StartWithClassicDesktopLifetime(args);
+        var code = builder.StartWithClassicDesktopLifetime(args);
+        Startup.WaitForMaintenance();
+        return code;
     }
 }

@@ -48,6 +48,25 @@ internal static class UsbDrives
         }
     }
 
+    /// <summary>Czynności dla <see cref="UsbCopy"/> na jednym nośniku; całe kopiowanie pod <see cref="Gate"/>.</summary>
+    public static UsbIo CopyIo(string device)
+    {
+        string? MountPoint() => Partitions()?.FirstOrDefault(p => p.Device == device).MountPoint;
+        return new UsbIo(
+            State: () =>
+            {
+                var parts = Partitions();
+                if (parts == null || !parts.Any(p => p.Device == device)) return new(false, null, false);
+                var mountPoint = parts.First(p => p.Device == device).MountPoint;
+                // Sami montujemy tylko do odczytu, więc "rw" to czyjeś otwarcie - nie ruszamy. Brak odpowiedzi = też nie.
+                var options = mountPoint == null ? null : Run(5, "findmnt", "-n", "-o", "OPTIONS", "-M", mountPoint);
+                return new(true, mountPoint, options?.Trim().Split(',').Contains("ro") == true);
+            },
+            Unmount: () => Run(60, "udisksctl", "unmount", "-b", device, "--no-user-interaction") != null,   // opróżnianie bufora bywa długie
+            Mount: readOnly => Run(20, "udisksctl", "mount", "-b", device, "-o", readOnly ? "ro" : "rw", "--no-user-interaction") != null
+                ? MountPoint() : null);
+    }
+
     public static ProcessStartInfo Command(string file, params string[] args)
     {
         var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
