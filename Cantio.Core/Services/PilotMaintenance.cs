@@ -521,6 +521,8 @@ public static class PilotMaintenance
             }
 
             if (failure != null) restart = false;   // nic nie zniszczono — nie ma po co restartować
+            // Zwolnienie PRZED komunikatem: telefon po „gotowe" może od razu zlecić następną operację. Przed restartem dopiero po komunikacie.
+            if (!restart) runner.Finish(taskId);
 
             await SafeSendAsync(broadcast, failure is null
                 ? BuildProgressJson(taskId, op, StateDone, 100, result: result)
@@ -531,6 +533,7 @@ public static class PilotMaintenance
             // ZAWSZE komunikat terminalny — cisza po acku zawiesza tablet (zob. opis klasy).
             restart = false;
             failure = Describe(ex);
+            runner.Finish(taskId);
             await SafeSendAsync(broadcast, BuildProgressJson(taskId, op, StateFailed, 0, WithoutFolder(failure, request.FilePath)));
         }
         finally

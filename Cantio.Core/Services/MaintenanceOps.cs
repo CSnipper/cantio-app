@@ -286,6 +286,9 @@ public static class MaintenanceOps
         try
         {
             if (!LooksLikeSqliteDatabase(pending)) { File.Delete(pending); return "Oczekujące przywrócenie bazy odrzucone: plik nie jest bazą SQLite."; }
+            // Nieudane nie blokuje: dostęp z chwili przywracania jest już w pliku.
+            try { BaseIdentity.AdoptAccess(pending, dbPath); }
+            catch (Exception ex) { AppLog.Write("BaseIdentity", $"Dostęp telefonów przed podmianą: {ex.GetType().Name}"); }
             DeleteJournals(dbPath);
             File.Move(pending, dbPath, overwrite: true);
             return "ok";
@@ -466,6 +469,7 @@ public static class MaintenanceOps
 
             if (db.Entry != null)
             {
+                BaseIdentity.AdoptAccess(dbTmp, AppPaths.DbPath);   // rozpakowanie obrazków trwa, telefon mógł zostać odpięty
                 if (DeferRestore) File.Move(dbTmp, PendingRestorePath(), overwrite: true);
                 else
                 {

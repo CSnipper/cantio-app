@@ -229,8 +229,8 @@
     <sys:String x:Key="Settings.ExportZip">Export ZIP</sys:String>
     <sys:String x:Key="Settings.ImportZip">Import ZIP</sys:String>
     <sys:String x:Key="Msg.ClearDbConfirm">Delete all songs, verses and setlists? Settings will be kept. The app will restart.</sys:String>
-    <sys:String x:Key="Msg.RestoreDbConfirm">Replace the current database with the selected file? The app will restart.</sys:String>
-    <sys:String x:Key="Msg.ImportZipConfirm">Replace database and images with data from ZIP? The app will restart.</sys:String>
+    <sys:String x:Key="Msg.RestoreDbConfirm">Replace the current database with the selected file? The app will restart. The PIN and paired phones will stay as they are now.</sys:String>
+    <sys:String x:Key="Msg.ImportZipConfirm">Replace database and images with data from ZIP? The app will restart. The PIN and paired phones will stay as they are now.</sys:String>
     <sys:String x:Key="Msg.RestoreDbNotDatabase">The selected file is not a Cantio database. Nothing was changed.</sys:String>
     <sys:String x:Key="Msg.ImportZipUnsafeEntry">The archive contains something other than the Cantio database and images. The import was rejected entirely — nothing was changed.</sys:String>
     <sys:String x:Key="Msg.ImportZipRefused.zip_too_large">The unpacked archive is too large. Nothing was changed.</sys:String>

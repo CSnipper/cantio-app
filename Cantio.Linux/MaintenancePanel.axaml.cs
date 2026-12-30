@@ -229,7 +229,7 @@ internal sealed partial class MaintenancePanel : UserControl
         {
             var now = await Task.Run(() => MaintenanceOps.CheckDatabase(AppPaths.DbPath));
             _w.Ask($"W bazie jest teraz {Counts(now)}.\nZastąpi je plik {name} z {date} ({Counts(check)})" +
-                   (zip ? " razem z obrazkami" : "") + ". Nazwa i tożsamość parafii zostają.\n\n" +
+                   (zip ? " razem z obrazkami" : "") + ". Nazwa parafii, PIN i sparowane telefony zostają takie jak teraz.\n\n" +
                    $"Wcześniej powstanie kopia obecnej bazy w folderze wymiany:\n{Folder}\n\nCantio uruchomi się ponownie. Zastąpić?",
                 () => Then(zip ? "Import ZIP" : "Przywracanie bazy", () => DestroyAsync(op, work)));
         });

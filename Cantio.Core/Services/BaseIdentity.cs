@@ -16,6 +16,12 @@ public static class BaseIdentity
     public const string KeyParishName = "parish_name";
     public const int MaxParishNameLength = 60;
 
+    /// <summary>
+    /// Dostęp telefonów należy do komputera, nie do kopii (decyzja właściciela 2026-12-31): stara kopia nie może
+    /// przywrócić odpiętego telefonu, poprzedniego PIN-u ani wyłączyć pytania o PIN.
+    /// </summary>
+    private static readonly string[] AccessKeys = ["pilot_pin", "pilot_tokens", "pilot_require_pin"];
+
     public static string NewId() => Guid.NewGuid().ToString();
 
     /// <summary>Przy każdym starcie: brakujące identyfikatory dopisywane raz.</summary>
@@ -44,27 +50,57 @@ public static class BaseIdentity
         : JsonSerializer.Serialize(new { type = "base_info", baseId = info.BaseId });
 
     /// <summary>
-    /// Ustala tożsamość bazy, która zaraz zastąpi bieżącą. <paramref name="incomingPath"/> to nasza
+    /// Ustala tożsamość i dostęp telefonów bazy, która zaraz zastąpi bieżącą. <paramref name="incomingPath"/> to nasza
     /// kopia robocza, nigdy plik użytkownika.
     /// </summary>
     public static void Adopt(string incomingPath, string currentPath)
     {
-        var current = new Dictionary<string, string>();
-        // Uszkodzona bieżąca baza nie może blokować przywrócenia dobrej kopii. Inny błąd (blokada, dysk) przerywa:
-        // bez znanej tożsamości komputer przejąłby cudzą.
-        if (File.Exists(currentPath))
-        {
-            try
-            {
-                current = ReadCurrent(currentPath, incomingPath + ".cur") ?? current;
-            }
-            catch (SqliteException ex) when (ex.SqliteErrorCode is 11 or 26) { AppLog.Write("BaseIdentity", $"Bieżąca baza nieczytelna: {ex.Message}"); }
-        }
-
+        var known = ReadKnown(incomingPath, currentPath);
         using var con = Open(incomingPath);
         var incoming = ReadIdentity(con);
         if (incoming is null) return;   // bez tabeli Settings: nie ma gdzie pisać
 
+        SetAccess(con, known);
+        AdoptIdentity(con, incoming, known ?? []);
+        Execute(con, "PRAGMA wal_checkpoint(TRUNCATE)");
+    }
+
+    /// <summary>Sam dostęp telefonów jeszcze raz, tuż przed podmianą: od <see cref="Adopt"/> ktoś mógł odpiąć telefon albo zmienić PIN.</summary>
+    public static void AdoptAccess(string incomingPath, string currentPath)
+    {
+        var known = ReadKnown(incomingPath, currentPath);
+        using var con = Open(incomingPath);
+        if (ReadIdentity(con) is null) return;
+        SetAccess(con, known);
+        Execute(con, "PRAGMA wal_checkpoint(TRUNCATE)");
+    }
+
+    /// <summary>Brak klucza u nas = usunięty także z kopii. Bieżąca baza nieczytelna albo jej nie ma (null): zostaje dostęp z kopii.</summary>
+    private static void SetAccess(SqliteConnection con, Dictionary<string, string>? known)
+    {
+        if (known is null) return;
+        foreach (var key in AccessKeys)
+            if (known.TryGetValue(key, out var value)) Set(con, key, value);
+            else Execute(con, "DELETE FROM Settings WHERE Key=$k", key);
+    }
+
+    /// <summary>
+    /// Uszkodzona bieżąca baza nie może blokować przywrócenia dobrej kopii (null). Inny błąd (blokada, dysk) przerywa:
+    /// bez znanej tożsamości komputer przejąłby cudzą.
+    /// </summary>
+    private static Dictionary<string, string>? ReadKnown(string incomingPath, string currentPath)
+    {
+        if (!File.Exists(currentPath)) return null;
+        try { return ReadCurrent(currentPath, incomingPath + ".cur"); }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 11 or 26)
+        {
+            AppLog.Write("BaseIdentity", $"Bieżąca baza nieczytelna: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static void AdoptIdentity(SqliteConnection con, Dictionary<string, string> incoming, Dictionary<string, string> current)
+    {
         var curId   = current.GetValueOrDefault(KeyBaseId, "");
         var curName = current.GetValueOrDefault(KeyParishName, "");
         var inId    = incoming.GetValueOrDefault(KeyBaseId, "");
@@ -84,7 +120,6 @@ public static class BaseIdentity
             Set(con, KeyBaseId, curId);
             Set(con, KeyParishName, curName);
         }
-        Execute(con, "PRAGMA wal_checkpoint(TRUNCATE)");
     }
 
     /// <summary>Tylko odczyt: żywa baza i jej dzienniki zostają nietknięte aż do podmiany.</summary>
@@ -123,7 +158,8 @@ public static class BaseIdentity
         cmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='Settings'";
         if (Convert.ToInt32(cmd.ExecuteScalar()) == 0) return null;
 
-        cmd.CommandText = "SELECT Key, Value FROM Settings WHERE Key IN ('base_id','library_id','parish_name')";
+        cmd.CommandText = "SELECT Key, Value FROM Settings WHERE Key IN ('base_id','library_id','parish_name'," +
+                          string.Join(",", AccessKeys.Select(k => $"'{k}'")) + ")";
         var result = new Dictionary<string, string>();
         using var r = cmd.ExecuteReader();
         while (r.Read()) result[r.GetString(0)] = r.IsDBNull(1) ? "" : r.GetString(1);

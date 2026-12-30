@@ -230,8 +230,8 @@
     <sys:String x:Key="Settings.ExportZip">Eksportuj ZIP</sys:String>
     <sys:String x:Key="Settings.ImportZip">Importuj ZIP</sys:String>
     <sys:String x:Key="Msg.ClearDbConfirm">Usunąć wszystkie pieśni, zwrotki i zestawy? Ustawienia zostaną zachowane. Aplikacja zostanie zrestartowana.</sys:String>
-    <sys:String x:Key="Msg.RestoreDbConfirm">Zastąpić obecną bazę danych wybranym plikiem? Aplikacja zostanie zrestartowana.</sys:String>
-    <sys:String x:Key="Msg.ImportZipConfirm">Zastąpić bazę danych i obrazki danymi z pliku ZIP? Aplikacja zostanie zrestartowana.</sys:String>
+    <sys:String x:Key="Msg.RestoreDbConfirm">Zastąpić obecną bazę danych wybranym plikiem? Aplikacja zostanie zrestartowana. PIN i sparowane telefony zostaną takie jak teraz.</sys:String>
+    <sys:String x:Key="Msg.ImportZipConfirm">Zastąpić bazę danych i obrazki danymi z pliku ZIP? Aplikacja zostanie zrestartowana. PIN i sparowane telefony zostaną takie jak teraz.</sys:String>
     <sys:String x:Key="Msg.RestoreDbNotDatabase">Wybrany plik nie jest bazą danych Cantio. Nic nie zostało zmienione.</sys:String>
     <sys:String x:Key="Msg.ImportZipUnsafeEntry">Archiwum zawiera coś poza bazą i obrazkami Cantio. Import został odrzucony w całości — nic nie zostało zmienione.</sys:String>
     <sys:String x:Key="Msg.ImportZipRefused.zip_too_large">Archiwum po rozpakowaniu jest za duże. Nic nie zostało zmienione.</sys:String>
