@@ -7,12 +7,12 @@ using Cantio.Services;
 namespace Cantio.Linux;
 
 /// <summary>Czego zakładka USTAWIENIA potrzebuje od <see cref="Startup"/>.</summary>
-internal sealed record SettingsContext(PilotAdminCommands Admin, Func<PilotPanelInfo> Pilot, Action Restart);
+internal sealed record SettingsContext(PilotAdminCommands Admin, DevicesHost DeviceHost, Func<PilotPanelInfo> Pilot, Action Restart);
 
 /// <summary>Czego zakładka potrzebuje od okna operatora (komunikaty, pytania, łapanie wyjątków).</summary>
 internal sealed record SettingsWindow(
     Action<Func<Task>> Run, Action<string, bool> Say, Action<string, Func<Task>> Ask,
-    Action<Func<Task>, Func<Task>, Func<bool>> AskScreen, Action RefreshLitDay);
+    Action<Func<Task>, Func<Task>, Func<bool>> AskScreen, Action RefreshLitDay, DeviceActions Devices);
 
 /// <summary>
 /// Zapisuje od razu, tymi samymi drogami co Pilot (plan 5c D1a). Wartości czyta z <c>system_settings_data</c>;
@@ -28,6 +28,7 @@ internal sealed partial class SettingsTab : UserControl
     private readonly DatabaseService _db;
     private readonly ProjectionSession _session;
     private readonly SettingsWindow _w;
+    private readonly DevicesPanel _devicesPanel;
     private bool _syncing;
     private string _loop = "", _parish = "";   // ostatnio wczytane: pole w edycji ich nie traci
     private int _screen;
@@ -38,6 +39,7 @@ internal sealed partial class SettingsTab : UserControl
     {
         InitializeComponent();
         _c = context; _db = db; _session = session; _w = window;
+        Devices.Content = _devicesPanel = new DevicesPanel(window.Devices, window);
 
         LoadLast.IsCheckedChanged += (_, _) => Save(() => SystemAsync(PilotSystemSettings.KeyLoadLastSetlist, LoadLast.IsChecked == true));
         ServerMode.IsCheckedChanged += (_, _) => Save(ServerModeChangedAsync);
@@ -46,8 +48,8 @@ internal sealed partial class SettingsTab : UserControl
             SystemAsync(PilotSystemSettings.KeyDiocese, Diocese.SelectedItem is string d && d != NoDiocese ? d : ""));
         PsalmCategory.SelectionChanged += (_, _) => Save(PsalmCategoryChangedAsync);
         PsalmFull.IsCheckedChanged += (_, _) => Save(PsalmFullChangedAsync);
-        LoopBox.LostFocus += (_, _) => Save(() => TextSave = LoopChangedAsync());
-        ParishBox.LostFocus += (_, _) => Save(() => TextSave = ParishChangedAsync());
+        LoopBox.LostFocus += (_, _) => Save(() => _textSave = LoopChangedAsync());
+        ParishBox.LostFocus += (_, _) => Save(() => _textSave = ParishChangedAsync());
         NewPin.Click += (_, _) => _w.Ask("Ustawić nowy PIN?\nWszystkie telefony trzeba będzie sparować od nowa.", NewPinAsync);
 
         // Zmiana z telefonu (dowolny wątek) i powrót na zakładkę: wartości od nowa
@@ -57,8 +59,9 @@ internal sealed partial class SettingsTab : UserControl
         _w.Run(LoadAsync);
     }
 
-    /// <summary>Ostatni zapis pola tekstowego: zamknięcie okna na niego czeka.</summary>
-    public Task TextSave { get; private set; } = Task.CompletedTask;
+    /// <summary>Ostatnie zapisy pól tekstowych: zamknięcie okna na nie czeka.</summary>
+    public Task TextSave => Task.WhenAll(_textSave, _devicesPanel.TextSave);
+    private Task _textSave = Task.CompletedTask;
 
     private void Save(Func<Task> work) { if (!_syncing) _w.Run(work); }
 

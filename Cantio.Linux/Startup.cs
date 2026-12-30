@@ -31,6 +31,7 @@ internal static class Startup
     private static ProjectionSession? _session;
     private static OperatorHost? _host;         // przypinanie z okna operatora (D11); ustawiany w StartServerAsync
     private static PilotAdminCommands? _admin;  // ustawienia z okna operatora; ustawiany w StartServerAsync
+    private static DevicesHost? _devices;        // pasek i panel urządzeń w oknie operatora
     private static RemoteControlServer? _server;
     private static string _notice = "";
     private static string _pin = "";
@@ -181,7 +182,7 @@ internal static class Startup
         }
         else AppLog.Write("Linux", $"Zestaw {setlistId} \"{session.LoadedSetlistName}\": {session.SetlistItems.Count} pozycji, {session.Slides.Count} slajdów pierwszej");
         if (_operator != null)
-            await _operator.AttachAsync(session, db, _host, new SettingsContext(_admin!, PilotPanel, RequestRestart));
+            await _operator.AttachAsync(session, db, _host, new SettingsContext(_admin!, _devices!, PilotPanel, RequestRestart));
         Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
         // Aktualizacja z pendrive'a (6a) i komunikat o powrocie do starej wersji: dopiero po udanym starcie.
@@ -270,6 +271,7 @@ internal static class Startup
             }, UpdateHost.Task);
 
         _admin = admin;
+        _devices = devices;
 
         // Zapis tokenów: zawsze aktualna lista serwera (FIFO, max 20), zapisy jeden po drugim.
         var saveGate = new SemaphoreSlim(1, 1);

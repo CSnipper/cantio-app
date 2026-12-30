@@ -98,7 +98,6 @@
 
         <Border Grid.Column="1" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
             <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                <!-- Krok 4 dokłada panel urządzeń na końcu tego StackPanelu. -->
                 <StackPanel Margin="20,16">
                     <TextBlock Classes="title" Text="PILOT"/>
                     <TextBlock Classes="hint" Text="PIN" HorizontalAlignment="Center"/>
@@ -113,6 +112,7 @@
                     </StackPanel>
                     <TextBlock x:Name="Counts" AutomationProperties.AutomationId="PilotCounts" FontSize="17" TextAlignment="Center" Margin="0,6,0,10"/>
                     <Button x:Name="NewPin" AutomationProperties.AutomationId="PilotNewPin" Classes="OutlineBtn" Content="Nowy PIN" HorizontalAlignment="Center"/>
+                    <ContentControl x:Name="Devices"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>

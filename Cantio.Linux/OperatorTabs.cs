@@ -18,7 +18,7 @@ internal sealed partial class OperatorWindow
     private Dictionary<OperatorTab, Func<Control>> TabFactories => new()
     {
         [OperatorTab.Settings] = () => new SettingsTab(_settings!, _db!, _s!,
-            new SettingsWindow(Run, Say, (text, yes) => ShowDialog(text, yes, yesPrimary: false), AskScreen, RefreshLitDay)),
+            new SettingsWindow(Run, Say, (text, yes) => ShowDialog(text, yes, yesPrimary: false), AskScreen, RefreshLitDay, _devices!)),
         [OperatorTab.About] = () => new AboutTab(),
         [OperatorTab.Support] = () => new SupportTab(),
     };

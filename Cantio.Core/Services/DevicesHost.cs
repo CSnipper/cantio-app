@@ -170,6 +170,18 @@ public sealed class DevicesHost : IDisposable
         return true;
     }
 
+    /// <summary>Pełna nazwa z okna operatora (WPF ✎): pusta = bez zmian. false = nie ma takiego id.</summary>
+    public async Task<bool> SetNameAsync(string id, string name)
+    {
+        var item = Find(id);
+        if (item is null) return false;
+        name = (name ?? "").Trim();
+        if (name.Length == 0) return true;
+        item.Device.Name = name;
+        await PersistAsync();
+        return true;
+    }
+
     public async Task<bool> RemoveAsync(string id)
     {
         var item = Find(id);

@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using Cantio.Helpers;
 using Cantio.Models;
 using Cantio.Services;
+using Cantio.Services.Devices;
 
 namespace Cantio.Linux;
 
@@ -49,6 +50,7 @@ internal sealed partial class OperatorWindow : Window
     private Func<Task>? _onDialogYes, _onDialogNew, _onDialogNo;
     private DispatcherTimer? _screenTimer;   // odliczanie przy pytaniu o ekran projekcji
     private SettingsContext? _settings;
+    private DeviceActions? _devices;
     private static readonly StringComparer PlComparer = StringComparer.Create(new System.Globalization.CultureInfo("pl-PL"), ignoreCase: true);
 
     public OperatorWindow()
@@ -108,6 +110,7 @@ internal sealed partial class OperatorWindow : Window
         MoveBottom.Click += (_, _) => MoveActiveTo(top: false);
         ClearSetlist.Click += (_, _) => _s?.Clear();
         SaveSetlist.Click += (_, _) => Run(SaveAsync);
+        PowerAll.Click += (_, _) => Run(() => _devices?.ToggleAllAsync() ?? Task.CompletedTask);
         BtnClose.Click += (_, _) => ShowDialog("Zamknąć okno operatora?", yes: () => { Close(); return Task.CompletedTask; }, yesPrimary: false); // Q14; Close() = jak dotychczasowe X (ten sam kod wyjścia)
         BtnLitFormularies.Click += (_, _) => Run(OpenLitAsync);
         BtnOperatorNote.Click += (_, _) => Run(OpenNoteAsync);
@@ -195,6 +198,7 @@ internal sealed partial class OperatorWindow : Window
     public async Task AttachAsync(ProjectionSession session, DatabaseService db, OperatorHost? host, SettingsContext settings)
     {
         _s = session; _db = db; _host = host; _settings = settings;
+        AttachDevices(settings);
         PinWeek.IsEnabled = host != null;
         BtnPinPermanent.IsEnabled = host != null;
         _songSort = await db.GetSettingAsync("song_sort") == "alpha" ? "alpha" : "number";
@@ -234,6 +238,59 @@ internal sealed partial class OperatorWindow : Window
         PinnedWeekly.ItemsSource = tiles.Where(t => t.Setlist.IsWeekly).ToList();
         PinnedPermanent.ItemsSource = tiles.Where(t => !t.Setlist.IsWeekly).OrderBy(t => t.Name, PlComparer).ToList();
         await RefreshMetaAsync(); // PRZYPNIJ/ODEPNIJ dla wczytanego zestawu (też po przypięciu z Pilota)
+    }
+
+    // ─── pasek urządzeń S-P / S-L / ⏻ (jak DevicesBarHost w WPF: bez urządzeń go nie ma) ─────────────────────
+
+    private void AttachDevices(SettingsContext settings)
+    {
+        _devices = new DeviceActions(settings.Admin, settings.DeviceHost, () => StatusMessage.Text ?? "",
+            message => Say(message, error: true));
+        _devices.BusyChanged += ShowDeviceBar;
+        settings.DeviceHost.DevicesChanged += () => Dispatcher.UIThread.Post(ShowDeviceBar);   // dowolny wątek
+        ShowDeviceBar();
+    }
+
+    private void ShowDeviceBar()
+    {
+        var list = _devices!.Host.SnapshotForRemote();
+        DevicesBar.IsVisible = list.Count > 0;
+        // Przyciski przebudowywane tylko przy zmianie listy: odpytanie w trakcie dotyku nie może zgubić kliknięcia.
+        if (!list.Select(e => e.Device.Id).SequenceEqual(DeviceButtons.Children.Select(c => (string)c.Tag!)))
+        {
+            DeviceButtons.Children.Clear();
+            foreach (var entry in list)
+            {
+                var id = entry.Device.Id;
+                var added = new Button { Tag = id };
+                added.Classes.Add("DeviceBarBtn");
+                Avalonia.Automation.AutomationProperties.SetAutomationId(added, $"DevBar{DeviceButtons.Children.Count + 1}");
+                added.Click += (_, _) => Run(() => _devices.ToggleAsync(id));
+                DeviceButtons.Children.Add(added);
+            }
+        }
+        int number = 0, on = 0;
+        foreach (var (device, state) in list)
+        {
+            var button = (Button)DeviceButtons.Children[number];
+            button.Content = DeviceActions.BarLabel(device, ++number);
+            button.IsEnabled = !_devices.Busy.Contains(device.Id);
+            var description = $"{device.Name}: {DeviceActions.StateText(state)}";
+            ToolTip.SetTip(button, description);
+            Avalonia.Automation.AutomationProperties.SetName(button, description);
+            SetPowerClass(button, state);
+            if (state == DevicePowerState.On) on++;
+        }
+        var all = on == 0 ? DevicePowerState.Off : on == list.Count ? DevicePowerState.On : DevicePowerState.Unknown;
+        SetPowerClass(PowerAll, all);
+        PowerAll.IsEnabled = _devices.Busy.Count == 0;
+        Avalonia.Automation.AutomationProperties.SetName(PowerAll, on == 0 ? "Włącz wszystkie urządzenia" : "Wyłącz wszystkie urządzenia");
+    }
+
+    private static void SetPowerClass(Button button, DevicePowerState state)
+    {
+        button.Classes.Set("on", state == DevicePowerState.On);
+        button.Classes.Set("unknown", state == DevicePowerState.Unknown);
     }
 
     // ─── synchronizacja list ze zdarzeń sesji ─────────────────────────────────────────────────────────────
