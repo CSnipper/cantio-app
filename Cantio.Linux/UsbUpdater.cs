@@ -39,7 +39,6 @@ internal sealed class UsbUpdater : IPilotUpdateHost
     private readonly AutoResetEvent _changed = new(true);   // true = jedno przejrzenie przy starcie
     private volatile bool _closed;
     private readonly HashSet<string> _mountTried = [];      // tylko wątek skanowania
-    private static readonly HashSet<string> Logged = [];
 
     private UsbUpdater(ProjectionSession session, OperatorWindow? op, ProjectionCanvas canvas, Version current)
     {
@@ -116,13 +115,13 @@ internal sealed class UsbUpdater : IPilotUpdateHost
     {
         try
         {
-            _monitor = Process.Start(Command("udisksctl", "monitor"))!;
-            _monitor.OutputDataReceived += (_, e) => { if (e.Data != null) _changed.Set(); else if (!_closed) LogOnce("udisksctl monitor zakończył pracę - nowe pendrive'y nie będą zauważane."); };
+            _monitor = Process.Start(UsbDrives.Command("udisksctl", "monitor"))!;
+            _monitor.OutputDataReceived += (_, e) => { if (e.Data != null) _changed.Set(); else if (!_closed) UsbDrives.LogOnce("udisksctl monitor zakończył pracę - nowe pendrive'y nie będą zauważane."); };
             _monitor.ErrorDataReceived += (_, _) => { };
             _monitor.BeginOutputReadLine();
             _monitor.BeginErrorReadLine();
         }
-        catch (Exception ex) { LogOnce($"udisksctl monitor: {ex.Message}"); }
+        catch (Exception ex) { UsbDrives.LogOnce($"udisksctl monitor: {ex.Message}"); }
         new Thread(ScanLoop) { IsBackground = true, Name = "usb" }.Start();
     }
 
@@ -142,23 +141,24 @@ internal sealed class UsbUpdater : IPilotUpdateHost
             Thread.Sleep(1000);   // seria zdarzeń jednego włożenia = jedno przejrzenie
             if (_closed) return;
             try { Scan(); }
-            catch (Exception ex) { LogOnce($"Przeglądanie nośników: {ex.Message}"); }
+            catch (Exception ex) { UsbDrives.LogOnce($"Przeglądanie nośników: {ex.Message}"); }
         }
     }
 
-    private static List<(string Device, string? MountPoint)>? Partitions()
-        => Run(5, "lsblk", "-J", "-l", "-o", "PATH,RM,HOTPLUG,FSTYPE,MOUNTPOINT") is { } json ? UpdateMarkers.RemovablePartitions(json) : null;
-
     private void Scan()
     {
-        var parts = Partitions();
-        if (parts == null) return;   // błąd lsblk to nie "wszystko wyjęte"
-        _mountTried.IntersectWith(parts.Select(p => p.Device));
-        bool mounted = false;
-        foreach (var (device, mountPoint) in parts)
-            if (mountPoint == null && _mountTried.Add(device))
-                mounted |= Run(20, "udisksctl", "mount", "-b", device, "-o", "ro", "--no-user-interaction") != null;
-        if (mounted) parts = Partitions() ?? parts;
+        List<(string Device, string? MountPoint)>? parts;
+        lock (UsbDrives.Gate)
+        {
+            parts = UsbDrives.Partitions();
+            if (parts == null) return;   // błąd lsblk to nie "wszystko wyjęte"
+            _mountTried.IntersectWith(parts.Select(p => p.Device));
+            bool mounted = false;
+            foreach (var (device, mountPoint) in parts)
+                if (mountPoint == null && _mountTried.Add(device))
+                    mounted |= UsbDrives.MountReadOnly(device);
+            if (mounted) parts = UsbDrives.Partitions() ?? parts;
+        }
 
         var packages = new List<UsbPackage>();
         var unsigned = new List<(string Device, string Name)>();
@@ -336,7 +336,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
         try
         {
             _exiting = true;
-            await Task.Run(() => Run(20, "udisksctl", "unmount", "-b", device, "--no-user-interaction"));
+            await Task.Run(() => UsbDrives.Unmount(device));
             if (_op == null && !NothingShown) { _exiting = false; Finish(); return; }
             _markers.WritePending(_current, version);
             Log($"Wyjście kodem {Startup.StopExitCode} - instalacja {version}.");
@@ -417,41 +417,4 @@ internal sealed class UsbUpdater : IPilotUpdateHost
         Show(null);
         _markers.Discard(_appDir);
     });
-
-    // ─── procesy ──────────────────────────────────────────────────────────────
-
-    private static ProcessStartInfo Command(string file, params string[] args)
-    {
-        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in args) info.ArgumentList.Add(a);
-        return info;
-    }
-
-    /// <summary>Wyjście polecenia albo null (brak narzędzia, błąd, przekroczony czas) — każdy powód logowany raz.</summary>
-    private static string? Run(int seconds, string file, params string[] args)
-    {
-        var name = $"{file} {string.Join(' ', args)}";
-        try
-        {
-            using var process = Process.Start(Command(file, args))!;
-            var output = process.StandardOutput.ReadToEndAsync();
-            var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(TimeSpan.FromSeconds(seconds)))
-            {
-                process.Kill(entireProcessTree: true);
-                LogOnce($"{name}: brak odpowiedzi przez {seconds} s.");
-                return null;
-            }
-            if (process.ExitCode == 0) return output.GetAwaiter().GetResult();
-            LogOnce($"{name}: kod {process.ExitCode} {error.GetAwaiter().GetResult().Trim()}");
-        }
-        catch (Exception ex) { LogOnce($"{name}: {ex.Message}"); }
-        return null;
-    }
-
-    private static void LogOnce(string message)
-    {
-        lock (Logged) if (!Logged.Add(message)) return;
-        Log(message);
-    }
 }

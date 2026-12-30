@@ -43,7 +43,7 @@ internal sealed partial class OperatorWindow : Window
     private bool _loadedPinned;
     private SlideLoopGuard? _loop;          // pętla 🔁: stan i stop przy zdarzeniach sesji (Core); tu tylko timer i wygląd przycisku
     private DispatcherTimer? _loopTimer;
-    private enum Ov { None, Lit, Note, Recent, Pin, Open, Dialog }
+    private enum Ov { None, Lit, Note, Recent, Pin, Open, Dialog, File }
     private Ov _ov;                          // otwarta nakładka (jedna naraz)
     private string _noteAtOpen = "";
     private List<SetlistRow> _pinAll = [], _openAll = [];
@@ -132,7 +132,7 @@ internal sealed partial class OperatorWindow : Window
             CloseOverlay();
             Run(async () => { await TextSavedAsync(); Close(); });
         };
-        Closed += (_, _) => { _loopTimer?.Stop(); _loop?.Dispose(); };        Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
+        Closed += (_, _) => { Picker.Cancel(); _loopTimer?.Stop(); _loop?.Dispose(); };        Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => { FlushPendingDigit(force: false); UpdateClock(); };
         timer.Start();
@@ -567,9 +567,12 @@ internal sealed partial class OperatorWindow : Window
         if (UpdateQuestionOpen) CloseOverlay();
     }
 
-    /// <summary>Nakładka informacyjna z jednym przyciskiem „OK".</summary>
+    private string? _infoAfterFile;
+
+    /// <summary>Nakładka informacyjna z jednym przyciskiem „OK". Nie przerywa wyboru pliku - czeka na jego zamknięcie.</summary>
     public void ShowInfo(string text)
     {
+        if (_ov == Ov.File) { _infoAfterFile = text; return; }
         ShowDialog(text, () => Task.CompletedTask, yesPrimary: false);
         DialogYes.IsVisible = false;
         DialogNo.Content = "OK";
@@ -681,7 +684,7 @@ internal sealed partial class OperatorWindow : Window
 
     private Border PanelOf(Ov kind) => kind switch
     {
-        Ov.Lit => PanelLit, Ov.Note => PanelNote, Ov.Recent => PanelRecent, Ov.Pin => PanelPin, Ov.Open => PanelOpen, _ => PanelDialog,
+        Ov.Lit => PanelLit, Ov.Note => PanelNote, Ov.Recent => PanelRecent, Ov.Pin => PanelPin, Ov.Open => PanelOpen, Ov.File => PanelFile, _ => PanelDialog,
     };
 
     /// <summary>Pokazuje panel: pod kotwicą (above = nad nią, alignRight = prawą krawędzią do prawej kotwicy) albo na środku okna (modal, przyciemnienie).</summary>
@@ -690,7 +693,7 @@ internal sealed partial class OperatorWindow : Window
         StopLoop();         // otwarcie nakładki = akcja operatora
         CloseOverlay();
         _ov = kind;
-        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
+        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog, PanelFile }) p.IsVisible = false;
         var panel = PanelOf(kind);
         Scrim.Background = modal ? new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)) : Brushes.Transparent;
         if (anchor != null && anchor.TranslatePoint(default, RootGrid) is { } pt)
@@ -712,10 +715,28 @@ internal sealed partial class OperatorWindow : Window
         UpdateQuestionOpen = false;
         _screenTimer?.Stop();
         Overlay.IsVisible = false;
-        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
+        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog, PanelFile }) p.IsVisible = false;
+        if (was == Ov.File) Picker.Cancel();
         if (was == Ov.Note && (NoteText.Text ?? "") is var text && text != _noteAtOpen) _noteSave = SaveNoteAsync(text);   // bez zmiany nic nie zapisujemy
         RootGrid.Focus();
         OverlayClosed?.Invoke();
+        // Background: najpierw okno, które po wyborze pliku otworzy wołający; komunikat poczeka i na nie.
+        if (_infoAfterFile != null) Dispatcher.UIThread.Post(() =>
+        {
+            if (_ov != Ov.None || _infoAfterFile is not { } text) return;
+            _infoAfterFile = null;
+            ShowInfo(text);
+        }, DispatcherPriority.Background);
+    }
+
+    // 📂 wybór pliku lub folderu (5c, D5)
+
+    /// <summary>Lista w nakładce; null = anulowano (także Esc, inna nakładka, zmiana zakładki, zamknięcie okna).
+    /// <paramref name="extensions"/> z kropką, puste = każdy plik; <paramref name="folder"/> = wybiera się katalog.</summary>
+    public Task<string?> PickFileAsync(string title, IReadOnlyCollection<string> extensions, bool folder = false)
+    {
+        OpenOverlay(Ov.File, modal: true);
+        return Picker.OpenAsync(title, extensions, folder, CloseOverlay);
     }
 
     // ▾ formularze dnia (WPF BtnLitFormularies_Click / LitFormItem_Click)

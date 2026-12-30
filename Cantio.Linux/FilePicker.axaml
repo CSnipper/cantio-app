@@ -1,0 +1,60 @@
+<!-- Wybór pliku lub folderu (etap 5c, D5): zawartość nakładki PanelFile w OperatorWindow. Wiersze pod palec; przyciski bez fokusu (styl OutlineBtn). -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Cantio.Linux"
+             x:Class="Cantio.Linux.FilePicker">
+    <UserControl.Styles>
+        <Style Selector="Button.OutlineBtn">
+            <Setter Property="MinHeight" Value="48"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Padding" Value="14,6"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="WrapPanel > Button.OutlineBtn">
+            <Setter Property="Margin" Value="0,0,8,8"/>
+        </Style>
+        <!-- Wspólny szablon środkuje treść; wiersz ma kolumny na całą szerokość. -->
+        <Style Selector="Button.row /template/ ContentPresenter">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
+        <TextBlock x:Name="Title" AutomationProperties.AutomationId="FileTitle" FontFamily="{DynamicResource HeaderFont}" FontSize="20" FontWeight="Medium"
+                   Foreground="{DynamicResource Brush.Accent}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+        <WrapPanel x:Name="Places" Grid.Row="1"/>
+        <TextBlock x:Name="DriveHint" AutomationProperties.AutomationId="FileDriveHint" Grid.Row="2" FontSize="14" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextMuted}" Margin="0,0,0,8"/>
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*" Margin="0,0,0,8">
+            <Button x:Name="UpButton" AutomationProperties.AutomationId="FileUp" Classes="OutlineBtn" Content="W górę"/>
+            <TextBlock x:Name="PathText" Grid.Column="1" FontSize="15" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+        </Grid>
+        <TextBlock x:Name="Message" AutomationProperties.AutomationId="FileMessage" Grid.Row="4" FontSize="15" TextWrapping="Wrap" Margin="0,0,0,8"/>
+        <ScrollViewer x:Name="Scroller" Grid.Row="5" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="Rows">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="local:FileRow">
+                        <Button AutomationProperties.AutomationId="FileItem" Classes="OutlineBtn row" Click="OnRowClick" IsEnabled="{Binding CanPick}"
+                                Margin="0,0,0,4" HorizontalAlignment="Stretch">
+                            <Grid ColumnDefinitions="*,100,140">
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Size}" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.TextMuted}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding Date}" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.TextMuted}"/>
+                            </Grid>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <Grid Grid.Row="6" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,12,0,0">
+            <Button x:Name="RefreshButton" AutomationProperties.AutomationId="FileRefresh" Classes="OutlineBtn" Content="Odśwież"/>
+            <Button x:Name="ChooseButton" AutomationProperties.AutomationId="FileChooseFolder" Grid.Column="2" Classes="OutlineBtn" Content="Wybierz ten folder" Margin="0,0,8,0"/>
+            <Button x:Name="CancelButton" AutomationProperties.AutomationId="FileCancel" Grid.Column="3" Classes="OutlineBtn" Content="Anuluj"/>
+        </Grid>
+    </Grid>
+</UserControl>

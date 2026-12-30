@@ -564,6 +564,12 @@
                 </Grid>
             </Border>
 
+            <!-- Wybór pliku (5c, D5): FilePicker.axaml -->
+            <Border x:Name="PanelFile" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Stretch" Width="760" Margin="0,48"
+                    Background="{DynamicResource Brush.BgApp}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" Padding="20,16">
+                <local:FilePicker x:Name="Picker"/>
+            </Border>
+
             <!-- Okno Tak/Nie: „Zamknąć okno operatora?" (Q14, domyślnie Nie) i „Nadpisać zestaw" (WPF ConfirmOverwriteWindow). Enter nigdy nie zatwierdza (P3). -->
             <Border x:Name="PanelDialog" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="{DynamicResource Brush.BgApp}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" Width="400" Padding="20,16">
