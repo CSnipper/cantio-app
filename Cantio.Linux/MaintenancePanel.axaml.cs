@@ -138,7 +138,7 @@ internal sealed partial class MaintenancePanel : UserControl
         {
             var hint = new TextBlock
             {
-                Text = $"{problem} Kopia jest bezpieczna w {Folder}. Żeby ją skopiować na pendrive, dotknij przycisku poniżej.",
+                Text = $"{problem} " + (scan.Denied ? "Potem zrób kopię jeszcze raz." : "Potem dotknij przycisku poniżej.") + $" Plik leży w {Folder}.",
             };
             hint.Classes.Add("hint");
             UsbList.Children.Add(hint);

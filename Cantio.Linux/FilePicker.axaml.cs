@@ -119,7 +119,7 @@ internal sealed partial class FilePicker : UserControl
         if (scan != _scan) return;
         List<Place> places = [.. (drives.Drives ?? []).Select(d => new Place($"Pendrive {PickList.Display(d.Name)}", d.MountPoint, true)), .. local];
         ShowPlaces(places);
-        DriveHint.Text = drives.Problem is { } problem ? $"{problem} Dotknij „Odśwież”." : "";
+        DriveHint.Text = drives.Problem is { } problem ? drives.Denied ? problem : $"{problem} Dotknij „Odśwież”." : "";
 
         var current = _place;
         _place = current == null ? places.FirstOrDefault() : places.Find(p => p.Root == current.Root);
