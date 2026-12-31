@@ -41,6 +41,8 @@ case "${1:-}" in
   czas)
     [[ ${2:-} =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]] || { echo "zly format" >&2; exit 2; }
     rc=0; timedatectl set-ntp false; sleep 1; timedatectl set-time "$2:00" || rc=2   # np. 30 lutego
+    # timesyncd przy starcie przesuwa zegar do daty tego pliku, wiec bez touch cofniecie godziny przepada
+    if [ -e /var/lib/systemd/timesync/clock ]; then touch /var/lib/systemd/timesync/clock; fi
     timedatectl set-ntp true; exit $rc ;;
   koniec)
     rm -f /etc/sudoers.d/cantio-kreator /var/lib/cantio/kreator-trwa /usr/local/bin/cantio-kreator ;;
