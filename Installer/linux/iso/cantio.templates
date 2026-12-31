@@ -3,9 +3,22 @@ Type: select
 Choices-C: ${KODY}
 Choices: ${OPISY}
 Description: Na którym dysku zainstalować Cantio?
- Cały wybrany dysk zostanie skasowany: system, programy i pliki. Jeśli jest na nim coś ważnego, wyłącz teraz komputer.
+ Cały wybrany dysk zostanie skasowany: system, programy i pliki.
  .
  Przed skasowaniem padnie jeszcze jedno pytanie.
+
+Template: cantio/kasuj
+Type: boolean
+Default: false
+Description: Skasować ten dysk i zainstalować Cantio?
+ ${DYSK}
+ .
+ Wszystko, co jest na tym dysku, zniknie na zawsze: system, programy i pliki. Tego nie da się cofnąć.
+
+Template: cantio/przerwano
+Type: note
+Description: Instalacja przerwana, nic nie zostało skasowane
+ Komputer się teraz wyłączy. Wyjmij pendrive, a po włączeniu wszystko będzie jak dawniej.
 
 Template: cantio/postep
 Type: text

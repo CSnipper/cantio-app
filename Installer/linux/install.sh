@@ -193,7 +193,7 @@ if ! as_user grep -q 'cantio-start' "$MENU" 2>/dev/null; then
     note "menu pulpitu Openbox: pozycja Uruchom Cantio (prawy klik)"
   else MANUAL+=("$MENU nie ma menu root-menu - dopisz recznie pozycje: exec $DEST/cantio-start"); fi
 fi
-[ ! -e "$R/opt/cantio" ] || MANUAL+=("mozna usunac stara instalacje: sudo rm -rf /opt/cantio (po restarcie minipc; dziala juz kopia w ~$USR/cantio)")
+[ ! -e "$R/opt/cantio" ] || dpkg -S /opt/cantio >/dev/null 2>&1 || MANUAL+=("mozna usunac stara instalacje: sudo rm -rf /opt/cantio (po restarcie minipc; dziala juz kopia w ~$USR/cantio)")
 
 # --- 4. cichy start: GRUB (zapis atomowy, walidacja skladni) ---
 if [ -f "$GRUB" ]; then

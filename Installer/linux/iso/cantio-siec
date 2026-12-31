@@ -29,15 +29,19 @@ case "${1:-}" in
     nmcli -w 40 connection up id cantio-wifi >/dev/null 2>&1 || { rm -f "$P"; nmcli connection reload; echo "nie udalo sie polaczyc" >&2; exit 4; } ;;
   hotspot)
     czytaj hotspot
+    # powtorka po przerwanym kreatorze: cantio-tryb nie pyta o nazwe i haslo, gdy profil juz jest, wiec stary znika
+    H=/etc/NetworkManager/system-connections/cantio-hotspot.nmconnection
+    if [ -e "$H" ]; then rm -f "$H"; nmcli connection reload; fi
     printf '%s\n%s\n%s\n' "$SSID" "$PSK" "$PSK" | cantio-tryb -t kosciol >/dev/null 2>&1 || exit 4
     for _ in $(seq 1 45); do
       if cantio-tryb 2>/dev/null | grep -qx 'Hotspot: aktywny'; then exit 0; fi
       sleep 1
     done
-    rm -f /etc/NetworkManager/system-connections/cantio-hotspot.nmconnection; nmcli connection reload; exit 4 ;;
+    rm -f "$H"; nmcli connection reload; exit 4 ;;
   czas)
     [[ ${2:-} =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]] || { echo "zly format" >&2; exit 2; }
-    timedatectl set-ntp false; timedatectl set-time "$2:00"; timedatectl set-ntp true ;;
+    rc=0; timedatectl set-ntp false; sleep 1; timedatectl set-time "$2:00" || rc=2   # np. 30 lutego
+    timedatectl set-ntp true; exit $rc ;;
   koniec)
     rm -f /etc/sudoers.d/cantio-kreator /var/lib/cantio/kreator-trwa /usr/local/bin/cantio-kreator ;;
   *) echo "nieznane polecenie" >&2; exit 2 ;;

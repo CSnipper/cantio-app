@@ -25,6 +25,9 @@ cp /etc/resolv.conf "$R/chroot/etc/resolv.conf"
 chroot "$R/chroot" apt-get update -qq
 # shellcheck disable=SC2086
 chroot "$R/chroot" apt-get install -y -qq --download-only $PAKIETY >/dev/null
+# takze pakiety bazowe: gdy netinst jest starszy niz archiwum, zaleznosc na nowsza biblioteke musi sie dac spelnic bez internetu
+# shellcheck disable=SC2046
+chroot "$R/chroot" apt-get install -y -qq --reinstall --download-only $(chroot "$R/chroot" dpkg-query -W -f '${Package}\n') >/dev/null
 cp "$R/chroot/var/cache/apt/archives/"*.deb "$R/cd/repo/"
 echo "$PAKIETY" > "$R/cd/repo/lista.txt"
 (cd "$R/cd/repo" && dpkg-scanpackages -m . /dev/null 2>/dev/null > Packages && gzip -9k Packages)
@@ -53,7 +56,7 @@ menu vshift 12
 label dysk
   menu label Nie instaluj - uruchom system z dysku
   menu default
-  localboot 0x80
+  localboot -1
 label cantio
   menu label Zainstaluj Cantio - KASUJE CALY DYSK
   kernel /install.amd/vmlinuz
@@ -93,5 +96,5 @@ G
 rm -f "$WYNIK"
 xorriso -indev "$NETINST" -outdev "$WYNIK" -boot_image any replay \
   -map "$R/cd" /cantio -map "$R/menu/isolinux.cfg" /isolinux/isolinux.cfg -map "$R/menu/grub.cfg" /boot/grub/grub.cfg \
-  -chown_r 0 /cantio -- -chgrp_r 0 /cantio -- -commit 2>&1 | grep -iE "error|fail|sorry|written|warning" || true
-ls -la "$WYNIK"; xorriso -indev "$WYNIK" -report_el_torito plain 2>/dev/null | grep -i "boot img" || true
+  -chown_r 0 /cantio -- -chgrp_r 0 /cantio -- -commit > "$R/xorriso.log" 2>&1 || { tail -20 "$R/xorriso.log"; rm -f "$WYNIK"; exit 1; }
+ls -la "$WYNIK"; sha256sum "$WYNIK"; xorriso -indev "$WYNIK" -report_el_torito plain 2>/dev/null | grep -i "boot img" || true

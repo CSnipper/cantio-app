@@ -23,8 +23,9 @@ if [ "$t" = "Okno i projekcja" ]; then printf 'dual\n' > "$D/initial_mode.cfg"; 
 # --- siec ---
 haslo() { # tekst minimum -> HASLO
   while HASLO=$(z --entry --hide-text --ok-label="Dalej" --cancel-label="Wstecz" --text="$1"); do
-    [ "${#HASLO}" -ge 8 ] || { [ -z "$HASLO" ] && [ "$2" = 0 ]; } && return 0
-    z --error --text="Hasło musi mieć co najmniej 8 znaków."
+    [ -z "$HASLO" ] && [ "$2" = 0 ] && return 0
+    (LC_ALL=C; [[ $HASLO =~ ^[\ -~]{8,63}$ ]]) && return 0
+    z --error --text="Hasło musi mieć od 8 do 63 znaków, bez polskich liter."
   done
   return 1
 }
