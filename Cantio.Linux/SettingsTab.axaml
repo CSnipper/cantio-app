@@ -1,5 +1,5 @@
 <!-- Zakładka USTAWIENIA (wzór: Cantio/MainWindow.xaml PaneTemplate + Views/RemoteControlTab.xaml):
-     OGÓLNE, LITURGIA, EKRAN | PILOT | import i kopie (MaintenancePanel). -->
+     OGÓLNE, LITURGIA, EKRAN | PILOT, SIEĆ (NetworkPanel), URZĄDZENIA | import i kopie (MaintenancePanel). -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Cantio.Linux.SettingsTab"
@@ -112,6 +112,7 @@
                     </StackPanel>
                     <TextBlock x:Name="Counts" AutomationProperties.AutomationId="PilotCounts" FontSize="17" TextAlignment="Center" Margin="0,6,0,10"/>
                     <Button x:Name="NewPin" AutomationProperties.AutomationId="PilotNewPin" Classes="OutlineBtn" Content="Nowy PIN" HorizontalAlignment="Center"/>
+                    <ContentControl x:Name="NetworkHost"/>
                     <ContentControl x:Name="Devices"/>
                 </StackPanel>
             </ScrollViewer>

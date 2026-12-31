@@ -6,6 +6,13 @@ internal enum TabKeyRoute { Normal, Swallow, LeaveText }
 /// <summary>Czysta reguła bez Avalonii (testuje ją harness); wołana tylko, gdy nie ma otwartej nakładki.</summary>
 internal static class OperatorKeys
 {
+    /// <summary>
+    /// Tryb serwerowy: F2, potem Enter otwiera okno z ustawieniami. <paramref name="idle"/> = na ekranie widać komunikat z PIN-em
+    /// (nic nie jest pokazywane, żaden telefon nie jest połączony). Każdy inny klawisz zamyka pytanie.
+    /// </summary>
+    public static (bool Asking, bool Yes) Server(bool idle, bool asking, string key) =>
+        asking ? (false, idle && (key is "Enter" or "Return")) : (idle && key == "F2", false);
+
     /// <summary><paramref name="key"/> = nazwa z <c>Avalonia.Input.Key</c>.</summary>
     public static TabKeyRoute Route(bool displayTab, bool inText, string key, bool ctrl)
     {

@@ -79,11 +79,11 @@ internal static class Startup
         }
     }
 
-    /// <summary>Po zamknięciu okien: operacja na bazie (także zlecona z telefonu) kończy się, zanim proces zniknie.</summary>
+    /// <summary>Po zamknięciu okien: operacja na bazie (także zlecona z telefonu) i zmiana sieci kończą się, zanim proces zniknie.</summary>
     public static void WaitForMaintenance()
     {
         var until = DateTime.UtcNow.AddMinutes(5);
-        while (_admin?.MaintenanceBusy == true && DateTime.UtcNow < until) Thread.Sleep(100);
+        while ((_admin?.MaintenanceBusy == true || Network.Changing) && DateTime.UtcNow < until) Thread.Sleep(100);
     }
 
     private static async Task BootAsync(Window window, ProjectionCanvas canvas)
@@ -463,6 +463,37 @@ internal static class Startup
         return Task.CompletedTask;
     }
 
+    private static bool _askWindow;   // tryb serwerowy: na ekranie pytanie o przejście do okna z ustawieniami
+
+    /// <summary>
+    /// Tryb serwerowy bez telefonu (np. inna sieć po przeniesieniu komputera): F2, potem Enter włącza tryb z oknem i restartuje program.
+    /// Działa tylko, gdy na ekranie jest komunikat z PIN-em, więc przypadkowy klawisz w trakcie mszy nic nie zrobi.
+    /// </summary>
+    public static void ServerKey(Avalonia.Input.Key key)
+    {
+        bool idle = Running && Connected.Count == 0 && _session?.ScreenBlanked == true && _canvas.Notice == null;
+        bool asked = _askWindow;
+        (_askWindow, bool yes) = OperatorKeys.Server(idle, asked, key.ToString());
+        if (!asked && !_askWindow) return;
+        // Pytanie po przypadkowym F2 nie może zostać na rzutniku
+        if (_askWindow) DispatcherTimer.RunOnce(() => { if (_askWindow) { _askWindow = false; RefreshOverlay(); } }, TimeSpan.FromSeconds(30));
+        if (yes)
+        {
+            try
+            {
+                AppMode.WriteConfigFile(Path.GetDirectoryName(AppPaths.DbPath) ?? ".", AppModeKind.Dual);
+                AppLog.Write("Linux", "F2: przejście do trybu z oknem.");
+                RequestRestart();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Linux", $"F2: {ex.Message}");
+                AddNotice("Nie udało się zmienić trybu (szczegóły w logu).");
+            }
+        }
+        RefreshOverlay();
+    }
+
     /// <summary>Komunikat na wygaszonym ekranie: uwaga startowa + adres Pilota, dopóki nikt nie jest połączony (z PIN-em, gdy wymagany).</summary>
     private static void RefreshOverlay()
     {
@@ -479,6 +510,12 @@ internal static class Startup
             return;
         }
 
+        if (Connected.Count > 0) _askWindow = false;
+        if (_askWindow)
+        {
+            _canvas.SetOverlay("Otworzyć okno z ustawieniami?\nCantio uruchomi się ponownie w trybie z oknem.\n\nEnter: tak     Esc: nie");
+            return;
+        }
         if (_server is { IsRunning: true } s && Connected.Count == 0)
         {
             if (lines.Count > 0) lines.Add("");
@@ -488,6 +525,7 @@ internal static class Startup
             // więc telefon sparowany z innym komputerem (Windows) i tak poprosi tu o PIN.
             if (s.RequirePin) lines.Add($"PIN: {_pin}");
         }
+        if (Connected.Count == 0) { lines.Add(""); lines.Add("Ustawienia i zmiana sieci: klawisz F2"); }
         _canvas.SetOverlay(lines.Count == 0 ? null : string.Join("\n", lines));
     }
 

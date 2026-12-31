@@ -60,6 +60,7 @@ unset HASLO
 
 z --info --ok-label="Uruchom Cantio" --text="Gotowe. Za chwilę uruchomi się Cantio.
 
-Telefon połączysz kodem PIN, który pokaże program."
+Telefon połączysz kodem PIN, który pokaże program.
+Sieć i tryb zmienisz później w zakładce USTAWIENIA (z samej projekcji otwiera ją klawisz F2)."
 $S koniec
 exit 0

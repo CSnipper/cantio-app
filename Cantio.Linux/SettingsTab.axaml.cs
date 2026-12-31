@@ -30,6 +30,7 @@ internal sealed partial class SettingsTab : UserControl
     private readonly ProjectionSession _session;
     private readonly SettingsWindow _w;
     private readonly DevicesPanel _devicesPanel;
+    private readonly NetworkPanel _network;
     private readonly MaintenancePanel _maintenance;
     private bool _syncing;
     private string _loop = "", _parish = "";   // ostatnio wczytane: pole w edycji ich nie traci
@@ -41,6 +42,7 @@ internal sealed partial class SettingsTab : UserControl
     {
         InitializeComponent();
         _c = context; _db = db; _session = session; _w = window;
+        NetworkHost.Content = _network = new NetworkPanel(window);
         Devices.Content = _devicesPanel = new DevicesPanel(window.Devices, window);
         Maintenance.Content = _maintenance = new MaintenancePanel(context.Admin, db, window);
 
@@ -57,7 +59,7 @@ internal sealed partial class SettingsTab : UserControl
 
         // Zmiana z telefonu (dowolny wątek) i powrót na zakładkę: wartości od nowa
         _c.Admin.Changed += (_, _) => Dispatcher.UIThread.Post(() => _w.Run(LoadAsync));
-        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) _w.Run(LoadAsync); };
+        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) { _w.Run(LoadAsync); _w.Run(_network.RefreshAsync); } };
         ShowPilot();
         _w.Run(LoadAsync);
     }
@@ -153,7 +155,7 @@ internal sealed partial class SettingsTab : UserControl
         ServerMode.IsChecked = false;   // zaznaczenie wraca dopiero z zapisanym trybem; „Nie" nie ma czego cofać
         _syncing = false;
         _w.Ask("Włączyć tryb serwerowy? Cantio uruchomi się ponownie i to okno zniknie.\n\nPowrót: Pilot → Ustawienia → Serwer → " +
-               "Tryb pracy „Okno + projekcja” → uruchom Cantio ponownie.",
+               "Tryb pracy „Okno + projekcja” → uruchom Cantio ponownie.\nBez telefonu: klawisz F2, gdy na ekranie widać PIN.",
             async () => { if (await SystemAsync(PilotSystemSettings.KeyMode, "server") != null) _c.Restart(); });
     }
 
@@ -231,6 +233,7 @@ internal sealed partial class SettingsTab : UserControl
     /// <summary>PIN, adresy, kod QR i liczniki; woła okno po każdej zmianie serwera, sieci i połączeń.</summary>
     public void ShowPilot()
     {
+        if (IsVisible) _w.Run(_network.RefreshAsync);
         var info = _c.Pilot();
         PinText.Text = info.Pin;
         Counts.Text = $"Połączone telefony: {info.Connected}   Sparowane: {info.Paired}";

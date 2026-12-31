@@ -1,0 +1,37 @@
+<!-- Panel SIEĆ w zakładce USTAWIENIA: zmiana Wi-Fi bez terminala. Style tekstów, pól i przycisków z SettingsTab. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Cantio.Linux.NetworkPanel">
+    <StackPanel>
+        <Border Classes="sep"/>
+        <TextBlock Classes="title" Text="SIEĆ"/>
+        <TextBlock x:Name="Now" AutomationProperties.AutomationId="NetNow"/>
+        <TextBlock x:Name="Status" AutomationProperties.AutomationId="NetStatus" Margin="0,6,0,0" Foreground="{DynamicResource Brush.Accent}" IsVisible="False"/>
+        <StackPanel x:Name="Body" Spacing="8" Margin="0,8,0,0" IsVisible="False">
+            <Button x:Name="Search" AutomationProperties.AutomationId="NetSearch" Classes="OutlineBtn" Content="Połącz z siecią Wi-Fi…"/>
+            <Button x:Name="Own" AutomationProperties.AutomationId="NetOwn" Classes="OutlineBtn" Content="Włącz własną sieć Cantio…"/>
+            <StackPanel x:Name="Form" IsVisible="False">
+                <StackPanel x:Name="ListPanel">
+                    <TextBlock Classes="label" Text="Sieć Wi-Fi"/>
+                    <ComboBox x:Name="List" AutomationProperties.AutomationId="NetList" Classes="DarkCombo"/>
+                </StackPanel>
+                <StackPanel x:Name="NamePanel">
+                    <TextBlock Classes="label" Text="Nazwa sieci, którą zobaczy telefon"/>
+                    <TextBox x:Name="NameBox" AutomationProperties.AutomationId="NetName" Classes="DarkTextBox" MaxLength="32"/>
+                </StackPanel>
+                <StackPanel x:Name="PasswordPanel">
+                    <TextBlock Classes="label" Text="Hasło"/>
+                    <TextBox x:Name="PasswordBox" AutomationProperties.AutomationId="NetPassword" Classes="DarkTextBox" PasswordChar="•" MaxLength="63"/>
+                    <TextBlock x:Name="PasswordHint" AutomationProperties.AutomationId="NetPasswordHint" Classes="hint"/>
+                    <CheckBox x:Name="Reveal" AutomationProperties.AutomationId="NetReveal">
+                        <TextBlock Text="Pokaż hasło"/>
+                    </CheckBox>
+                </StackPanel>
+                <Grid ColumnDefinitions="*,8,*" Margin="0,8,0,0">
+                    <Button x:Name="Ok" AutomationProperties.AutomationId="NetOk" Classes="OutlineBtn active"/>
+                    <Button x:Name="Cancel" AutomationProperties.AutomationId="NetCancel" Grid.Column="2" Classes="OutlineBtn" Content="Anuluj"/>
+                </Grid>
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

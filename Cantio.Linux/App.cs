@@ -55,6 +55,7 @@ internal sealed class App : Application
                 bool esc = e.Key == Key.Escape && (Program.Windowed || !Startup.Running);
                 if (quit || (esc && Startup.Failed)) desktop.Shutdown(Startup.StopExitCode); // kod 10 = "stop": pętla cantio-run.sh kończy pracę
                 else if (esc) window.Close();
+                else Startup.ServerKey(e.Key);
             };
 
             desktop.MainWindow = window;
