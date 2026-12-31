@@ -1,0 +1,28 @@
+#!/bin/sh
+# Uruchamiacz Cantio z paczki .deb: przy pierwszym starcie pyta o tryb, potem oddaje sterowanie petli
+# /opt/cantio/cantio-run.sh (restart kodem 3, koniec kodem 10).
+set -u
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/Cantio"
+CFG="$DATA/initial_mode.cfg"
+
+if [ "$(id -u)" -eq 0 ]; then echo "Cantio uruchom jako zwykły użytkownik, nie jako root." >&2; exit 1; fi
+if [ -z "${DISPLAY:-}" ]; then echo "Cantio potrzebuje ekranu (brak zmiennej DISPLAY)." >&2; exit 1; fi
+
+if [ ! -e "$CFG" ]; then
+  # przycisk OK = kod 0; dodatkowy przycisk = kod 1 i jego napis na wyjściu; Anuluj albo zamknięte okno = kod 1 bez napisu
+  odp=$(zenity --question --title="Cantio" --width=520 --ok-label="Okno i projekcja" --extra-button="Tylko projekcja" --cancel-label="Anuluj" \
+    --text="Jak ma działać Cantio na tym komputerze?
+
+Okno i projekcja: obsługa klawiaturą i myszą, pieśni na drugim ekranie.
+Tylko projekcja: na ekranie same pieśni, sterowanie z telefonu.
+
+Zmienisz to później w USTAWIENIACH albo w CantioPilocie.")
+  kod=$?
+  if [ "$kod" -eq 0 ]; then tryb=dual
+  elif [ "$odp" = "Tylko projekcja" ]; then tryb=server
+  elif [ "$kod" -eq 1 ]; then exit 0   # rezygnacja: nic nie zapisujemy
+  else echo "Nie udało się zapytać o tryb (zenity: kod $kod)." >&2; exit 1; fi
+  mkdir -p "$DATA" && chmod 700 "$DATA" && printf '%s\n' "$tryb" > "$CFG" || exit 1
+fi
+
+exec /opt/cantio/cantio-run.sh

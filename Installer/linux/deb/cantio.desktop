@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cantio
+Comment=Wyświetlanie pieśni w kościele
+Comment[en]=Song projection for churches
+Comment[es]=Proyección de cantos para iglesias
+Exec=/usr/bin/cantio
+Icon=cantio
+Terminal=false
+Categories=AudioVideo;Presentation;
+StartupWMClass=Cantio.Linux
