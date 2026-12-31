@@ -9,6 +9,7 @@ unset BASH_ENV ENV
 [ "$(id -u)" -eq 0 ] || { echo "uruchom przez sudo" >&2; exit 1; }
 [ -e /var/lib/cantio/kreator-trwa ] || { echo "kreator juz zakonczony" >&2; exit 1; }
 P=/etc/NetworkManager/system-connections/cantio-wifi.nmconnection
+H=/etc/NetworkManager/system-connections/cantio-hotspot.nmconnection
 
 czytaj() { IFS= read -r SSID && IFS= read -r PSK || { echo "brak danych" >&2; exit 1; }
   [ "${#SSID}" -ge 1 ] && [ "${#SSID}" -le 32 ] || { echo "nazwa sieci: 1-32 znaki" >&2; exit 2; }
@@ -17,6 +18,8 @@ bajty() { local b; for b in $(printf '%s' "$1" | od -An -v -tu1); do printf '%s;
 
 case "${1:-}" in
   lista)   # nazwy sieci w zasiegu, najsilniejsze pierwsze; kod 3 = brak karty Wi-Fi
+    # powtorka po przerwanym kreatorze: wybor sieci zaczyna sie od zera (stary hotspot wygrywalby z nowa siecia Wi-Fi)
+    if [ -e "$H" ] || [ -e "$P" ]; then rm -f "$H" "$P"; nmcli connection reload; sleep 3; fi
     nmcli -t -f TYPE device | grep -qx wifi || exit 3
     LC_ALL=C.UTF-8 nmcli -t -e no -f SSID device wifi list --rescan yes | awk 'NF && !s[$0]++' | head -n 30 ;;
   wifi)
@@ -30,7 +33,6 @@ case "${1:-}" in
   hotspot)
     czytaj hotspot
     # powtorka po przerwanym kreatorze: cantio-tryb nie pyta o nazwe i haslo, gdy profil juz jest, wiec stary znika
-    H=/etc/NetworkManager/system-connections/cantio-hotspot.nmconnection
     if [ -e "$H" ]; then rm -f "$H"; nmcli connection reload; fi
     printf '%s\n%s\n%s\n' "$SSID" "$PSK" "$PSK" | cantio-tryb -t kosciol >/dev/null 2>&1 || exit 4
     for _ in $(seq 1 45); do

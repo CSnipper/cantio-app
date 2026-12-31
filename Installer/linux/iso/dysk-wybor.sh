@@ -19,22 +19,29 @@ done
 [ "$ILE" -gt 0 ] || exit 0   # nic nie pasuje: pyta zwykly instalator Debiana
 W=$KODY
 debconf-loadtemplate cantio /cdrom/cantio/cantio.templates
+# przy powtorce kroku pytania maja pasc od nowa, bez starej zgody
+for q in cantio/dysk cantio/kasuj cantio/przerwano; do db_fset $q seen false || true; done
+db_set cantio/kasuj false || true
+db_set partman/confirm false && db_fset partman/confirm seen false || true
+przerwij() {
+  db_input critical cantio/przerwano || true
+  db_go || true
+  poweroff; sleep 60; exit 1
+}
 if [ "$ILE" -gt 1 ] || [ "$USB" = 1 ]; then
   db_subst cantio/dysk KODY "$KODY"; db_subst cantio/dysk OPISY "$OPISY"
   db_input critical cantio/dysk || true
   db_go || true
   db_get cantio/dysk; W=$RET
 fi
+[ -n "$W" ] && grep -q "^$W " $LISTA || przerwij   # tylko dysk z pokazanej listy
 db_subst cantio/kasuj DYSK "$(sed -n "s|^$W ||p" $LISTA)"
 db_input critical cantio/kasuj || true
 db_go || true
 db_get cantio/kasuj
-if [ "$RET" != true ]; then
-  db_input critical cantio/przerwano || true
-  db_go || true
-  poweroff; sleep 60; exit 1
-fi
+[ "$RET" = true ] || przerwij
 # zgoda juz padla, z nazwa dysku: Debian nie pyta drugi raz
+# shortcut: zgoda obowiazuje do konca instalatora, takze gdy ktos po bledzie wejdzie w reczny podzial dyskow
 for p in partman/confirm partman/confirm_nooverwrite; do db_set $p true && db_fset $p seen true || true; done
 db_set partman-auto/disk "$W"
 db_fset partman-auto/disk seen true
