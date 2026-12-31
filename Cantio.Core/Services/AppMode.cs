@@ -58,6 +58,24 @@ public static class AppMode
     public static AppModeKind Resolve(string? settingValue, string? fileValue) =>
         settingValue is null ? Parse(fileValue) : Parse(settingValue);
 
+    /// <summary>
+    /// Zapis <c>initial_mode.cfg</c> w formacie install.sh (<c>server</c>/<c>dual</c> + koniec linii), atomowo.
+    /// Dowiązanie symboliczne pod nazwą pliku = wyjątek, nic nie jest zapisywane.
+    /// </summary>
+    public static void WriteConfigFile(string appDataFolder, AppModeKind mode)
+    {
+        var path = Path.Combine(appDataFolder, ConfigFileName);
+        if (new FileInfo(path).LinkTarget != null) throw new IOException($"{ConfigFileName} jest dowiązaniem - nie zapisuję.");
+        var tmp = path + ".tmp";
+        File.Delete(tmp);   // usuwa samo dowiązanie, nie jego cel
+        using (var file = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write))
+        {
+            file.Write(System.Text.Encoding.ASCII.GetBytes(ToSettingValue(mode) + "\n"));
+            file.Flush(true);
+        }
+        File.Move(tmp, path, overwrite: true);
+    }
+
     /// <summary>Odczyt <c>initial_mode.cfg</c> z katalogu danych; brak pliku/błąd = null.</summary>
     public static string? ReadConfigFile(string appDataFolder)
     {

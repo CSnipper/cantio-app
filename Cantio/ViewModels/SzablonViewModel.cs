@@ -807,6 +807,12 @@ public partial class SzablonViewModel : ObservableObject
                 "Cantio", MessageBoxButton.OK, MessageBoxImage.Error);
             return;   // NIC nie zostało rozpakowane (podklasa UnsafeZipEntryException — musi być przed nią)
         }
+        catch (MaintenanceOps.ZipRefusedException ex)
+        {
+            MessageBox.Show(LocalizationManager.Get("Msg.ImportZipRefused." + ex.EntryName),
+                "Cantio", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;   // też podklasa UnsafeZipEntryException
+        }
         catch (MaintenanceOps.UnsafeZipEntryException ex)
         {
             MessageBox.Show(

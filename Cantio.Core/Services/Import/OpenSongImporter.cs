@@ -328,7 +328,12 @@ public class OpenSongImporter : ILyricsImporter
         {
             // wszystkie pliki — nazwy mają kropki ("św. Michała"), więc rozszerzenia nie da się ufać;
             // nie-pieśni odpadają w ParseSongFile (null → Pominięto). Pomijamy foldery .svn/.git (segmenty ścieżki).
-            return Directory.GetFiles(_sourcePath, "*", SearchOption.AllDirectories)
+            // Linux: bez dowiązań (na pendrivie mogą prowadzić do całego dysku). Na Windows tak samo oznaczone bywają pliki OneDrive.
+            return Directory.GetFiles(_sourcePath, "*", new EnumerationOptions
+                {
+                    RecurseSubdirectories = true, IgnoreInaccessible = false,
+                    AttributesToSkip = OperatingSystem.IsWindows() ? 0 : FileAttributes.ReparsePoint
+                })
                 .Where(f => !Path.GetRelativePath(_sourcePath, f).Split('\\', '/')[..^1]
                     .Any(seg => seg is ".svn" or ".git"))
                 .ToList();

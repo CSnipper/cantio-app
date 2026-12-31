@@ -95,6 +95,8 @@ public static class PilotMaintenance
     public const string MessageFileNotFound    = "file_not_found";
     /// <summary>Plik podany do przywrócenia NIE JEST bazą SQLite — działająca baza NIE została tknięta.</summary>
     public const string MessageNotADatabase    = "not_a_database";
+    /// <summary>Baza do przywrócenia pochodzi z nowszego Cantio — po podmianie program by nie wstał.</summary>
+    public const string MessageDatabaseTooNew  = "database_too_new";
     /// <summary>Archiwum zawiera wpis wychodzący poza katalog danych („zip slip") — ODRZUCONE w całości.</summary>
     public const string MessageUnsafeEntry     = "zip_entry_outside_target";
     /// <summary>Kategoria zastępcza o podanej nazwie nie istnieje (nie zgadujemy, do której trafią pieśni).</summary>
@@ -171,6 +173,49 @@ public static class PilotMaintenance
     public readonly record struct Result(string? Response, Func<Func<string, Task>, Task>? Work);
 
     private static readonly Result Ignored = new(null, null);
+
+    /// <summary>Operacja z okna programu: w odróżnieniu od telefonu podaje PEŁNĄ ścieżkę (dla OpenSong także katalog).</summary>
+    /// <param name="Confirm">Jak <c>confirm:true</c> z telefonu — bez niego operacje nieodwracalne są odrzucane.</param>
+    /// <param name="OszGroup">Grupa zestawów importowanych z OSZ (opcjonalna).</param>
+    public sealed record LocalRequest(
+        string Op,
+        string? Path = null,
+        bool Confirm = false,
+        MaintenanceOps.SongImportFormat Format = MaintenanceOps.SongImportFormat.OpenLpSqlite,
+        Import.ImportOptions? Options = null,
+        string? OszGroup = null);
+
+    /// <param name="Message">Kod odmowy/niepowodzenia (<c>Reason*</c>, <c>Message*</c>) albo opis wyjątku; null = udało się.</param>
+    /// <param name="Data">Te same pola co <c>result</c> na łączu (<c>file</c>, <c>imported</c>, <c>backupFile</c>…).</param>
+    /// <param name="Errors">Komunikaty błędów importera (dla okna; nie trafiają do logu ani na łącze).</param>
+    public sealed record LocalResult(
+        bool Ok, string? Message, IReadOnlyDictionary<string, object?> Data, IReadOnlyList<string> Errors);
+
+    /// <summary>
+    /// Wejście dla okna: ta sama blokada i ta sama ścieżka wykonania co z telefonu (kontrola pliku, kopia, restart).
+    /// Kopia i eksport lądują w folderze wymiany. Praca idzie poza wątkiem wywołującego (importery są synchroniczne).
+    /// </summary>
+    /// <param name="progress">Procent 0–100, z dowolnego wątku.</param>
+    /// <param name="broadcast">Rozgłoszenie <c>maintenance_progress</c> do pilotów.</param>
+    public static async Task<LocalResult> RunLocalAsync(
+        Runner runner, DatabaseService db, LocalRequest request,
+        Action<int>? progress = null, Func<string, Task>? broadcast = null)
+    {
+        static LocalResult Fail(string reason) => new(false, reason, new Dictionary<string, object?>(), []);
+
+        var op = request.Op;
+        if (!IsKnown(op)) return Fail(ReasonUnknownOp);
+        if (IsDestructive(op) && !request.Confirm) return Fail(ReasonConfirmRequired);
+        if (NeedsFile(op) && !System.IO.Path.IsPathFullyQualified(request.Path ?? "")) return Fail(ReasonBadFile);
+        if (!runner.TryStart(out var taskId)) return Fail(ReasonBusy);
+
+        var errors = new List<string>();
+        var inner = new Request(op, NeedsFile(op) ? request.Path : null, request.Format,
+            request.Options ?? new Import.ImportOptions(), null, AllowDirectory: true, request.OszGroup, errors);
+        var (failure, result) = await Task.Run(() =>
+            ExecuteAsync(runner, db, taskId, inner, broadcast ?? (_ => Task.CompletedTask), progress));
+        return new LocalResult(failure is null, failure, result ?? [], errors);
+    }
 
     /// <summary>Czy <paramref name="type"/> obsługuje ta klasa (routing w RemoteControlServer).</summary>
     public static bool IsCommand(string? type) => type is GetFilesCommand or RunCommand;
@@ -256,13 +301,19 @@ public static class PilotMaintenance
     /// <summary>Czy operacja bierze plik z folderu wymiany.</summary>
     private static bool NeedsFile(string op) => op is OpRestoreDb or OpImportZip or OpImportSongs;
 
+    private static bool IsKnown(string op) => op is OpBackupDb or OpExportZip or OpImportPsalms
+                                                 or OpRestoreDb or OpImportZip or OpClearDb or OpImportSongs;
+
     /// <summary>Sparsowane wejście jednej operacji — wszystko, co potrzebne, wyjęte z JSON-a raz.</summary>
     private sealed record Request(
         string Op,
         string? FilePath,
         MaintenanceOps.SongImportFormat Format,
         Import.ImportOptions Options,
-        string? FallbackCategory);
+        string? FallbackCategory,
+        bool AllowDirectory = false,
+        string? OszGroup = null,
+        List<string>? Errors = null);
 
     private static Result Run(Runner runner, DatabaseService db, JsonElement root)
     {
@@ -273,8 +324,7 @@ public static class PilotMaintenance
         // Nieznaną operację odsiewamy PRZED rezerwacją blokady — inaczej literówka z tabletu
         // blokowałaby maszynę na czas, którego nikt nie zwolni. Tą samą drogą idą pozostałe
         // odmowy „z kształtu komendy": nic nie startuje, więc nie ma czego zwalniać.
-        if (op is not (OpBackupDb or OpExportZip or OpImportPsalms
-                       or OpRestoreDb or OpImportZip or OpClearDb or OpImportSongs))
+        if (!IsKnown(op))
             return Refuse(ReasonUnknownOp, op);
 
         // POTWIERDZENIE operacji nieodwracalnej. Komenda, która kasuje całą bazę parafii, nie
@@ -346,11 +396,14 @@ public static class PilotMaintenance
     /// wyjścia — sukces, niepowodzenie logiczne, wyjątek — kończy się <c>done</c> albo
     /// <c>failed</c>; <c>finally</c> zwalnia blokadę niezależnie od wszystkiego.
     /// </summary>
-    private static async Task ExecuteAsync(Runner runner, DatabaseService db,
-                                           string taskId, Request request, Func<string, Task> broadcast)
+    private static async Task<(string? Failure, Dictionary<string, object?>? Result)> ExecuteAsync(
+        Runner runner, DatabaseService db, string taskId, Request request, Func<string, Task> broadcast,
+        Action<int>? progress = null)
     {
         var op = request.Op;
         bool restart = false;
+        string? failure = null;
+        Dictionary<string, object?>? result = null;
         try
         {
             await SafeSendAsync(broadcast, BuildProgressJson(taskId, op, StateRunning, 0));
@@ -360,6 +413,12 @@ public static class PilotMaintenance
             // Pompa postępu: operacje są SYNCHRONICZNE i blokujące, więc procent zgłaszają
             // do zmiennej, a rozgłasza go osobne zadanie. Pompę zatrzymujemy PRZED komunikatem
             // terminalnym, żeby spóźniony `running` nie przyszedł po `done`.
+            void Report(int p)
+            {
+                Volatile.Write(ref percent, p);
+                // Błąd okna nie może przerwać importu ani przywracania w połowie.
+                try { progress?.Invoke(p); } catch { }
+            }
             var pump = Task.Run(async () =>
             {
                 int last = 0;
@@ -374,9 +433,6 @@ public static class PilotMaintenance
                     }
                 }
             });
-
-            string? failure = null;
-            Dictionary<string, object?>? result = null;
 
             try
             {
@@ -394,7 +450,7 @@ public static class PilotMaintenance
                     {
                         var name = MaintenanceOps.ExportFileName(DateTime.Now);
                         var dest = Path.Combine(ExchangeFolder.EnsureCreated(), name);
-                        await Task.Run(() => MaintenanceOps.ExportZip(dest, p => Volatile.Write(ref percent, p)));
+                        await Task.Run(() => MaintenanceOps.ExportZip(dest, Report));
                         result = new Dictionary<string, object?> { ["file"] = name };
                         break;
                     }
@@ -409,7 +465,9 @@ public static class PilotMaintenance
                     }
                     case OpImportSongs:
                     {
-                        if (!File.Exists(request.FilePath!)) { failure = MessageFileNotFound; break; }
+                        bool directory = request.AllowDirectory && request.Format == MaintenanceOps.SongImportFormat.OpenSong
+                                         && Directory.Exists(request.FilePath);
+                        if (!directory && !File.Exists(request.FilePath!)) { failure = MessageFileNotFound; break; }
 
                         // Kategoria zastępcza przychodzi NAZWĄ (tablet nie zna identyfikatorów
                         // z bazy desktopu). Nieznana nazwa = odmowa, nie „wrzućmy gdziekolwiek":
@@ -424,7 +482,7 @@ public static class PilotMaintenance
 
                         var outcome = await MaintenanceOps.ImportSongsAsync(
                             db, request.FilePath!, request.Format, request.Options,
-                            p => Volatile.Write(ref percent, p));
+                            Report, request.Errors, request.OszGroup);
                         result = new Dictionary<string, object?>
                         {
                             ["imported"] = outcome.Imported,
@@ -440,7 +498,7 @@ public static class PilotMaintenance
                         // najpierw sprawdzamy plik (żeby nie zrobić kopii „na zapas" przy pomyłce),
                         // potem robimy KOPIĘ ZAPASOWĄ, dopiero na końcu niszczymy.
                         var (fail, backupName) = await RunDestructiveAsync(
-                            db, request, p => Volatile.Write(ref percent, p));
+                            db, request, Report);
                         if (fail != null) { failure = fail; break; }
 
                         result = new Dictionary<string, object?>
@@ -463,21 +521,27 @@ public static class PilotMaintenance
             }
 
             if (failure != null) restart = false;   // nic nie zniszczono — nie ma po co restartować
+            // Zwolnienie PRZED komunikatem: telefon po „gotowe" może od razu zlecić następną operację. Przed restartem dopiero po komunikacie.
+            if (!restart) runner.Finish(taskId);
 
             await SafeSendAsync(broadcast, failure is null
                 ? BuildProgressJson(taskId, op, StateDone, 100, result: result)
-                : BuildProgressJson(taskId, op, StateFailed, 0, failure));
+                : BuildProgressJson(taskId, op, StateFailed, 0, WithoutFolder(failure, request.FilePath)));
         }
         catch (Exception ex)
         {
             // ZAWSZE komunikat terminalny — cisza po acku zawiesza tablet (zob. opis klasy).
             restart = false;
-            await SafeSendAsync(broadcast, BuildProgressJson(taskId, op, StateFailed, 0, Describe(ex)));
+            failure = Describe(ex);
+            runner.Finish(taskId);
+            await SafeSendAsync(broadcast, BuildProgressJson(taskId, op, StateFailed, 0, WithoutFolder(failure, request.FilePath)));
         }
         finally
         {
             runner.Finish(taskId);
         }
+
+        if (failure != null) AppLog.Write("Maintenance", $"{op}: {WithoutFolder(failure, request.FilePath)}");
 
         // RESTART NA SAMYM KOŃCU, już PO komunikacie terminalnym i po zwolnieniu blokady.
         // Odwrotna kolejność znaczy, że tablet nigdy się nie dowie, czy operacja się udała —
@@ -487,6 +551,7 @@ public static class PilotMaintenance
             try { Restart?.Invoke(); }
             catch { /* gospodarz zaloguje; my nie mamy już czego uratować */ }
         }
+        return (failure, failure is null ? result : null);
     }
 
     /// <summary>
@@ -510,24 +575,19 @@ public static class PilotMaintenance
         {
             if (!File.Exists(request.FilePath!)) return (MessageFileNotFound, null);
 
-            if (request.Op == OpRestoreDb && !MaintenanceOps.LooksLikeSqliteDatabase(request.FilePath!))
-                return (MessageNotADatabase, null);
-
-            if (request.Op == OpImportZip)
+            // Sprawdzenie pliku PRZED kopią zapasową: pomyłka ani archiwum-pułapka nie kosztują nawet kopii bazy.
+            // ImportZip sprawdza drugi raz (jest jedynym strażnikiem dla przycisku w oknie).
+            try
             {
-                // Sprawdzenie „zip slipa" PRZED kopią zapasową i przed rozpakowaniem czegokolwiek.
-                // Samo rozpakowanie robi tę kontrolę drugi raz (jest jedynym strażnikiem dla
-                // przycisku w oknie) — tu chodzi o to, żeby archiwum-pułapka nie kosztowało nawet
-                // kopii bazy.
-                try
-                {
-                    using var zip = System.IO.Compression.ZipFile.OpenRead(request.FilePath!);
-                    foreach (var entry in zip.Entries)
-                        if (MaintenanceOps.SafeExtractPath(Helpers.AppPaths.Root, entry.FullName) is null)
-                            return (MessageUnsafeEntry, null);
-                }
-                catch (Exception ex) { return (Describe(ex), null); }
+                var check = request.Op == OpRestoreDb
+                    ? MaintenanceOps.CheckDatabase(request.FilePath!)
+                    : MaintenanceOps.CheckArchive(request.FilePath!);
+                if (check.Problem != null) return (check.Problem, null);
             }
+            catch (MaintenanceOps.NotADatabaseEntryException) { return (MessageNotADatabase, null); }
+            catch (MaintenanceOps.ZipRefusedException ex) { return (ex.EntryName, null); }
+            catch (MaintenanceOps.UnsafeZipEntryException) { return (MessageUnsafeEntry, null); }
+            catch (Exception ex) { return (Describe(ex), null); }
         }
 
         // ── 2. Automatyczna kopia zapasowa ──
@@ -551,16 +611,21 @@ public static class PilotMaintenance
         return (null, backupName);
     }
 
+    /// <summary>Do telefonów idzie sama nazwa pliku: okno może wskazać dowolny katalog komputera.</summary>
+    private static string WithoutFolder(string text, string? path) =>
+        string.IsNullOrEmpty(path) ? text : text.Replace(path, Path.GetFileName(path));
+
     /// <summary>Krótki opis błędu dla tabletu — typ wyjątku niesie sens, gdy komunikat jest po angielsku.</summary>
     private static string Describe(Exception ex) =>
         string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : $"{ex.GetType().Name}: {ex.Message}";
 
     /// <summary>
     /// Wysyłka, która NIE MOŻE przewrócić operacji: zerwane łącze w trakcie kopiowania bazy
-    /// jest normalne (tablet uśpiono), a wyjątek stąd zjadłby komunikat terminalny.
+    /// jest normalne (tablet uśpiono), a wyjątek stąd zjadłby komunikat terminalny. Limit czasu: telefon,
+    /// który przestał odbierać, nie może trzymać blokady operacji (i zamykania programu) bez końca.
     /// </summary>
     private static async Task SafeSendAsync(Func<string, Task> broadcast, string json)
     {
-        try { await broadcast(json); } catch { }
+        try { await broadcast(json).WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
     }
 }

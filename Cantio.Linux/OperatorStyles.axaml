@@ -61,6 +61,7 @@
                                    IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNullOrEmpty}}"/>
                         <TextPresenter Name="PART_TextPresenter"
                                        Text="{TemplateBinding Text, Mode=TwoWay}"
+                                       PasswordChar="{TemplateBinding PasswordChar}"
                                        CaretIndex="{TemplateBinding CaretIndex}"
                                        SelectionStart="{TemplateBinding SelectionStart}"
                                        SelectionEnd="{TemplateBinding SelectionEnd}"
@@ -131,6 +132,14 @@
     <Style Selector="Button.TabBtn:pointerover, Button.TabBtnActive:pointerover">
         <Setter Property="Background" Value="#08ffffff"/>
         <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+    </Style>
+
+    <!-- Zakładki z prawą kreską (WYGLĄD, WESPRZYJ; WPF BorderThickness="1,0,1,1") - stylem, żeby aktywna zachowała złoty dół -->
+    <Style Selector="Button.TabBtn.edge">
+        <Setter Property="BorderThickness" Value="1,0,1,1"/>
+    </Style>
+    <Style Selector="Button.TabBtnActive.edge">
+        <Setter Property="BorderThickness" Value="1,0,1,3"/>
     </Style>
 
     <!-- OutlineBtn / PinnedSetBtn (jak aktywna pozycja ZESTAW; hover z OutlineBtn) -->
@@ -251,12 +260,23 @@
     <Style Selector="Button.DeviceBarBtn">
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="FontSize" Value="15"/>
-        <Setter Property="MinWidth" Value="40"/>
-        <Setter Property="MinHeight" Value="40"/>
+        <Setter Property="MinWidth" Value="44"/>
+        <Setter Property="MinHeight" Value="44"/>
         <Setter Property="Padding" Value="8,4"/>
-        <Setter Property="Margin" Value="0,0,6,0"/>
+        <Setter Property="Margin" Value="0,2,6,2"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="CornerRadius" Value="4"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.BgSelected}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+    </Style>
+    <Style Selector="Button.DeviceBarBtn.unknown">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="Button.DeviceBarBtn.on">
+        <Setter Property="Background" Value="{DynamicResource Brush.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}"/>
     </Style>
     <Style Selector="Button.DeviceBarBtn:pointerover /template/ Border#Bd">
         <Setter Property="Opacity" Value="0.8"/>
@@ -530,6 +550,25 @@
     <Style Selector="Button.OutlineBtn.active">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+    </Style>
+
+    <!-- ===== Zakładki inne niż WYŚWIETLANIE (etap 5c, D3): kontrolki bez fokusu, żeby Spacja i strzałki dalej prowadziły projekcję.
+         Pola tekstowe zostają fokusowalne. Klasę OpTab nadaje OperatorTabs.cs. ===== -->
+    <Style Selector=":is(UserControl).OpTab :is(Button), :is(UserControl).OpTab :is(ComboBox), :is(UserControl).OpTab :is(Slider), :is(UserControl).OpTab :is(ListBox), :is(UserControl).OpTab :is(ListBoxItem)">
+        <Setter Property="Focusable" Value="False"/>
+    </Style>
+
+    <!-- Zakładki pod dotyk: pola wyboru i pozycje list rozwijanych min. 44 px -->
+    <Style Selector=":is(UserControl).OpTab :is(CheckBox), :is(UserControl).OpTab :is(RadioButton)">
+        <Setter Property="MinHeight" Value="44"/>
+    </Style>
+    <!-- Fluent trzyma znacznik przy górnej krawędzi; przy 44 px napis (na środku) by mu uciekł -->
+    <Style Selector=":is(UserControl).OpTab CheckBox /template/ Grid > Grid, :is(UserControl).OpTab RadioButton /template/ Grid > Grid">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector=":is(UserControl).OpTab ComboBox.DarkCombo ComboBoxItem">
+        <Setter Property="MinHeight" Value="44"/>
+        <Setter Property="FontSize" Value="16"/>
     </Style>
 
     <!-- ===== Przewijanie ===== -->

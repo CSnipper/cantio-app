@@ -18,6 +18,12 @@ public sealed class PilotAdminCallbacks
     public Action? Restart { get; set; }
 }
 
+/// <summary>Kto zmienił ustawienia: okno operatora (metody <c>Apply*Async</c>) czy telefon (WebSocket).</summary>
+public enum PilotChangeSource { Window, Phone }
+
+/// <summary>Co się zmieniło. <c>Pin</c> = zmienił się PIN (w tej samej komendzie mogły też zmienić się inne ustawienia systemowe).</summary>
+public enum PilotChangeKind { System, Display, Pin }
+
 /// <summary>
 /// Komendy ustawień wyglądu i systemu (z bezpiecznikiem ekranu i portu), konserwacji, urządzeń i restartu dla
 /// gospodarza bez WPF (Linux) — na tych samych klasach Core co <c>MainWindow</c> (<see cref="PilotDisplaySettings"/>,
@@ -49,43 +55,8 @@ public sealed class PilotAdminCommands
         PilotSystemSettings.PortTrialArm = prev => db.SaveSettingAsync(PilotPortTrial.Key, prev.ToString(System.Globalization.CultureInfo.InvariantCulture));
         devices.DevicesChanged += () => _ = BroadcastDevicesAsync();
 
-        server.DisplaySettingsCommandRequested += async (ws, raw) =>
-        {
-            try
-            {
-                var result = await PilotDisplaySettings.HandleAsync(db, raw);
-                if (result.Response  != null) await server.SendToClientAsync(ws, result.Response);
-                if (result.Broadcast != null) await server.BroadcastJsonAsync(result.Broadcast);
-                if (result.Changed && _cb.DisplayChanged != null)
-                    Fire(async () =>
-                    {
-                        try { await _cb.DisplayChanged(); }
-                        catch (Exception ex) { AppLog.Write("Pilot", $"Odświeżenie wyglądu: {ex.Message}"); }
-                    });
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda ustawień wyglądu: {ex.Message}"); }
-        };
-
-        server.SystemSettingsCommandRequested += async (ws, raw) =>
-        {
-            PilotSystemSettings.Result result;
-            int expiry = 0;
-            // Pod bramką tylko stan próby i baza; wysyłka do telefonu dopiero po zwolnieniu (wolny telefon nie może opóźnić wygasania próby).
-            await _trialGate.WaitAsync();
-            try
-            {
-                result = await PilotSystemSettings.HandleAsync(db, raw, Screens(), _trial);
-                await SyncTrialKeyAsync();
-                // Odliczanie: budzik „głupi" — po przebudzeniu pyta maszynę próby (przedłużenie lub potwierdzenie = nic do roboty).
-                if (result.ApplyScreen != null && _trial.IsScreenPending(DateTime.UtcNow)) expiry = SystemSettingsTrial.DefaultSeconds + 1;
-                if (result.ApplyPort != null && _trial.IsPortPending(DateTime.UtcNow)) expiry = SystemSettingsTrial.PortSeconds + 1;
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda ustawień systemowych: {ex.Message}"); return; }
-            finally { _trialGate.Release(); }
-            if (expiry > 0) ScheduleExpiry(expiry);   // przed wysyłką: zawieszony telefon nie może opóźnić budzika wygaśnięcia
-            try { await DeliverAsync(result, ws); }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Odpowiedź ustawień systemowych: {ex.Message}"); }
-        };
+        server.DisplaySettingsCommandRequested += async (ws, raw) => await RunDisplayAsync(ws, raw);
+        server.SystemSettingsCommandRequested += async (ws, raw) => await RunSystemAsync(ws, raw);
 
         server.MaintenanceCommandRequested += async (ws, raw) =>
         {
@@ -93,22 +64,13 @@ public sealed class PilotAdminCommands
             {
                 var result = PilotMaintenance.Handle(_runner, db, raw);
                 // Work musi wystartować zawsze — zwalnia blokadę „busy", nawet gdy tablet zniknął przed ack.
-                try { if (result.Response != null) await server.SendToClientAsync(ws, result.Response); }
+                try { if (result.Response != null) await server.SendToClientAsync(ws, result.Response).WaitAsync(TimeSpan.FromSeconds(5)); }
                 finally { if (result.Work != null) _ = result.Work(json => server.BroadcastJsonAsync(json)); }
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"Komenda konserwacji: {ex.Message}"); }
         };
 
-        server.DevicesCommandRequested += async (ws, raw) =>
-        {
-            try
-            {
-                var result = await PilotDevices.HandleAsync(raw);
-                try { if (result.Response != null) await server.SendToClientAsync(ws, result.Response); }
-                finally { if (result.Work != null) _ = result.Work(json => server.BroadcastJsonAsync(json)); }
-            }
-            catch (Exception ex) { AppLog.Write("Pilot", $"Komenda urządzeń: {ex.Message}"); }
-        };
+        server.DevicesCommandRequested += async (ws, raw) => await RunDevicesAsync(ws, raw, null);
         server.DevicesPowerAllRequested += async on =>
         {
             try { await devices.SetAllPowerAsync(on); }
@@ -122,6 +84,113 @@ public sealed class PilotAdminCommands
             _cb.Restart?.Invoke();
             return Task.CompletedTask;
         });
+    }
+
+    /// <summary>
+    /// Ustawienia się zmieniły (z okna albo z telefonu; także cofnięcie próby po wygaśnięciu i jej potwierdzenie).
+    /// Może przyjść z DOWOLNEGO wątku — okno przerzuca na wątek UI samo.
+    /// </summary>
+    public event Action<PilotChangeSource, PilotChangeKind>? Changed;
+
+    /// <summary>Czy trwa próba ekranu (okno zamyka pytanie, gdy potwierdził telefon albo minął czas).</summary>
+    public bool ScreenTrialPending => _trial.IsScreenPending(DateTime.UtcNow);
+
+    /// <summary>Komenda <c>PilotSystemSettings</c> z okna — ta sama ścieżka co z telefonu. Zwraca ack (JSON) albo null (błąd, w logu).</summary>
+    public Task<string?> ApplySystemAsync(string rawJson) => RunSystemAsync(null, rawJson);
+
+    /// <summary>Komenda <c>PilotDisplaySettings</c> z okna — ta sama ścieżka co z telefonu. Zwraca ack (JSON) albo null.</summary>
+    public Task<string?> ApplyDisplayAsync(string rawJson) => RunDisplayAsync(null, rawJson);
+
+    /// <summary>
+    /// Komenda <c>PilotDevices</c> z okna — ta sama walidacja co z telefonu. Zwraca ack (JSON) albo null.
+    /// <paramref name="onMessage"/> dostaje to, co komenda rozgłasza po acku (lista, wynik wykrywania i parowania), z dowolnego wątku.
+    /// </summary>
+    public Task<string?> ApplyDevicesAsync(string rawJson, Action<string>? onMessage = null) => RunDevicesAsync(null, rawJson, onMessage);
+
+    /// <summary>Konserwacja z okna: ta sama blokada „jedna naraz" co komendy telefonu; telefony widzą postęp.</summary>
+    public Task<PilotMaintenance.LocalResult> RunMaintenanceAsync(PilotMaintenance.LocalRequest request, Action<int>? progress = null) =>
+        PilotMaintenance.RunLocalAsync(_runner, _db, request, progress, json => _server.BroadcastJsonAsync(json));
+
+    /// <summary>true = trwa operacja na bazie (z okna albo z telefonu) — programu nie wolno wtedy urwać.</summary>
+    public bool MaintenanceBusy => _runner.IsBusy;
+
+    /// <summary>Ta sama blokada dla operacji okna spoza konserwacji (zestawy na rok, zapis na pendrive). null = zajęte.</summary>
+    public IDisposable? TryHoldMaintenance() => _runner.TryStart(out var id) ? new Hold(_runner, id) : null;
+
+    private sealed class Hold(PilotMaintenance.Runner runner, string id) : IDisposable
+    {
+        public void Dispose() => runner.Finish(id);
+    }
+
+    private static PilotChangeSource SourceOf(WebSocket? ws) => ws == null ? PilotChangeSource.Window : PilotChangeSource.Phone;
+
+    private void RaiseChanged(PilotChangeSource source, PilotChangeKind kind) =>
+        Fire(() => { Changed?.Invoke(source, kind); return Task.CompletedTask; });
+
+    private async Task<string?> RunDisplayAsync(WebSocket? ws, string raw)
+    {
+        try
+        {
+            var result = await PilotDisplaySettings.HandleAsync(_db, raw);
+            if (result.Response  != null && ws != null) await _server.SendToClientAsync(ws, result.Response);
+            if (result.Broadcast != null) await _server.BroadcastJsonAsync(result.Broadcast);
+            if (result.Changed && _cb.DisplayChanged != null)
+                Fire(async () =>
+                {
+                    try { await _cb.DisplayChanged(); }
+                    catch (Exception ex) { AppLog.Write("Pilot", $"Odświeżenie wyglądu: {ex.Message}"); }
+                });
+            if (result.Changed) RaiseChanged(SourceOf(ws), PilotChangeKind.Display);
+            return result.Response;
+        }
+        catch (Exception ex) { AppLog.Write("Pilot", $"Komenda ustawień wyglądu: {ex.Message}"); return null; }
+    }
+
+    private async Task<string?> RunSystemAsync(WebSocket? ws, string raw)
+    {
+        var source = SourceOf(ws);
+        PilotSystemSettings.Result result;
+        PilotChangeKind? changed = null;
+        int expiry = 0;
+        // Pod bramką tylko stan próby i baza; wysyłka do telefonu dopiero po zwolnieniu (wolny telefon nie może opóźnić wygasania próby).
+        await _trialGate.WaitAsync();
+        try
+        {
+            var pinBefore = await _db.GetSettingAsync(PilotSystemSettings.KeyPilotPin);
+            bool pendingBefore = TrialPending();
+            result = await PilotSystemSettings.HandleAsync(_db, raw, Screens(), _trial);
+            await SyncTrialKeyAsync();
+            // Odliczanie: budzik „głupi" — po przebudzeniu pyta maszynę próby (przedłużenie lub potwierdzenie = nic do roboty).
+            if (result.ApplyScreen != null && _trial.IsScreenPending(DateTime.UtcNow)) expiry = SystemSettingsTrial.DefaultSeconds + 1;
+            if (result.ApplyPort != null && _trial.IsPortPending(DateTime.UtcNow)) expiry = SystemSettingsTrial.PortSeconds + 1;
+            if (result.Broadcast != null || (pendingBefore && !TrialPending()))
+                changed = result.ApplyForgetPin != null || pinBefore != await _db.GetSettingAsync(PilotSystemSettings.KeyPilotPin)
+                    ? PilotChangeKind.Pin : PilotChangeKind.System;
+        }
+        catch (Exception ex) { AppLog.Write("Pilot", $"Komenda ustawień systemowych: {ex.Message}"); return null; }
+        finally { _trialGate.Release(); }
+        if (expiry > 0) ScheduleExpiry(expiry, source);   // przed wysyłką: zawieszony telefon nie może opóźnić budzika wygaśnięcia
+        try { await DeliverAsync(result, source, changed, ws); }
+        catch (Exception ex) { AppLog.Write("Pilot", $"Odpowiedź ustawień systemowych: {ex.Message}"); }
+        return result.Response;
+    }
+
+    private bool TrialPending() => _trial.IsScreenPending(DateTime.UtcNow) || _trial.IsPortPending(DateTime.UtcNow);
+
+    private async Task<string?> RunDevicesAsync(WebSocket? ws, string raw, Action<string>? onMessage)
+    {
+        try
+        {
+            var result = await PilotDevices.HandleAsync(raw);
+            try { if (result.Response != null && ws != null) await _server.SendToClientAsync(ws, result.Response); }
+            finally
+            {
+                if (result.Work != null)
+                    _ = result.Work(async json => { await _server.BroadcastJsonAsync(json); onMessage?.Invoke(json); });
+            }
+            return result.Response;
+        }
+        catch (Exception ex) { AppLog.Write("Pilot", $"Komenda urządzeń: {ex.Message}"); return null; }
     }
 
     private IReadOnlyList<PilotSystemSettings.ScreenInfo> Screens() => _cb.Screens?.Invoke() ?? [];
@@ -165,7 +234,8 @@ public sealed class PilotAdminCommands
         else if (await _db.GetSettingAsync(PilotPortTrial.Key) != null) await _db.DeleteSettingAsync(PilotPortTrial.Key);
     }
 
-    private async Task DeliverAsync(PilotSystemSettings.Result result, WebSocket? ws = null)
+    private async Task DeliverAsync(PilotSystemSettings.Result result, PilotChangeSource source, PilotChangeKind? changed,
+        WebSocket? ws = null)
     {
         if (result.Response != null && ws != null) await _server.SendToClientAsync(ws, result.Response);
         if (result.Broadcast != null) await _server.BroadcastJsonAsync(result.Broadcast);
@@ -177,15 +247,18 @@ public sealed class PilotAdminCommands
         if (result.ApplyForgetPin is string newPin && PilotSystemSettings.PilotServer is { } ps2)
             Fire(() => { ps2.ForgetDevices(newPin); return Task.CompletedTask; });
 
-        if (!result.Refresh) return;
-        Fire(async () =>
-        {
-            if (result.ApplyScreen is int screen && _cb.ApplyScreen != null) await _cb.ApplyScreen(screen);
-            if (_cb.SystemChanged != null) await _cb.SystemChanged(result);
-        });
+        if (result.Refresh)
+            Fire(async () =>
+            {
+                if (result.ApplyScreen is int screen && _cb.ApplyScreen != null) await _cb.ApplyScreen(screen);
+                if (_cb.SystemChanged != null) await _cb.SystemChanged(result);
+            });
+
+        // Po porcie i odpięciu w kolejce gospodarza: okno czyta już nowy port i liczbę urządzeń.
+        if (changed is { } kind) RaiseChanged(source, kind);
     }
 
-    private void ScheduleExpiry(int seconds) =>
+    private void ScheduleExpiry(int seconds, PilotChangeSource source) =>
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(seconds));
@@ -198,7 +271,7 @@ public sealed class PilotAdminCommands
             }
             catch (Exception ex) { AppLog.Write("Pilot", $"Cofnięcie próbnej zmiany: {ex.Message}"); return; }
             finally { _trialGate.Release(); }
-            try { await DeliverAsync(result); }
+            try { await DeliverAsync(result, source, result.Broadcast != null ? PilotChangeKind.System : null); }
             catch (Exception ex) { AppLog.Write("Pilot", $"Cofnięcie próbnej zmiany: {ex.Message}"); }
         });
 }

@@ -65,6 +65,8 @@ internal static class Program
         }
         // Zawsze jawna ścieżka: CantioDbContext bez niej robi CreateDirectory i podałby SQLite do utworzenia pliku.
         CantioDbContext.DbPathOverride = Path.GetFullPath(db ?? Helpers.AppPaths.DbPath);
+        // Próby na kopii (--db): logi, obrazki i folder wymiany obok niej, nie w prawdziwym profilu.
+        if (db != null) Helpers.AppPaths.RootOverride = Path.GetDirectoryName(CantioDbContext.DbPathOverride);
         MeasurementCopy = db != null && Path.GetFileName(Path.GetDirectoryName(CantioDbContext.DbPathOverride)) == "pomiar";
 
         // D11: blokada PRZED serwerem, kopią i bazą; druga kopia kończy się kodem 11. Uchwyt żyje do końca procesu.
@@ -91,8 +93,8 @@ internal static class Program
         AppMode.Initialize(mode);
         var dbMode = ReadAppModeSetting(dbPath);
         AppLog.Write("Linux", dbMode is null
-            ? $"Tryb pracy: {AppMode.ToSettingValue(mode)} (z install.sh)"
-            : $"app_mode w bazie = {dbMode} - na Linuxie pomijany, tryb z install.sh: {AppMode.ToSettingValue(mode)}");
+            ? $"Tryb pracy: {AppMode.ToSettingValue(mode)} (z {AppMode.ConfigFileName})"
+            : $"app_mode w bazie = {dbMode} - na Linuxie pomijany, tryb z {AppMode.ConfigFileName}: {AppMode.ToSettingValue(mode)}");
         // Motyw tylko dla desktopu; serwer nie czyta ui_theme ani nie ładuje stylów. Błąd odczytu = Obsidian (ReadSetting loguje).
         if (mode == AppModeKind.Dual)
         {
@@ -133,6 +135,8 @@ internal static class Program
             ctx.Cancel = true;
             Dispatcher.UIThread.Post(() => desktop.Shutdown(0));
         });
-        return builder.StartWithClassicDesktopLifetime(args);
+        var code = builder.StartWithClassicDesktopLifetime(args);
+        Startup.WaitForMaintenance();
+        return code;
     }
 }

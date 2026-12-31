@@ -218,6 +218,7 @@ public static class PilotDisplaySettings
 
         int sent = pending.Count;
         ExpandMargins(pending);
+        KeepOtherMargins(db, pending);
 
         // FAZA 2 — zapis
         foreach (var (key, value) in pending)
@@ -248,6 +249,20 @@ public static class PilotDisplaySettings
         if (d.TryGetValue("text_margin_top", out var t)) d["text_margin_v"] = t;
         pending.Clear();
         pending.AddRange(d.Select(kv => (kv.Key, kv.Value)));
+    }
+
+    /// <summary>
+    /// Baza bez kluczy stron czyta dół z <c>text_margin_v</c>, a prawy z <c>text_margin_h</c>: lustro góry i lewej
+    /// przestawiłoby też drugą stronę, więc jej bieżąca wartość dostaje własny klucz.
+    /// </summary>
+    private static void KeepOtherMargins(DatabaseService db, List<(string Key, string Value)> pending)
+    {
+        bool Has(string key) => pending.Any(p => p.Key == key);
+        var current = db.GetSettings();
+        if (Has("text_margin_h") && !Has("text_margin_right"))
+            pending.Add(("text_margin_right", current.TextMarginRight.ToString(CultureInfo.CurrentCulture)));
+        if (Has("text_margin_v") && !Has("text_margin_bottom"))
+            pending.Add(("text_margin_bottom", current.TextMarginBottom.ToString(CultureInfo.CurrentCulture)));
     }
 
     /// <summary>

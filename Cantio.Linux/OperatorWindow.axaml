@@ -64,34 +64,34 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Zakładki: WYŚWIETLANIE aktywna, reszta "Wkrótce" (Q2) -->
+                <!-- Zakładki (OperatorTabs.cs): włączane po AttachAsync; bez fabryki zostają "Wkrótce" (Q2) -->
                 <Viewbox Grid.Column="2" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Right">
                     <StackPanel Orientation="Horizontal">
-                        <Button x:Name="TabShow" Classes="TabBtnActive" Height="56">
+                        <Button x:Name="TabShow" AutomationProperties.AutomationId="TabShow" Classes="TabBtnActive" Height="56">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabDisplay}"/>
                                 <TextBlock Text="WYŚWIETLANIE" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="TabSettings" AutomationProperties.AutomationId="TabSettings" Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabSettings}"/>
                                 <TextBlock Text="USTAWIENIA" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Classes="TabBtn" Height="56" BorderThickness="1,0,1,1" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="TabAppearance" AutomationProperties.AutomationId="TabAppearance" Classes="TabBtn edge" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabAppearance}"/>
                                 <TextBlock Text="WYGLĄD" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="TabAbout" AutomationProperties.AutomationId="TabAbout" Classes="TabBtn" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabAbout}"/>
                                 <TextBlock Text="O PROGRAMIE" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button Classes="TabBtn" Height="56" BorderThickness="1,0,1,1" IsEnabled="False" ToolTip.Tip="Wkrótce">
+                        <Button x:Name="TabSupport" AutomationProperties.AutomationId="TabSupport" Classes="TabBtn edge" Height="56" IsEnabled="False" ToolTip.Tip="Wkrótce">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Classes="Icon" Width="20" Height="20" Margin="0,2,8,0" Data="{DynamicResource Icon.TabSupport}"/>
                                 <TextBlock Text="WESPRZYJ" FontFamily="{DynamicResource HeaderFont}" FontSize="22" VerticalAlignment="Center"/>
@@ -268,20 +268,30 @@
                     </Border>
 
                     <Border Grid.Row="1" Background="{DynamicResource Brush.BgPanel}" Padding="6">
-                        <Grid ColumnDefinitions="*,2*,*,*">
-                            <Button x:Name="PrevSlide" AutomationProperties.AutomationId="PrevSlide" Grid.Column="0" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch">
-                                <Path Classes="IconFill" Width="24" Height="24" Data="{DynamicResource Icon.Prev}"/>
-                            </Button>
-                            <Button x:Name="Toggle" AutomationProperties.AutomationId="Toggle" Grid.Column="1" Classes="BlankBtn" Margin="6,0,0,0" Height="48"
-                                    HorizontalAlignment="Stretch" Content="WYGAŚ"/>
-                            <Button x:Name="NextSlide" AutomationProperties.AutomationId="NextSlide" Grid.Column="2" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch">
-                                <Path Classes="IconFill" Width="24" Height="24" Data="{DynamicResource Icon.Next}"/>
-                            </Button>
-                            <Button x:Name="BtnLoop" AutomationProperties.AutomationId="BtnLoop" Grid.Column="3" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch" IsEnabled="False"
-                                    ToolTip.Tip="Pętla slajdów — automatyczne przewijanie w kółko (dowolna akcja operatora przerywa)">
-                                <Path Classes="Icon" Width="24" Height="24" Data="{DynamicResource Icon.Loop}"/>
-                            </Button>
-                        </Grid>
+                        <DockPanel>
+                            <!-- Urządzenia (WPF DevicesBarHost): po lewej od sterowania; bez urządzeń niewidoczne -->
+                            <DockPanel x:Name="DevicesBar" DockPanel.Dock="Left" MaxWidth="200" IsVisible="False">
+                                <Button x:Name="PowerAll" AutomationProperties.AutomationId="DevBarAll" DockPanel.Dock="Right" Classes="DeviceBarBtn"
+                                        ToolTip.Tip="Włącz / wyłącz wszystkie urządzenia">
+                                    <Path Classes="Icon" Width="20" Height="20" Data="{DynamicResource Icon.Power}"/>
+                                </Button>
+                                <WrapPanel x:Name="DeviceButtons" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <Grid ColumnDefinitions="*,2*,*,*">
+                                <Button x:Name="PrevSlide" AutomationProperties.AutomationId="PrevSlide" Grid.Column="0" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch">
+                                    <Path Classes="IconFill" Width="24" Height="24" Data="{DynamicResource Icon.Prev}"/>
+                                </Button>
+                                <Button x:Name="Toggle" AutomationProperties.AutomationId="Toggle" Grid.Column="1" Classes="BlankBtn" Margin="6,0,0,0" Height="48"
+                                        HorizontalAlignment="Stretch" Content="WYGAŚ"/>
+                                <Button x:Name="NextSlide" AutomationProperties.AutomationId="NextSlide" Grid.Column="2" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch">
+                                    <Path Classes="IconFill" Width="24" Height="24" Data="{DynamicResource Icon.Next}"/>
+                                </Button>
+                                <Button x:Name="BtnLoop" AutomationProperties.AutomationId="BtnLoop" Grid.Column="3" Classes="NavBtn" Margin="6,0,0,0" Width="NaN" Height="48" HorizontalAlignment="Stretch" IsEnabled="False"
+                                        ToolTip.Tip="Pętla slajdów — automatyczne przewijanie w kółko (dowolna akcja operatora przerywa)">
+                                    <Path Classes="Icon" Width="24" Height="24" Data="{DynamicResource Icon.Loop}"/>
+                                </Button>
+                            </Grid>
+                        </DockPanel>
                     </Border>
                 </Grid>
             </Grid>
@@ -552,6 +562,12 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </Grid>
+            </Border>
+
+            <!-- Wybór pliku (5c, D5): FilePicker.axaml -->
+            <Border x:Name="PanelFile" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Stretch" Width="760" Margin="0,48"
+                    Background="{DynamicResource Brush.BgApp}" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" Padding="20,16">
+                <local:FilePicker x:Name="Picker"/>
             </Border>
 
             <!-- Okno Tak/Nie: „Zamknąć okno operatora?" (Q14, domyślnie Nie) i „Nadpisać zestaw" (WPF ConfirmOverwriteWindow). Enter nigdy nie zatwierdza (P3). -->

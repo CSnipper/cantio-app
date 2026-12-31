@@ -132,7 +132,13 @@ start_loop() {
   [ -x "$APP/cantio-run.sh" ] || return 1
   export DISPLAY=:0 XAUTHORITY="$HOME/.Xauthority" CANTIO_BIN="$APP/Cantio.Linux"
   umask 022
-  nohup setsid "$APP/cantio-run.sh" >/dev/null 2>&1 </dev/null &
+  # przez menedzer uzytkownika, nie z sesji SSH: proces z sesji zdalnej nie ma prawa otworzyc pendrive'a (polkit)
+  if ! systemd-run --user --collect --quiet -p UMask=0022 --setenv=DISPLAY="$DISPLAY" --setenv=XAUTHORITY="$XAUTHORITY" \
+      --setenv=CANTIO_BIN="$CANTIO_BIN" ${XDG_DATA_HOME:+--setenv=XDG_DATA_HOME="$XDG_DATA_HOME"} \
+      "$APP/cantio-run.sh" </dev/null; then
+    echo "UWAGA: systemd-run zawiodl - do ponownego uruchomienia minipc program nie otworzy pendrive'a"
+    nohup setsid "$APP/cantio-run.sh" >/dev/null 2>&1 </dev/null &
+  fi
   STARTED=1
 }
 # na wyjsciu: sprzatanie wgranych plikow (takze przy bledzie); po bledzie, gdy zatrzymalismy petle, uruchom ja ponownie

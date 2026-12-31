@@ -30,6 +30,8 @@ internal static class Startup
     private static OperatorWindow? _operator;   // null = tryb serwerowy; komunikaty i PIN idą wtedy na ekran projekcji (D4)
     private static ProjectionSession? _session;
     private static OperatorHost? _host;         // przypinanie z okna operatora (D11); ustawiany w StartServerAsync
+    private static PilotAdminCommands? _admin;  // ustawienia z okna operatora; ustawiany w StartServerAsync
+    private static DevicesHost? _devices;        // pasek i panel urządzeń w oknie operatora
     private static RemoteControlServer? _server;
     private static string _notice = "";
     private static string _pin = "";
@@ -77,6 +79,13 @@ internal static class Startup
         }
     }
 
+    /// <summary>Po zamknięciu okien: operacja na bazie (także zlecona z telefonu) kończy się, zanim proces zniknie.</summary>
+    public static void WaitForMaintenance()
+    {
+        var until = DateTime.UtcNow.AddMinutes(5);
+        while (_admin?.MaintenanceBusy == true && DateTime.UtcNow < until) Thread.Sleep(100);
+    }
+
     private static async Task BootAsync(Window window, ProjectionCanvas canvas)
     {
         var dbPath = AppPaths.DbPath;
@@ -96,13 +105,15 @@ internal static class Startup
         }
         if (new FileInfo(dbPath).Length == 0) { Fail($"Plik bazy jest pusty: {dbPath}"); return; }
 
+        WorkCopy.Clean();   // kopia robocza po przerwanym przywracaniu albo imporcie
+
         // D5: kopia przy każdym starcie, przed migracjami; nieudana nie blokuje startu.
         if (DbBackup.CreateAtStart(dbPath) == null)
             AddNotice("Nie udało się zrobić kopii bazy przy starcie (szczegóły w logu).");
 
         // Przywracanie bazy z Pilota jest odroczone (restart kodem 3): podmiana PO kopii startowej (zabezpiecza stan sprzed), PRZED otwarciem bazy.
         var restored = MaintenanceOps.ApplyPendingRestore(dbPath);
-        if (restored != null) AddNotice(restored == "ok" ? "Baza przywrócona z kopii (zlecenie z Pilota)." : restored);
+        if (restored != null) AddNotice(restored == "ok" ? "Baza zastąpiona (przywrócenie z kopii albo import ZIP)." : restored);
 
         List<string> applied, known, pending;
         await using (var ctx = new CantioDbContext())
@@ -132,7 +143,13 @@ internal static class Startup
 
         var db = new DatabaseService();
         await BaseIdentity.EnsureAsync(db);
-        PilotSystemSettings.ForcedMode = AppMode.Current;   // tryb ustalony w Program.Main; Pilot go nie zmienia (unavailable)
+        // Tryb żyje w initial_mode.cfg obok bazy (czyta go Program.Main); Pilot i okno zapisują tam, nie do bazy (D9).
+        var dataDir = Path.GetDirectoryName(dbPath) ?? ".";
+        PilotSystemSettings.Mode = new PilotSystemSettings.ModePort(
+            () => AppMode.ParseLinux(AppMode.ReadConfigFile(dataDir)),
+            mode => AppMode.WriteConfigFile(dataDir, mode));
+        PilotSystemSettings.LoadLastSetlistWhenMissing = true;
+        await PilotSystemSettings.KeepLoadingLastSetlistAsync(db);
         MaintenanceOps.DeferRestore = true;   // restore_db z Pilota: podmiana przy następnym starcie (zob. ApplyPendingRestore)
         // Autostart robi instalator (autostart Openboxa) - wartość stała true, zapis = unavailable.
         PilotSystemSettings.RunOnStartup = new PilotSystemSettings.RunOnStartupPort(() => true, _ => { }, Writable: false);
@@ -160,7 +177,11 @@ internal static class Startup
         await StartServerAsync(db, session);
 
         var idText = await db.GetSettingAsync("last_setlist_id");
-        if (!int.TryParse(idText, out var setlistId) || setlistId <= 0)
+        if (!PilotSystemSettings.LoadsLastSetlist(await db.GetSettingAsync(PilotSystemSettings.KeyLoadLastSetlist)))
+        {
+            AppLog.Write("Linux", "Wczytywanie ostatniego zestawu wyłączone (load_last_setlist).");
+        }
+        else if (!int.TryParse(idText, out var setlistId) || setlistId <= 0)
         {
             AddNotice("Brak zestawu do wczytania (last_setlist_id puste).");
         }
@@ -169,11 +190,14 @@ internal static class Startup
             AddNotice($"Nie ma zestawu o id {setlistId} (last_setlist_id).");
         }
         else AppLog.Write("Linux", $"Zestaw {setlistId} \"{session.LoadedSetlistName}\": {session.SetlistItems.Count} pozycji, {session.Slides.Count} slajdów pierwszej");
-        if (_operator != null) await _operator.AttachAsync(session, db, _host);
+        if (_operator != null)
+            await _operator.AttachAsync(session, db, _host, new SettingsContext(_admin!, _devices!, PilotPanel, RequestRestart));
         Perf.Mark("AttachAsync zakończone");
         RefreshOverlay();
         // Aktualizacja z pendrive'a (6a) i komunikat o powrocie do starej wersji: dopiero po udanym starcie.
-        UpdateHost.TrySetResult(UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window));
+        var updater = UsbUpdater.Start(session, _operator, canvas, (Window?)_operator ?? window);
+        if (_operator != null) _operator.Updater = updater;
+        UpdateHost.TrySetResult(updater);
         if (Perf.Auto)
         {
             if (!Program.MeasurementCopy) AppLog.Write("Perf", "CANTIO_PERF=auto pominięte – tylko na kopii w katalogu pomiar (--db <katalog>/pomiar/cantio.db).");
@@ -257,6 +281,9 @@ internal static class Startup
                 Restart       = RequestRestart,
             }, UpdateHost.Task);
 
+        _admin = admin;
+        _devices = devices;
+
         // Zapis tokenów: zawsze aktualna lista serwera (FIFO, max 20), zapisy jeden po drugim.
         var saveGate = new SemaphoreSlim(1, 1);
         server.TokenIssued += token => { _ = SaveTokensAsync(); };
@@ -300,6 +327,7 @@ internal static class Startup
                 server.Pin = p;
                 server.DisconnectAllClients();
                 _ = SaveTokensAsync();
+                RefreshOverlay();   // nowy PIN w pasku także bez połączonych telefonów
             });
         _ = InitDevicesAsync();
         async Task InitDevicesAsync()
@@ -447,6 +475,7 @@ internal static class Startup
             string? pilot = _server is { IsRunning: true } srv
                 ? $"Pilot: {string.Join(", ", LocalIps().Select(ip => $"{ip}:{srv.Port}"))}   PIN: {_pin}   Połączone: {Connected.Count}" : null;
             _operator.SetStatus(string.Join("\n", lines), pilot, error: _serverFailure != null);
+            _operator.PilotChanged();
             return;
         }
 
@@ -461,6 +490,11 @@ internal static class Startup
         }
         _canvas.SetOverlay(lines.Count == 0 ? null : string.Join("\n", lines));
     }
+
+    /// <summary>Dane dla kolumny PILOT w USTAWIENIACH: te same co w pasku stanu.</summary>
+    private static PilotPanelInfo PilotPanel() => new(
+        _server?.IsRunning == true, LocalIps().Select(ip => $"http://{ip}:{_server?.Port}").ToList(),
+        _pin, Connected.Count, _server?.Tokens.Count ?? 0);
 
     /// <summary>Zdarzenie sieciowe przychodzi z wątku tła, dlatego napis przeliczamy na wątku UI.</summary>
     private static void OnNetworkAddressChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(RefreshOverlay);

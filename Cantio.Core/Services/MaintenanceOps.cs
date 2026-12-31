@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using Cantio.Helpers;
+using Microsoft.EntityFrameworkCore;
 
 namespace Cantio.Services;
 
@@ -133,7 +134,8 @@ public static class MaintenanceOps
     {
         try
         {
-            using var fs = File.OpenRead(path);
+            // ReadWrite: kontrolujemy też OTWARTĄ bazę programu (liczby w pytaniu przed przywróceniem).
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return HasSqliteHeader(fs);
         }
         catch { return false; }
@@ -144,6 +146,66 @@ public static class MaintenanceOps
         Span<byte> head = stackalloc byte[16];
         int read = s.ReadAtLeast(head, 16, throwOnEndOfStream: false);
         return read == 16 && head.SequenceEqual(SqliteMagic);
+    }
+
+    /// <param name="Problem">null = cała, czytelna baza Cantio nie nowsza niż program; inaczej kod dla <c>maintenance_progress</c>.</param>
+    /// <param name="HasDatabase">false tylko dla archiwum bez <c>cantio.db</c>.</param>
+    public readonly record struct DatabaseCheck(string? Problem, int Songs = 0, int Setlists = 0, bool HasDatabase = true);
+
+    /// <summary>
+    /// Pełniejsza kontrola niż sam nagłówek, przed zastąpieniem bazy parafii: <c>quick_check</c>, tabele Cantio,
+    /// historia migracji (bez niej albo z nowszą program nie wstałby po podmianie), żadnych wyzwalaczy ani widoków
+    /// (Cantio ich nie ma, a obcy wyzwalacz działałby dalej w bazie parafii). Przy okazji liczy zawartość.
+    /// </summary>
+    public static DatabaseCheck CheckDatabase(string path)
+    {
+        var bad = new DatabaseCheck(PilotMaintenance.MessageNotADatabase);
+        if (!LooksLikeSqliteDatabase(path)) return bad;
+        try
+        {
+            using var con = OpenPlain(path);
+            if (Query(con, "PRAGMA quick_check").FirstOrDefault() != "ok") return bad;
+            var tables = Query(con, "SELECT name FROM sqlite_master WHERE type='table'");
+            if (new[] { "Songs", "Settings", "__EFMigrationsHistory" }.Except(tables).Any()) return bad;
+            if (Query(con, "SELECT name FROM sqlite_master WHERE type IN ('trigger','view')").Count > 0) return bad;
+            var applied = Query(con, "SELECT MigrationId FROM __EFMigrationsHistory");
+            if (applied.Count == 0) return bad;
+            using (var ctx = new CantioDbContext())
+                if (applied.Except(ctx.Database.GetMigrations()).Any()) return new DatabaseCheck(PilotMaintenance.MessageDatabaseTooNew);
+            int Count(string table) => tables.Contains(table)
+                ? int.Parse(Query(con, $"SELECT COUNT(*) FROM {table}")[0], CultureInfo.InvariantCulture) : 0;
+            return new DatabaseCheck(null, Count("Songs"), Count("Setlists"));
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException) { return bad; }
+    }
+
+    /// <summary>Baza OpenLP cała i z tabelą pieśni — inaczej importer zdążyłby założyć kategorie, zanim padnie.</summary>
+    private static void EnsureReadableOpenLp(string path)
+    {
+        using var con = OpenPlain(path, Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly);
+        if (Query(con, "PRAGMA quick_check").FirstOrDefault() != "ok"
+            || Query(con, "SELECT name FROM sqlite_master WHERE type='table' AND name='songs'").Count == 0)   // widok mógłby się nie skończyć
+            throw new InvalidDataException(PilotMaintenance.MessageNotADatabase);
+        Query(con, "SELECT title, lyrics FROM songs LIMIT 0");
+    }
+
+    private static Microsoft.Data.Sqlite.SqliteConnection OpenPlain(string path,
+        Microsoft.Data.Sqlite.SqliteOpenMode mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite)
+    {
+        var con = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = path, Mode = mode, Pooling = false }.ToString());
+        con.Open();
+        return con;
+    }
+
+    private static List<string> Query(Microsoft.Data.Sqlite.SqliteConnection con, string sql)
+    {
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = sql;
+        using var reader = cmd.ExecuteReader();
+        var rows = new List<string>();
+        while (reader.Read()) rows.Add(Convert.ToString(reader.GetValue(0), CultureInfo.InvariantCulture) ?? "");
+        return rows;
     }
 
     /// <summary>
@@ -224,6 +286,9 @@ public static class MaintenanceOps
         try
         {
             if (!LooksLikeSqliteDatabase(pending)) { File.Delete(pending); return "Oczekujące przywrócenie bazy odrzucone: plik nie jest bazą SQLite."; }
+            // Nieudane nie blokuje: dostęp z chwili przywracania jest już w pliku.
+            try { BaseIdentity.AdoptAccess(pending, dbPath); }
+            catch (Exception ex) { AppLog.Write("BaseIdentity", $"Dostęp telefonów przed podmianą: {ex.GetType().Name}"); }
             DeleteJournals(dbPath);
             File.Move(pending, dbPath, overwrite: true);
             return "ok";
@@ -284,15 +349,83 @@ public static class MaintenanceOps
         return full.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase) ? full : null;
     }
 
+    /// <summary>Suma rozmiarów po rozpakowaniu, powyżej której archiwum jest odrzucane („bomba ZIP”).</summary>
+    public static long MaxUnpackedBytes { get; set; } = 4L << 30;
+
+    /// <summary>
+    /// Archiwum odrzucone z innego powodu niż zły wpis; kod powodu w <see cref="UnsafeZipEntryException.EntryName"/>:
+    /// <c>zip_too_large</c>, <c>zip_no_space</c> albo <c>database_too_new</c>.
+    /// </summary>
+    public sealed class ZipRefusedException(string reason) : UnsafeZipEntryException(reason);
+
+    /// <summary>
+    /// Kontrola WSZYSTKICH wpisów bez zapisywania czegokolwiek: przyjmujemy wyłącznie <c>cantio.db</c> i <c>images/**</c>
+    /// (dokładnie to, co pakuje <see cref="ExportZip"/>). Jeden zły wpis odrzuca całe archiwum.
+    /// </summary>
+    private static List<(ZipArchiveEntry Entry, string Path)> PlanZip(ZipArchive zip, string root)
+    {
+        var planned = new List<(ZipArchiveEntry Entry, string Path)>();
+        // Plik, który import faktycznie nadpisuje (nie AppPaths.DbPath: przy DbPathOverride to inny plik).
+        var dbTarget = Path.GetFullPath(Path.Combine(root, "cantio.db"));
+        var images = Path.GetFullPath(Path.Combine(root, "images")) + Path.DirectorySeparatorChar;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+        // Najpierw wpisy wychodzące poza katalog, w całym archiwum: to one mają trafić do komunikatu.
+        foreach (var entry in zip.Entries)
+            if (SafeExtractPath(root, entry.FullName) is null) throw new UnsafeZipEntryException(entry.FullName);
+        foreach (var entry in zip.Entries)
+        {
+            var dest = SafeExtractPath(root, entry.FullName)!;
+            if (entry.Name.Length == 0) continue;           // sam katalog — nie ma czego zapisywać
+            // Dwa wpisy na ten sam plik: drugi po cichu nadpisałby pierwszy (np. sprawdzony).
+            if (!seen.Add(dest)) throw new UnsafeZipEntryException(entry.FullName);
+            // Decyduje ZNORMALIZOWANA ścieżka docelowa, nie nazwa wpisu (`./cantio.db`, `x/../cantio.db`).
+            bool isDb = string.Equals(dest, dbTarget, StringComparison.OrdinalIgnoreCase);
+            if (!isDb && !dest.StartsWith(images, StringComparison.OrdinalIgnoreCase)) throw new UnsafeZipEntryException(entry.FullName);
+            // Śmieć w miejscu bazy parafii = Cantio, które nie wstaje: sprawdzamy nagłówek PRZED zapisem.
+            if (isDb)
+            {
+                using var es = entry.Open();
+                if (!HasSqliteHeader(es)) throw new NotADatabaseEntryException(entry.FullName);
+            }
+            // Większy z rozmiarów w nagłówku: wpis bez kompresji mógłby zadeklarować mniej, niż naprawdę zajmuje.
+            total += Math.Max(entry.Length, entry.CompressedLength);
+            if (entry.Length < 0 || total > MaxUnpackedBytes) throw new ZipRefusedException("zip_too_large");
+            planned.Add((entry, dest));
+        }
+        if (total > new DriveInfo(Path.GetFullPath(root)).AvailableFreeSpace - (100L << 20))
+            throw new ZipRefusedException("zip_no_space");
+        return planned;
+    }
+
+    private static bool IsDatabaseTarget((ZipArchiveEntry Entry, string Path) p, string root) =>
+        string.Equals(p.Path, Path.GetFullPath(Path.Combine(root, "cantio.db")), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Kontrola archiwum z bazą w środku, zanim cokolwiek zostanie zmienione. Rzuca jak <see cref="ImportZip"/>.</summary>
+    public static DatabaseCheck CheckArchive(string zipPath)
+    {
+        var root = AppPaths.Root;
+        Directory.CreateDirectory(root);
+        using var zip = ZipFile.OpenRead(zipPath);
+        var db = PlanZip(zip, root).FirstOrDefault(p => IsDatabaseTarget(p, root)).Entry;
+        if (db is null) return new DatabaseCheck(null, HasDatabase: false);
+        var tmp = Path.Combine(root, "cantio.db.check.tmp");
+        try
+        {
+            DeleteWithJournals(tmp);
+            db.ExtractToFile(tmp);
+            return CheckDatabase(tmp);
+        }
+        finally { try { DeleteWithJournals(tmp); } catch { } }
+    }
+
     /// <summary>
     /// Rozpakowanie archiwum do katalogu danych aplikacji — ta sama operacja, co przycisk
     /// „Importuj archiwum" w oknie i komenda <c>maintenance_run {op:"import_zip"}</c> z tabletu.
     ///
-    /// <para><b>Dwa przebiegi, nie jeden.</b> Najpierw SPRAWDZAMY wszystkie wpisy, dopiero potem
-    /// rozpakowujemy. Pojedynczy wpis wychodzący poza katalog wywraca CAŁY import
-    /// (<see cref="UnsafeZipEntryException"/>) i nic nie zostaje zapisane — archiwum ze śmieciem
-    /// w środku nie może wejść w połowie, bo połowa importu bazy parafii to stan gorszy niż brak
-    /// importu.</para>
+    /// <para><b>Dwa przebiegi, nie jeden.</b> Najpierw SPRAWDZAMY wszystkie wpisy (<see cref="PlanZip"/>), dopiero potem
+    /// rozpakowujemy. Baza idzie przez plik tymczasowy i podmienia się NA KOŃCU, po obrazkach; przy
+    /// <see cref="DeferRestore"/> dopiero przy następnym starcie, jak przywracanie.</para>
     /// </summary>
     public static void ImportZip(string sourcePath, Action<int>? progress = null)
     {
@@ -300,47 +433,23 @@ public static class MaintenanceOps
         Directory.CreateDirectory(root);
 
         using var zip = ZipFile.OpenRead(sourcePath);
-
-        // Przebieg 1 — kontrola. Katalogi (wpis z pustą nazwą pliku) też sprawdzamy: `..\` jako
-        // wpis katalogowy jest tak samo podejrzany, choć sam nic nie zapisuje.
-        var planned = new List<(ZipArchiveEntry Entry, string Path)>();
-        // Plik, który import faktycznie nadpisuje (nie AppPaths.DbPath: przy DbPathOverride to inny plik).
-        var dbTarget = Path.GetFullPath(Path.Combine(root, "cantio.db"));
-        // Nazwy zajęte z góry: wpis o nazwie pliku roboczego albo dziennika podmieniłby sprawdzoną bazę.
-        var dbTmp = dbTarget + ".import.tmp";
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var f in new[] { dbTarget, dbTmp })
-            foreach (var s in new[] { "-wal", "-shm", "-journal" }) seen.Add(f + s);
-        seen.Add(dbTmp);
-        foreach (var entry in zip.Entries)
-        {
-            var dest = SafeExtractPath(root, entry.FullName);
-            if (dest is null) throw new UnsafeZipEntryException(entry.FullName);
-            if (entry.Name.Length == 0) continue;           // sam katalog — nie ma czego zapisywać
-            // Dwa wpisy na ten sam plik: drugi po cichu nadpisałby pierwszy (np. sprawdzony).
-            if (!seen.Add(dest)) throw new UnsafeZipEntryException(entry.FullName);
-            // Śmieć w miejscu bazy parafii = Cantio, które nie wstaje: sprawdzamy nagłówek PRZED zapisem.
-            // Decyduje ZNORMALIZOWANA ścieżka docelowa, nie nazwa wpisu (`./cantio.db`, `x/../cantio.db`).
-            if (string.Equals(dest, dbTarget, StringComparison.OrdinalIgnoreCase))
-            {
-                using var es = entry.Open();
-                if (!HasSqliteHeader(es)) throw new NotADatabaseEntryException(entry.FullName);
-            }
-            planned.Add((entry, dest));
-        }
+        var planned = PlanZip(zip, root);
 
         // Pula trzyma plik bazy otwarty także po zamknięciu kontekstu — bez tego nadpisanie pada na blokadzie.
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        if (!DeferRestore) Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
-        // Baza z archiwum idzie przez plik tymczasowy: tożsamość ustalana przed podmianą, a jej błąd
-        // wywraca import, zanim cokolwiek zostanie zapisane.
-        var dbEntry = planned.FirstOrDefault(p => string.Equals(p.Path, dbTarget, StringComparison.OrdinalIgnoreCase)).Entry;
+        // Baza z archiwum: sprawdzona i z ustaloną tożsamością, zanim cokolwiek zostanie zapisane.
+        var db = planned.FirstOrDefault(p => IsDatabaseTarget(p, root));
+        var dbTmp = Path.GetFullPath(Path.Combine(root, "cantio.db")) + ".import.tmp";
         try
         {
-            if (dbEntry != null)
+            if (db.Entry != null)
             {
                 DeleteWithJournals(dbTmp);
-                dbEntry.ExtractToFile(dbTmp);
+                db.Entry.ExtractToFile(dbTmp);
+                if (CheckDatabase(dbTmp).Problem is { } problem)
+                    throw problem == PilotMaintenance.MessageDatabaseTooNew
+                        ? new ZipRefusedException(problem) : new NotADatabaseEntryException(db.Entry.FullName);
                 BaseIdentity.Adopt(dbTmp, AppPaths.DbPath);
                 using var flush = new FileStream(dbTmp, FileMode.Open, FileAccess.ReadWrite);
                 flush.Flush(true);   // jak CopyDurable: zanik prądu po podmianie nie zostawia ściętej bazy
@@ -350,14 +459,23 @@ public static class MaintenanceOps
             for (int i = 0; i < planned.Count; i++)
             {
                 var (entry, dest) = planned[i];
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                if (entry == dbEntry)
+                if (entry != db.Entry)
                 {
-                    DeleteJournals(dest);
-                    File.Move(dbTmp, dest, overwrite: true);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    entry.ExtractToFile(dest, overwrite: true);
                 }
-                else entry.ExtractToFile(dest, overwrite: true);
                 progress?.Invoke((int)((i + 1) * 100L / planned.Count));
+            }
+
+            if (db.Entry != null)
+            {
+                BaseIdentity.AdoptAccess(dbTmp, AppPaths.DbPath);   // rozpakowanie obrazków trwa, telefon mógł zostać odpięty
+                if (DeferRestore) File.Move(dbTmp, PendingRestorePath(), overwrite: true);
+                else
+                {
+                    DeleteJournals(db.Path);
+                    File.Move(dbTmp, db.Path, overwrite: true);
+                }
             }
         }
         finally { try { DeleteWithJournals(dbTmp); } catch { } }
@@ -405,16 +523,20 @@ public static class MaintenanceOps
     /// </summary>
     public static async Task<SongImportOutcome> ImportSongsAsync(
         DatabaseService db, string path, SongImportFormat format,
-        Import.ImportOptions options, Action<int>? progress = null)
+        Import.ImportOptions options, Action<int>? progress = null,
+        List<string>? errorMessages = null, string? oszGroup = null)
     {
-        var reporter = progress is null ? null : new Progress<Import.ImportProgress>(p =>
+        var reporter = progress is null && errorMessages is null ? null : new InlineProgress(p =>
         {
-            if (p.Total > 0) progress(Math.Clamp((int)(p.Current * 100L / p.Total), 0, 100));
+            if (p.IsError) errorMessages?.Add(p.Message);
+            if (p.Total > 0) progress?.Invoke(Math.Clamp((int)(p.Current * 100L / p.Total), 0, 100));
         });
+
+        if (format == SongImportFormat.OpenLpSqlite) EnsureReadableOpenLp(path);
 
         if (format == SongImportFormat.Osz)
         {
-            var osz = await new Import.OszImporter(db).ImportFilesAsync([path], reporter);
+            var osz = await new Import.OszImporter(db, oszGroup).ImportFilesAsync([path], reporter);
             return new SongImportOutcome(0, 0, osz.Errors.Count, osz.ImportedSetlists);
         }
 
@@ -427,5 +549,11 @@ public static class MaintenanceOps
 
         var result = await importer.ImportAsync(db, options, reporter);
         return new SongImportOutcome(result.Imported, result.Skipped, result.Errors, 0);
+    }
+
+    /// <summary>Bez <see cref="Progress{T}"/>: tamten dostarcza z opóźnieniem i lista błędów byłaby niepełna po imporcie.</summary>
+    private sealed class InlineProgress(Action<Import.ImportProgress> report) : IProgress<Import.ImportProgress>
+    {
+        public void Report(Import.ImportProgress value) => report(value);
     }
 }

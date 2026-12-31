@@ -1,0 +1,77 @@
+<!-- Panel URZĄDZENIA w zakładce USTAWIENIA (wzór: Cantio/Views/DevicesPanel.xaml). Style tekstów, pól i przycisków z SettingsTab. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Cantio.Linux.DevicesPanel">
+    <UserControl.Styles>
+        <Style Selector="Border.device">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.BgPanel}"/>
+        </Style>
+        <Style Selector="TextBlock.state">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}"/>
+        </Style>
+        <Style Selector="TextBlock.state.on">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+        </Style>
+        <Style Selector="TextBlock.state.unknown">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.StatusWarning}"/>
+        </Style>
+        <Style Selector="WrapPanel > Button.OutlineBtn">
+            <Setter Property="Margin" Value="0,6,6,0"/>
+            <Setter Property="MinWidth" Value="88"/>
+        </Style>
+    </UserControl.Styles>
+
+    <StackPanel>
+        <Border Classes="sep"/>
+        <TextBlock Classes="title" Text="URZĄDZENIA"/>
+        <TextBlock Classes="hint" Text="Włączaj i wyłączaj telewizory oraz projektory z poziomu aplikacji."/>
+
+        <StackPanel x:Name="Rows" Spacing="8" Margin="0,8,0,0"/>
+        <WrapPanel x:Name="Bulk" IsVisible="False">
+            <Button x:Name="AllOn" AutomationProperties.AutomationId="DevAllOn" Classes="OutlineBtn" Content="Włącz wszystkie"/>
+            <Button x:Name="AllOff" AutomationProperties.AutomationId="DevAllOff" Classes="OutlineBtn" Content="Wyłącz wszystkie"/>
+            <Button x:Name="Refresh" AutomationProperties.AutomationId="DevRefresh" Classes="OutlineBtn" Content="Odśwież stan"/>
+        </WrapPanel>
+
+        <TextBlock Classes="label" Text="Dodaj urządzenie"/>
+        <ComboBox x:Name="Kind" AutomationProperties.AutomationId="DevKind" Classes="DarkCombo"/>
+
+        <StackPanel x:Name="SamsungPanel">
+            <Button x:Name="Discover" AutomationProperties.AutomationId="DevDiscover" Classes="OutlineBtn" Content="Wykryj telewizory" Margin="0,12,0,0"/>
+            <StackPanel x:Name="Found" Spacing="6" Margin="0,8,0,0"/>
+        </StackPanel>
+
+        <StackPanel x:Name="SonyHint">
+            <TextBlock Classes="hint" Text="Włącz na TV: Sterowanie domową siecią → IP Control → Uwierzytelnianie → Klucz wstępny oraz Zdalne uruchamianie."/>
+        </StackPanel>
+        <StackPanel x:Name="NamePanel">
+            <TextBlock Classes="label" Text="Nazwa"/>
+            <TextBox x:Name="NameBox" AutomationProperties.AutomationId="DevName" Classes="DarkTextBox" MaxLength="60"/>
+            <TextBlock Classes="label" Text="Oznaczenie (do 4 znaków, na przycisku paska; puste = numer)"/>
+            <TextBox x:Name="LabelBox" AutomationProperties.AutomationId="DevLabel" Classes="DarkTextBox" Width="100" HorizontalAlignment="Left" MaxLength="4"/>
+        </StackPanel>
+        <StackPanel x:Name="IpPanel">
+            <TextBlock x:Name="IpLabel" Classes="label"/>
+            <TextBox x:Name="IpBox" AutomationProperties.AutomationId="DevIp" Classes="DarkTextBox" MaxLength="253"/>
+        </StackPanel>
+        <StackPanel x:Name="PortPanel">
+            <TextBlock Classes="label" Text="Port"/>
+            <TextBox x:Name="PortBox" AutomationProperties.AutomationId="DevPort" Classes="DarkTextBox" Width="100" HorizontalAlignment="Left" MaxLength="5" Text="4352"/>
+        </StackPanel>
+        <StackPanel x:Name="SecretPanel">
+            <TextBlock x:Name="SecretLabel" Classes="label"/>
+            <TextBox x:Name="SecretBox" AutomationProperties.AutomationId="DevSecret" Classes="DarkTextBox" PasswordChar="•"/>
+        </StackPanel>
+        <StackPanel x:Name="MacPanel">
+            <TextBlock x:Name="MacLabel" Classes="label"/>
+            <TextBox x:Name="MacBox" AutomationProperties.AutomationId="DevMac" Classes="DarkTextBox" MaxLength="17"/>
+        </StackPanel>
+
+        <WrapPanel Margin="0,6,0,0">
+            <Button x:Name="Test" AutomationProperties.AutomationId="DevTest" Classes="OutlineBtn" Content="Testuj"/>
+            <Button x:Name="Add" AutomationProperties.AutomationId="DevAdd" Classes="OutlineBtn"/>
+        </WrapPanel>
+        <TextBlock x:Name="Status" AutomationProperties.AutomationId="DevStatus" Margin="0,10,0,0"/>
+    </StackPanel>
+</UserControl>

@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using Cantio.Helpers;
 using Cantio.Models;
 using Cantio.Services;
+using Cantio.Services.Devices;
 
 namespace Cantio.Linux;
 
@@ -42,11 +43,14 @@ internal sealed partial class OperatorWindow : Window
     private bool _loadedPinned;
     private SlideLoopGuard? _loop;          // pętla 🔁: stan i stop przy zdarzeniach sesji (Core); tu tylko timer i wygląd przycisku
     private DispatcherTimer? _loopTimer;
-    private enum Ov { None, Lit, Note, Recent, Pin, Open, Dialog }
+    private enum Ov { None, Lit, Note, Recent, Pin, Open, Dialog, File }
     private Ov _ov;                          // otwarta nakładka (jedna naraz)
     private string _noteAtOpen = "";
     private List<SetlistRow> _pinAll = [], _openAll = [];
-    private Func<Task>? _onDialogYes, _onDialogNew;
+    private Func<Task>? _onDialogYes, _onDialogNew, _onDialogNo;
+    private DispatcherTimer? _screenTimer;   // odliczanie przy pytaniu o ekran projekcji
+    private SettingsContext? _settings;
+    private DeviceActions? _devices;
     private static readonly StringComparer PlComparer = StringComparer.Create(new System.Globalization.CultureInfo("pl-PL"), ignoreCase: true);
 
     public OperatorWindow()
@@ -69,6 +73,7 @@ internal sealed partial class OperatorWindow : Window
             e.Handled = HandleKey(e, fromProjection: false);
             if (e.Handled && Perf.On) Perf.KeyToFrame(this, $"klawisz {e.Key}", t0);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        WireTabs();
 
         // Jak WPF (DisplaySongCommand): dwuklik pokazuje pieśń; dodawanie = ＋ i Enter. Zdarzenia z przycisków wiersza pomijamy (szybkie 2 kliki w ＋).
         Songs.DoubleTapped += (_, e) =>
@@ -105,6 +110,7 @@ internal sealed partial class OperatorWindow : Window
         MoveBottom.Click += (_, _) => MoveActiveTo(top: false);
         ClearSetlist.Click += (_, _) => _s?.Clear();
         SaveSetlist.Click += (_, _) => Run(SaveAsync);
+        PowerAll.Click += (_, _) => Run(() => _devices?.ToggleAllAsync() ?? Task.CompletedTask);
         BtnClose.Click += (_, _) => ShowDialog("Zamknąć okno operatora?", yes: () => { Close(); return Task.CompletedTask; }, yesPrimary: false); // Q14; Close() = jak dotychczasowe X (ten sam kod wyjścia)
         BtnLitFormularies.Click += (_, _) => Run(OpenLitAsync);
         BtnOperatorNote.Click += (_, _) => Run(OpenNoteAsync);
@@ -115,17 +121,24 @@ internal sealed partial class OperatorWindow : Window
         PinSearch.TextChanged += (_, _) => PinList.ItemsSource = FilterPin();
         OpenSearch.TextChanged += (_, _) => OpenList.ItemsSource = FilterOpen();
         PreviewHost.SizeChanged += (_, _) => FitPreview();
-        // X, Alt+F4: otwarta notatka i trwający zapis dokończone PRZED zamknięciem (Closing anulowane, potem Close() ponownie)
+        // X, Alt+F4: otwarta notatka, pole tekstowe zakładki i trwający zapis dokończone PRZED zamknięciem (Closing anulowane, potem Close() ponownie)
         Closing += (_, e) =>
         {
-            if (_ov != Ov.Note && _noteSave.IsCompleted) return;
+            if (_settings?.Admin.MaintenanceBusy == true && e.CloseReason == WindowCloseReason.WindowClosing)
+            {
+                e.Cancel = true;
+                Say(BusyOnClose, true);
+                return;
+            }
+            var tabText = SaveTabText();
+            if (_ov != Ov.Note && _noteSave.IsCompleted && tabText.IsCompleted) return;
             // zamknięcie systemowe (Shutdown z kodem restartu/stopu, SIGTERM) nie może być wstrzymane ani zmienić kodu wyjścia: zapis tylko „na ile zdąży”
             if (e.CloseReason != WindowCloseReason.WindowClosing) { if (_ov == Ov.Note) CloseOverlay(); return; }
             e.Cancel = true;
             CloseOverlay();
-            Run(async () => { await NoteSavedAsync(); Close(); });
+            Run(async () => { await TextSavedAsync(); Close(); });
         };
-        Closed += (_, _) => { _loopTimer?.Stop(); _loop?.Dispose(); };        Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
+        Closed += (_, _) => { Picker.Cancel(); _loopTimer?.Stop(); _loop?.Dispose(); };        Opened += (_, _) => RootGrid.Focus(); // fokus poza polami tekstowymi: strzałki i Spacja od razu prowadzą
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => { FlushPendingDigit(force: false); UpdateClock(); };
         timer.Start();
@@ -174,7 +187,7 @@ internal sealed partial class OperatorWindow : Window
         catch (Exception ex)
         {
             AppLog.Write("Linux", $"Okno operatora: {ex}");
-            SetStatus($"Błąd: {ex.Message}", null, error: true);
+            Say($"Błąd: {ex.Message}", true);
         }
     }
 
@@ -188,9 +201,10 @@ internal sealed partial class OperatorWindow : Window
         PilotInfo.Text = pilot ?? "";
     }
 
-    public async Task AttachAsync(ProjectionSession session, DatabaseService db, OperatorHost? host)
+    public async Task AttachAsync(ProjectionSession session, DatabaseService db, OperatorHost? host, SettingsContext settings)
     {
-        _s = session; _db = db; _host = host;
+        _s = session; _db = db; _host = host; _settings = settings;
+        AttachDevices(settings);
         PinWeek.IsEnabled = host != null;
         BtnPinPermanent.IsEnabled = host != null;
         _songSort = await db.GetSettingAsync("song_sort") == "alpha" ? "alpha" : "number";
@@ -202,19 +216,48 @@ internal sealed partial class OperatorWindow : Window
         session.SetlistStateChanged += Sync;
         session.SlideStateChanged += Sync;
         session.ProjectionChanged += Sync;
-        var cats = new List<CatItem>();
-        foreach (var c in await db.GetCategoriesAsync()) cats.Add(new CatItem(c.Id, c.DisplayName));
-        if (await db.CountUncategorizedSongsAsync() > 0) cats.Add(new CatItem(0, "Bez kategorii"));
-        _syncing = true;
-        try { Categories.ItemsSource = cats; Categories.SelectedIndex = cats.Count > 0 ? 0 : -1; }
-        finally { _syncing = false; }
+        await ReloadCategoriesAsync();
         await ReloadPinnedAsync();
         RefreshLitDay();
         SetNoteUnread((await OperatorNote.LoadAsync(db)).Unread);
         Body.IsEnabled = true;
+        EnableTabs();
         Sync();
         await SearchAsync();
     }
+
+    private async Task ReloadCategoriesAsync()
+    {
+        var selected = (Categories.SelectedItem as CatItem)?.Id;
+        var cats = new List<CatItem>();
+        foreach (var c in await _db!.GetCategoriesAsync()) cats.Add(new CatItem(c.Id, c.DisplayName));
+        if (await _db.CountUncategorizedSongsAsync() > 0) cats.Add(new CatItem(0, "Bez kategorii"));
+        _syncing = true;
+        try
+        {
+            Categories.ItemsSource = cats;
+            Categories.SelectedIndex = cats.Count > 0 ? Math.Max(0, cats.FindIndex(c => c.Id == selected)) : -1;
+            SongsCategory.Text = (Categories.SelectedItem as CatItem)?.Text ?? "";
+        }
+        finally { _syncing = false; }
+    }
+
+    /// <summary>Po imporcie i zestawach na rok: listy od nowa. Sesji projekcji nie dotyka.</summary>
+    private async Task ReloadLibraryAsync()
+    {
+        await ReloadCategoriesAsync();
+        await ReloadPinnedAsync();
+        await SearchAsync();
+    }
+
+    /// <summary>Aktualizacje z pendrive'a (ustawia Startup); null = nie ma czego pilnować.</summary>
+    public UsbUpdater? Updater { get; set; }
+
+    /// <returns>Zwolnienie nośnika po zapisie albo null, gdy trwa lub czeka aktualizacja.</returns>
+    private Action? BeginUsbWrite() =>
+        Updater == null ? () => { } : Updater.TryBeginWrite() ? Updater.EndWrite : null;
+
+    private const string BusyOnClose = "Trwa operacja na bazie. Zamknij program po jej zakończeniu.";
 
     /// <summary>Kafelki TYDZIEŃ / STAŁE (z obchodem) i PRZYPNIJ/ODEPNIJ; woła Startup po każdej zmianie przypięć.</summary>
     public async Task ReloadPinnedAsync()
@@ -229,6 +272,59 @@ internal sealed partial class OperatorWindow : Window
         PinnedWeekly.ItemsSource = tiles.Where(t => t.Setlist.IsWeekly).ToList();
         PinnedPermanent.ItemsSource = tiles.Where(t => !t.Setlist.IsWeekly).OrderBy(t => t.Name, PlComparer).ToList();
         await RefreshMetaAsync(); // PRZYPNIJ/ODEPNIJ dla wczytanego zestawu (też po przypięciu z Pilota)
+    }
+
+    // ─── pasek urządzeń S-P / S-L / ⏻ (jak DevicesBarHost w WPF: bez urządzeń go nie ma) ─────────────────────
+
+    private void AttachDevices(SettingsContext settings)
+    {
+        _devices = new DeviceActions(settings.Admin, settings.DeviceHost, () => StatusMessage.Text ?? "",
+            message => Say(message, error: true));
+        _devices.BusyChanged += ShowDeviceBar;
+        settings.DeviceHost.DevicesChanged += () => Dispatcher.UIThread.Post(ShowDeviceBar);   // dowolny wątek
+        ShowDeviceBar();
+    }
+
+    private void ShowDeviceBar()
+    {
+        var list = _devices!.Host.SnapshotForRemote();
+        DevicesBar.IsVisible = list.Count > 0;
+        // Przyciski przebudowywane tylko przy zmianie listy: odpytanie w trakcie dotyku nie może zgubić kliknięcia.
+        if (!list.Select(e => e.Device.Id).SequenceEqual(DeviceButtons.Children.Select(c => (string)c.Tag!)))
+        {
+            DeviceButtons.Children.Clear();
+            foreach (var entry in list)
+            {
+                var id = entry.Device.Id;
+                var added = new Button { Tag = id };
+                added.Classes.Add("DeviceBarBtn");
+                Avalonia.Automation.AutomationProperties.SetAutomationId(added, $"DevBar{DeviceButtons.Children.Count + 1}");
+                added.Click += (_, _) => Run(() => _devices.ToggleAsync(id));
+                DeviceButtons.Children.Add(added);
+            }
+        }
+        int number = 0, on = 0;
+        foreach (var (device, state) in list)
+        {
+            var button = (Button)DeviceButtons.Children[number];
+            button.Content = DeviceActions.BarLabel(device, ++number);
+            button.IsEnabled = !_devices.Busy.Contains(device.Id);
+            var description = $"{device.Name}: {DeviceActions.StateText(state)}";
+            ToolTip.SetTip(button, description);
+            Avalonia.Automation.AutomationProperties.SetName(button, description);
+            SetPowerClass(button, state);
+            if (state == DevicePowerState.On) on++;
+        }
+        var all = on == 0 ? DevicePowerState.Off : on == list.Count ? DevicePowerState.On : DevicePowerState.Unknown;
+        SetPowerClass(PowerAll, all);
+        PowerAll.IsEnabled = _devices.Busy.Count == 0;
+        Avalonia.Automation.AutomationProperties.SetName(PowerAll, on == 0 ? "Włącz wszystkie urządzenia" : "Wyłącz wszystkie urządzenia");
+    }
+
+    private static void SetPowerClass(Button button, DevicePowerState state)
+    {
+        button.Classes.Set("on", state == DevicePowerState.On);
+        button.Classes.Set("unknown", state == DevicePowerState.Unknown);
     }
 
     // ─── synchronizacja list ze zdarzeń sesji ─────────────────────────────────────────────────────────────
@@ -360,7 +456,7 @@ internal sealed partial class OperatorWindow : Window
     {
         if (song == null || _db == null) return null;
         var full = await _db.GetSongWithVersesAsync(song.Id);
-        if (full == null || full.Verses.Count == 0) { SetStatus($"Pieśń „{song.Title}” nie ma zwrotek.", null, error: true); return null; }
+        if (full == null || full.Verses.Count == 0) { Say($"Pieśń „{song.Title}” nie ma zwrotek.", true); return null; }
         return full;
     }
 
@@ -466,7 +562,7 @@ internal sealed partial class OperatorWindow : Window
         if (_s == null) return;
         if (!asNew && string.IsNullOrWhiteSpace(name)) name = _s.LoadedSetlistName; // puste pole nie zmienia nazwy nadpisywanego zestawu
         await _s.SaveSetlistAsync(name, asNew);
-        SetStatus($"Zapisano zestaw „{_s.LoadedSetlistName}”.", null, error: false);
+        Say($"Zapisano zestaw „{_s.LoadedSetlistName}”.");
         await ReloadPinnedAsync();
     }
 
@@ -479,7 +575,10 @@ internal sealed partial class OperatorWindow : Window
     public void Stop() => Run(async () =>
     {
         // Wyjście także po błędzie zapisu: inaczej aktualizacja zostałaby z `oczekuje` i działającym programem.
-        try { CloseOverlay(); await NoteSavedAsync(); }
+        // Czekamy, nie odmawiamy: tędy wychodzi też instalacja aktualizacji.
+        if (_settings?.Admin.MaintenanceBusy == true) Say("Zamknę program po zakończeniu operacji na bazie.", true);
+        while (_settings?.Admin.MaintenanceBusy == true) await Task.Delay(200);
+        try { CloseOverlay(); await TextSavedAsync(); }
         finally { Exit(Startup.StopExitCode); }
     });
 
@@ -505,9 +604,12 @@ internal sealed partial class OperatorWindow : Window
         if (UpdateQuestionOpen) CloseOverlay();
     }
 
-    /// <summary>Nakładka informacyjna z jednym przyciskiem „OK".</summary>
+    private string? _infoAfterFile;
+
+    /// <summary>Nakładka informacyjna z jednym przyciskiem „OK". Nie przerywa wyboru pliku - czeka na jego zamknięcie.</summary>
     public void ShowInfo(string text)
     {
+        if (_ov == Ov.File) { _infoAfterFile = text; return; }
         ShowDialog(text, () => Task.CompletedTask, yesPrimary: false);
         DialogYes.IsVisible = false;
         DialogNo.Content = "OK";
@@ -531,9 +633,15 @@ internal sealed partial class OperatorWindow : Window
         var s = _s;
         if (s == null) return false;
         var f = fromProjection ? null : FocusManager?.GetFocusedElement();
+        bool inText = f is TextBox;
+        if (_ov == Ov.None)   // zakładka inna niż WYŚWIETLANIE: Enter, cyfry i Ctrl+S nie mają tam czego dotyczyć
+            switch (OperatorKeys.Route(_tab == OperatorTab.Show, inText, e.Key.ToString(), ctrl))
+            {
+                case TabKeyRoute.LeaveText: RootGrid.Focus(); return true;
+                case TabKeyRoute.Swallow: return true;
+            }
         if (ctrl && e.Key == Key.S) { CloseOverlay(); Run(SaveAsync); return true; }
 
-        bool inText = f is TextBox;
         bool inList = f is ListBox or ListBoxItem || (f is ComboBox cb && cb.IsDropDownOpen) || f is ComboBoxItem;
         switch (e.Key)
         {
@@ -613,7 +721,7 @@ internal sealed partial class OperatorWindow : Window
 
     private Border PanelOf(Ov kind) => kind switch
     {
-        Ov.Lit => PanelLit, Ov.Note => PanelNote, Ov.Recent => PanelRecent, Ov.Pin => PanelPin, Ov.Open => PanelOpen, _ => PanelDialog,
+        Ov.Lit => PanelLit, Ov.Note => PanelNote, Ov.Recent => PanelRecent, Ov.Pin => PanelPin, Ov.Open => PanelOpen, Ov.File => PanelFile, _ => PanelDialog,
     };
 
     /// <summary>Pokazuje panel: pod kotwicą (above = nad nią, alignRight = prawą krawędzią do prawej kotwicy) albo na środku okna (modal, przyciemnienie).</summary>
@@ -622,7 +730,7 @@ internal sealed partial class OperatorWindow : Window
         StopLoop();         // otwarcie nakładki = akcja operatora
         CloseOverlay();
         _ov = kind;
-        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
+        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog, PanelFile }) p.IsVisible = false;
         var panel = PanelOf(kind);
         Scrim.Background = modal ? new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)) : Brushes.Transparent;
         if (anchor != null && anchor.TranslatePoint(default, RootGrid) is { } pt)
@@ -642,11 +750,30 @@ internal sealed partial class OperatorWindow : Window
         if (was == Ov.None) return;
         _ov = Ov.None;
         UpdateQuestionOpen = false;
+        _screenTimer?.Stop();
         Overlay.IsVisible = false;
-        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog }) p.IsVisible = false;
+        foreach (var p in new[] { PanelLit, PanelNote, PanelRecent, PanelPin, PanelOpen, PanelDialog, PanelFile }) p.IsVisible = false;
+        if (was == Ov.File) Picker.Cancel();
         if (was == Ov.Note && (NoteText.Text ?? "") is var text && text != _noteAtOpen) _noteSave = SaveNoteAsync(text);   // bez zmiany nic nie zapisujemy
         RootGrid.Focus();
         OverlayClosed?.Invoke();
+        // Background: najpierw okno, które po wyborze pliku otworzy wołający; komunikat poczeka i na nie.
+        if (_infoAfterFile != null) Dispatcher.UIThread.Post(() =>
+        {
+            if (_ov != Ov.None || _infoAfterFile is not { } text) return;
+            _infoAfterFile = null;
+            ShowInfo(text);
+        }, DispatcherPriority.Background);
+    }
+
+    // 📂 wybór pliku lub folderu (5c, D5)
+
+    /// <summary>Lista w nakładce; null = anulowano (także Esc, inna nakładka, zmiana zakładki, zamknięcie okna).
+    /// <paramref name="extensions"/> z kropką, puste = każdy plik; <paramref name="folder"/> = wybiera się katalog.</summary>
+    public Task<string?> PickFileAsync(string title, IReadOnlyCollection<string> extensions, bool folder = false)
+    {
+        OpenOverlay(Ov.File, modal: true);
+        return Picker.OpenAsync(title, extensions, folder, CloseOverlay);
     }
 
     // ▾ formularze dnia (WPF BtnLitFormularies_Click / LitFormItem_Click)
@@ -691,11 +818,11 @@ internal sealed partial class OperatorWindow : Window
 
     private Task _noteSave = Task.CompletedTask;   // ostatni zapis notatki: otwarcie i zamknięcie okna czekają na niego (nic nie ginie)
 
-    /// <summary>Zamknięcie czeka na zapis notatki najwyżej 3 s — zablokowana baza nie może zablokować wyjścia w trakcie mszy.</summary>
-    private async Task NoteSavedAsync()
+    /// <summary>Zamknięcie czeka na zapis notatki i pola zakładki najwyżej 3 s — zablokowana baza nie może zablokować wyjścia w trakcie mszy.</summary>
+    private async Task TextSavedAsync()
     {
-        try { await _noteSave.WaitAsync(TimeSpan.FromSeconds(3)); }
-        catch (TimeoutException) { AppLog.Write("Linux", "Zapis notatki trwa ponad 3 s — zamykam bez czekania"); }
+        try { await Task.WhenAll(_noteSave, SaveTabText()).WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (TimeoutException) { AppLog.Write("Linux", "Zapis notatki lub ustawienia trwa ponad 3 s — zamykam bez czekania"); }
     }
 
     private async Task SaveNoteAsync(string text)
@@ -705,7 +832,7 @@ internal sealed partial class OperatorWindow : Window
         catch (Exception ex)
         {
             AppLog.Write("Linux", $"Zapis notatki: {ex}");
-            SetStatus($"Błąd zapisu notatki: {ex.Message}", null, error: true);
+            Say($"Błąd zapisu notatki: {ex.Message}", true);
         }
     }
 
@@ -809,10 +936,10 @@ internal sealed partial class OperatorWindow : Window
 
     // okno Tak/Nie: Enter go nie zatwierdza (przyciski bez fokusu, HandleKey), Esc = Nie
 
-    private void ShowDialog(string text, Func<Task> yes, bool yesPrimary, Func<Task>? addNew = null)
+    private void ShowDialog(string text, Func<Task> yes, bool yesPrimary, Func<Task>? addNew = null, Func<Task>? no = null)
     {
         DialogText.Text = text;
-        _onDialogYes = yes; _onDialogNew = addNew;
+        _onDialogYes = yes; _onDialogNew = addNew; _onDialogNo = no;
         DialogYes.IsVisible = true;
         DialogNo.Content = "Nie";
         DialogNew.IsVisible = addNew != null;
@@ -821,7 +948,20 @@ internal sealed partial class OperatorWindow : Window
         OpenOverlay(Ov.Dialog, modal: true);
     }
 
-    private void OnDialogNoClick(object? sender, RoutedEventArgs e) => CloseOverlay();
+    /// <summary>Próba ekranu projekcji: „Tak" zostawia, „Nie" cofa od razu; pytanie znika, gdy próbę zakończy telefon albo czas.
+    /// Zamknięcie inaczej (Esc, klik obok) nie odpowiada - wtedy ekran wraca sam po czasie.</summary>
+    private void AskScreen(Func<Task> yes, Func<Task> no, Func<bool> pending)
+    {
+        var end = DateTime.UtcNow.AddSeconds(SystemSettingsTrial.DefaultSeconds);
+        string Question() => "Widzisz obraz na właściwym ekranie?\n\n" +
+            $"Bez odpowiedzi za {Math.Max(0, (int)Math.Ceiling((end - DateTime.UtcNow).TotalSeconds))} s wróci poprzedni ekran.";
+        ShowDialog(Question(), yes, yesPrimary: true, no: no);
+        _screenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _screenTimer.Tick += (_, _) => { if (!pending()) CloseOverlay(); else DialogText.Text = Question(); };
+        _screenTimer.Start();
+    }
+
+    private void OnDialogNoClick(object? sender, RoutedEventArgs e) { var a = _onDialogNo; CloseOverlay(); if (a != null) Run(a); }
     private void OnDialogYesClick(object? sender, RoutedEventArgs e) { var a = _onDialogYes; CloseOverlay(); if (a != null) Run(a); }
     private void OnDialogNewClick(object? sender, RoutedEventArgs e) { var a = _onDialogNew; CloseOverlay(); if (a != null) Run(a); }
 

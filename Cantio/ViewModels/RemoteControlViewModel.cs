@@ -204,8 +204,7 @@ public partial class RemoteControlViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Adres w kodzie QR — z PIN-em, żeby skanowanie parowało bez przepisywania.</summary>
-    public string PairingUrl =>
-        RequirePin && Pin.Length == 4 ? $"{LocalUrl}/?pin={Pin}" : LocalUrl;
+    public string PairingUrl => Cantio.Services.PairingUrl.Build(LocalUrl, Pin, RequirePin);
 
     /// <summary>Przenosi PIN/tokeny/tryb do serwera; generuje PIN gdy go brak.</summary>
     private void ApplyAuthConfig()

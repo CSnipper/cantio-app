@@ -33,13 +33,13 @@ internal sealed class UsbUpdater : IPilotUpdateHost
     private (Version Version, string Device)? _staged;   // rozpakowana, czeka na wyjście programu
     private bool _exiting;
     private bool _pilotLease;   // trwa wysyłka/instalacja z Pilota - pendrive czeka
+    private bool _writeLease;   // trwa zapis kopii bazy na pendrive - aktualizacje czekają
     private PilotUpdateResult? _lastResult;   // z bieżącego uruchomienia, dla update_info
 
     private Process? _monitor;
     private readonly AutoResetEvent _changed = new(true);   // true = jedno przejrzenie przy starcie
     private volatile bool _closed;
     private readonly HashSet<string> _mountTried = [];      // tylko wątek skanowania
-    private static readonly HashSet<string> Logged = [];
 
     private UsbUpdater(ProjectionSession session, OperatorWindow? op, ProjectionCanvas canvas, Version current)
     {
@@ -110,19 +110,32 @@ internal sealed class UsbUpdater : IPilotUpdateHost
         DispatcherTimer.RunOnce(() => { if (_canvas.Notice == text) _canvas.SetNotice(null); }, TimeSpan.FromSeconds(10));
     }
 
+    /// <summary>Zapis kopii na pendrive z okna (wątek UI). false = aktualizacja trwa albo czeka.</summary>
+    public bool TryBeginWrite()
+    {
+        if (_installing != null || _staged != null || _exiting || _pilotLease || _writeLease || OfferWaiting) return false;
+        return _writeLease = true;
+    }
+
+    public void EndWrite()
+    {
+        _writeLease = false;
+        _changed.Set();
+    }
+
     // ─── nośniki (wątek w tle) ────────────────────────────────────────────────
 
     private void StartWatching()
     {
         try
         {
-            _monitor = Process.Start(Command("udisksctl", "monitor"))!;
-            _monitor.OutputDataReceived += (_, e) => { if (e.Data != null) _changed.Set(); else if (!_closed) LogOnce("udisksctl monitor zakończył pracę - nowe pendrive'y nie będą zauważane."); };
+            _monitor = Process.Start(UsbDrives.Command("udisksctl", "monitor"))!;
+            _monitor.OutputDataReceived += (_, e) => { if (e.Data != null) _changed.Set(); else if (!_closed) UsbDrives.LogOnce("udisksctl monitor zakończył pracę - nowe pendrive'y nie będą zauważane."); };
             _monitor.ErrorDataReceived += (_, _) => { };
             _monitor.BeginOutputReadLine();
             _monitor.BeginErrorReadLine();
         }
-        catch (Exception ex) { LogOnce($"udisksctl monitor: {ex.Message}"); }
+        catch (Exception ex) { UsbDrives.LogOnce($"udisksctl monitor: {ex.Message}"); }
         new Thread(ScanLoop) { IsBackground = true, Name = "usb" }.Start();
     }
 
@@ -142,32 +155,33 @@ internal sealed class UsbUpdater : IPilotUpdateHost
             Thread.Sleep(1000);   // seria zdarzeń jednego włożenia = jedno przejrzenie
             if (_closed) return;
             try { Scan(); }
-            catch (Exception ex) { LogOnce($"Przeglądanie nośników: {ex.Message}"); }
+            catch (Exception ex) { UsbDrives.LogOnce($"Przeglądanie nośników: {ex.Message}"); }
         }
     }
 
-    private static List<(string Device, string? MountPoint)>? Partitions()
-        => Run(5, "lsblk", "-J", "-l", "-o", "PATH,RM,HOTPLUG,FSTYPE,MOUNTPOINT") is { } json ? UpdateMarkers.RemovablePartitions(json) : null;
-
     private void Scan()
     {
-        var parts = Partitions();
-        if (parts == null) return;   // błąd lsblk to nie "wszystko wyjęte"
-        _mountTried.IntersectWith(parts.Select(p => p.Device));
-        bool mounted = false;
-        foreach (var (device, mountPoint) in parts)
-            if (mountPoint == null && _mountTried.Add(device))
-                mounted |= Run(20, "udisksctl", "mount", "-b", device, "-o", "ro", "--no-user-interaction") != null;
-        if (mounted) parts = Partitions() ?? parts;
-
+        List<(string Device, string? MountPoint)>? parts;
         var packages = new List<UsbPackage>();
         var unsigned = new List<(string Device, string Name)>();
-        foreach (var (device, mountPoint) in parts)
+        lock (UsbDrives.Gate)
         {
-            if (mountPoint == null) continue;
-            var names = new List<string>();
-            if (UpdateMarkers.FindPackage(device, mountPoint, names) is { } package) packages.Add(package);
-            unsigned.AddRange(names.Select(n => (device, n)));
+            parts = UsbDrives.Partitions();
+            if (parts == null) return;   // błąd lsblk to nie "wszystko wyjęte"
+            _mountTried.IntersectWith(parts.Select(p => p.Device));
+            bool mounted = false;
+            foreach (var (device, mountPoint) in parts)
+                if (mountPoint == null && _mountTried.Add(device))
+                    mounted |= UsbDrives.MountReadOnly(device);
+            if (mounted) parts = UsbDrives.Partitions() ?? parts;
+            // Pod tą samą blokadą: zapis kopii odmontowuje nośnik, a "brak paczki" z tej chwili nie może dotrzeć do OnScan.
+            foreach (var (device, mountPoint) in parts)
+            {
+                if (mountPoint == null) continue;
+                var names = new List<string>();
+                if (UpdateMarkers.FindPackage(device, mountPoint, names) is { } package) packages.Add(package);
+                unsigned.AddRange(names.Select(n => (device, n)));
+            }
         }
         var present = parts.Select(p => p.Device).ToList();
         bool allMounted = parts.All(p => p.MountPoint != null);
@@ -189,7 +203,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
 
     private void OnScan(List<string> present, List<UsbPackage> packages, List<(string Device, string Name)> unsigned, bool allMounted)
     {
-        if (_pilotLease) return;   // pendrive czeka; Release przejrzy nośniki od nowa
+        if (_pilotLease || _writeLease) return;   // pendrive czeka; Release / EndWrite przejrzy nośniki od nowa
         _unsignedShown.IntersectWith(present);
         if (_installing != null)
         {
@@ -243,7 +257,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
 
     private void TryAsk()
     {
-        if (_pilotLease || !_askPending || _op == null || _op.IsOverlayOpen || _offer is not { } offer) return;
+        if (_pilotLease || _writeLease || !_askPending || _op == null || _op.IsOverlayOpen || _offer is not { } offer) return;
         _askPending = false;
         _op.AskUpdate($"Jest nowa wersja {offer.Version} — zainstalować?", () => Install(offer));
     }
@@ -278,7 +292,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
 
     private async void Install(UsbPackage package)
     {
-        if (_installing != null || _staged != null || _pilotLease) return;
+        if (_installing != null || _staged != null || _pilotLease || _writeLease) return;
         try
         {
             _offer = null;
@@ -336,7 +350,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
         try
         {
             _exiting = true;
-            await Task.Run(() => Run(20, "udisksctl", "unmount", "-b", device, "--no-user-interaction"));
+            await Task.Run(() => UsbDrives.Unmount(device));
             if (_op == null && !NothingShown) { _exiting = false; Finish(); return; }
             _markers.WritePending(_current, version);
             Log($"Wyjście kodem {Startup.StopExitCode} - instalacja {version}.");
@@ -357,7 +371,7 @@ internal sealed class UsbUpdater : IPilotUpdateHost
     public PilotUpdateInfo Info() => Dispatcher.UIThread.Invoke(() => new PilotUpdateInfo(PilotStatus.AppVersion(),
         UpdateMarkers.LoopSupportsUpdates(_appDir), _markers.ReadRejected(), Busy, _lastResult));
 
-    private bool Busy => _installing != null || _staged != null || _exiting || OfferWaiting || _pilotLease || (_op?.IsOverlayOpen ?? false);
+    private bool Busy => _installing != null || _staged != null || _exiting || OfferWaiting || _pilotLease || _writeLease || (_op?.IsOverlayOpen ?? false);
 
     public string? CanStart(Version version) => Dispatcher.UIThread.Invoke(() =>
     {
@@ -417,41 +431,4 @@ internal sealed class UsbUpdater : IPilotUpdateHost
         Show(null);
         _markers.Discard(_appDir);
     });
-
-    // ─── procesy ──────────────────────────────────────────────────────────────
-
-    private static ProcessStartInfo Command(string file, params string[] args)
-    {
-        var info = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in args) info.ArgumentList.Add(a);
-        return info;
-    }
-
-    /// <summary>Wyjście polecenia albo null (brak narzędzia, błąd, przekroczony czas) — każdy powód logowany raz.</summary>
-    private static string? Run(int seconds, string file, params string[] args)
-    {
-        var name = $"{file} {string.Join(' ', args)}";
-        try
-        {
-            using var process = Process.Start(Command(file, args))!;
-            var output = process.StandardOutput.ReadToEndAsync();
-            var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(TimeSpan.FromSeconds(seconds)))
-            {
-                process.Kill(entireProcessTree: true);
-                LogOnce($"{name}: brak odpowiedzi przez {seconds} s.");
-                return null;
-            }
-            if (process.ExitCode == 0) return output.GetAwaiter().GetResult();
-            LogOnce($"{name}: kod {process.ExitCode} {error.GetAwaiter().GetResult().Trim()}");
-        }
-        catch (Exception ex) { LogOnce($"{name}: {ex.Message}"); }
-        return null;
-    }
-
-    private static void LogOnce(string message)
-    {
-        lock (Logged) if (!Logged.Add(message)) return;
-        Log(message);
-    }
 }

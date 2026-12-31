@@ -15,11 +15,16 @@ public class OpenLpImporter : ILyricsImporter
 
     public string FormatName => "OpenLP";
 
+    // Builder, nie sklejanie: średnik w nazwie pliku zmieniałby opcje połączenia.
+    private string ConnectionString => new SqliteConnectionStringBuilder
+        { DataSource = _sourcePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
+
     public async Task<ImportPreview> GetPreviewAsync()
     {
-        await using var conn = new SqliteConnection($"Data Source={_sourcePath};Mode=ReadOnly");
+        await using var conn = new SqliteConnection(ConnectionString);
         await conn.OpenAsync();
 
+        if (!await TableExistsAsync(conn, "songs")) throw new InvalidDataException("not_openlp");
         bool hasBooks = await TableExistsAsync(conn, "song_books") && await TableExistsAsync(conn, "songs_songbooks");
         bool hasTopics = await TableExistsAsync(conn, "topics") && await TableExistsAsync(conn, "songs_topics");
         int catCount = hasBooks
@@ -56,7 +61,7 @@ public class OpenLpImporter : ILyricsImporter
     {
         var result = new ImportResult();
 
-        await using var conn = new SqliteConnection($"Data Source={_sourcePath};Mode=ReadOnly");
+        await using var conn = new SqliteConnection(ConnectionString);
         await conn.OpenAsync();
 
         bool useTopics = options.OpenLpCategorySource == OpenLpCategorySource.Topics

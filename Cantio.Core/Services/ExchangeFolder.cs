@@ -65,6 +65,7 @@ public static class ExchangeFolder
 
         var parent = System.IO.Path.GetDirectoryName(full);
         if (parent is null) return null;
+        if (new FileInfo(full).LinkTarget != null) return null;   // dowiązanie wyprowadza poza folder wymiany
         return string.Equals(
                    parent.TrimEnd(System.IO.Path.DirectorySeparatorChar),
                    folder.TrimEnd(System.IO.Path.DirectorySeparatorChar),
