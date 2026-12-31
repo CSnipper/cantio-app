@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Kreator pierwszego uruchomienia (obraz Cantio): zegar, tryb pracy, siec. Uruchamiany raz przez autostart Openboxa przed Cantio.
+# Zamkniecie okna albo "Pomin" = przejscie dalej; po ostatnim kroku kreator sam sie usuwa.
+S="sudo -n /usr/local/sbin/cantio-siec"
+D="${XDG_DATA_HOME:-$HOME/.local/share}/Cantio"
+z() { zenity --title="Cantio — pierwsze uruchomienie" --width=560 "$@" 2>/dev/null; }
+
+# --- zegar: komputer po Windowsie ma zwykle zegar przesuniety o godzine lub dwie, a bez internetu sam sie nie poprawi ---
+while ! z --question --ok-label="Zgadza się" --cancel-label="Popraw" --text="Teraz jest $(date '+%H:%M, %A, %-d %B %Y').
+
+Czy data i godzina się zgadzają?"; do
+  t=$(z --entry --ok-label="Ustaw" --cancel-label="Pomiń" --text="Wpisz datę i godzinę w takim samym układzie:" --entry-text="$(date '+%Y-%m-%d %H:%M')") || break
+  $S czas "$t" 2>/dev/null || z --error --text="Nie rozumiem tej daty. Przykład: 2027-01-06 09:30"
+done
+
+# --- tryb ---
+t=$(z --question --ok-label="Tylko projekcja" --extra-button="Okno i projekcja" --cancel-label="Pomiń" --text="Jak ma działać Cantio na tym komputerze?
+
+Tylko projekcja: na ekranie same pieśni, sterowanie z telefonu.
+Okno i projekcja: obsługa klawiaturą i myszą, pieśni na drugim ekranie.")
+if [ "$t" = "Okno i projekcja" ]; then printf 'dual\n' > "$D/initial_mode.cfg"; fi   # serwer jest juz ustawiony przez install.sh
+
+# --- siec ---
+haslo() { # tekst minimum -> HASLO
+  while HASLO=$(z --entry --hide-text --ok-label="Dalej" --cancel-label="Wstecz" --text="$1"); do
+    [ "${#HASLO}" -ge 8 ] || { [ -z "$HASLO" ] && [ "$2" = 0 ]; } && return 0
+    z --error --text="Hasło musi mieć co najmniej 8 znaków."
+  done
+  return 1
+}
+T=$(mktemp -d)
+{ $S lista > "$T/sieci"; echo $? > "$T/kod"; } | z --progress --pulsate --no-cancel --auto-close --text="Szukam sieci Wi-Fi…"
+SIECI=$(cat "$T/sieci"); KOD=$(cat "$T/kod"); rm -rf "$T"
+if [ "$KOD" = 3 ]; then
+  z --info --text="Ten komputer nie ma karty Wi-Fi. Podłącz go kablem do routera, z którym łączy się telefon."
+else
+  while :; do
+    t=$(z --question --ok-label="Własna sieć Cantio" --extra-button="Sieć Wi-Fi z listy" --cancel-label="Kabel albo później" --text="Jak telefon ma się łączyć z tym komputerem?
+
+Własna sieć Cantio: komputer sam nadaje Wi-Fi. Najlepsze w kościele bez internetu.
+Sieć Wi-Fi z listy: komputer dołącza do istniejącej sieci.
+Kabel albo później: nic teraz nie ustawiam.")
+    kod=$?
+    if [ $kod -eq 0 ]; then
+      n=$(z --entry --ok-label="Dalej" --cancel-label="Wstecz" --text="Nazwa sieci, którą zobaczy telefon:" --entry-text="Cantio") || continue
+      haslo "Wymyśl hasło do tej sieci (co najmniej 8 znaków, bez polskich liter). Zapisz je:" 8 || continue
+      printf '%s\n%s\n' "$n" "$HASLO" | $S hotspot 2>/dev/null &
+    elif [ "$t" = "Sieć Wi-Fi z listy" ]; then
+      n=$(printf '%s\n' "$SIECI" | z --list --height=420 --ok-label="Dalej" --cancel-label="Wstecz" --column="Sieć Wi-Fi" --text="Wybierz sieć:") && [ -n "$n" ] || continue
+      haslo "Hasło do wybranej sieci (puste, jeśli sieć jest otwarta):" 0 || continue
+      printf '%s\n%s\n' "$n" "$HASLO" | $S wifi 2>/dev/null &
+    else break; fi
+    p=$!; ( while kill -0 $p 2>/dev/null; do sleep 0.5; done ) | z --progress --pulsate --no-cancel --auto-close --text="Łączę… może to potrwać do minuty."
+    if wait $p; then z --info --text="Sieć działa."; break; fi
+    z --error --text="Nie udało się. Sprawdź hasło albo wybierz inny sposób."
+  done
+fi
+unset HASLO
+
+z --info --ok-label="Uruchom Cantio" --text="Gotowe. Za chwilę uruchomi się Cantio.
+
+Telefon połączysz kodem PIN, który pokaże program."
+$S koniec
+exit 0

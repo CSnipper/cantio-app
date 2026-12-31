@@ -1,0 +1,19 @@
+Template: cantio/dysk
+Type: select
+Choices-C: ${KODY}
+Choices: ${OPISY}
+Description: Na którym dysku zainstalować Cantio?
+ Cały wybrany dysk zostanie skasowany: system, programy i pliki. Jeśli jest na nim coś ważnego, wyłącz teraz komputer.
+ .
+ Przed skasowaniem padnie jeszcze jedno pytanie.
+
+Template: cantio/postep
+Type: text
+Description: Instalowanie Cantio. To potrwa kilka minut, nie wyłączaj komputera…
+
+Template: cantio/blad
+Type: error
+Description: Instalacja Cantio się nie udała
+ System jest na dysku, ale bez działającego Cantio. Zrób zdjęcie tego ekranu, sprawdź pendrive i zacznij od nowa.
+ .
+ ${POWOD}

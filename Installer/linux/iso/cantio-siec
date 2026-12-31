@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Czynnosci roota dla kreatora pierwszego uruchomienia (sudo bez hasla TYLKO do konca kreatora: regula
+# /etc/sudoers.d/cantio-kreator znika po "koniec"). Hasla sieci wchodza przez stdin, nie przez argumenty.
+#   lista | wifi (stdin: nazwa, haslo) | hotspot (stdin: nazwa, haslo) | czas "RRRR-MM-DD GG:MM" | koniec
+set -eu
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+unset BASH_ENV ENV
+[ "$(id -u)" -eq 0 ] || { echo "uruchom przez sudo" >&2; exit 1; }
+[ -e /var/lib/cantio/kreator-trwa ] || { echo "kreator juz zakonczony" >&2; exit 1; }
+P=/etc/NetworkManager/system-connections/cantio-wifi.nmconnection
+
+czytaj() { IFS= read -r SSID && IFS= read -r PSK || { echo "brak danych" >&2; exit 1; }
+  [ "${#SSID}" -ge 1 ] && [ "${#SSID}" -le 32 ] || { echo "nazwa sieci: 1-32 znaki" >&2; exit 2; }
+  re='^[ -~]{8,63}$'; { [ -z "$PSK" ] && [ "$1" = wifi ]; } || [[ $PSK =~ $re ]] || { echo "haslo: 8-63 znaki" >&2; exit 2; }; }
+bajty() { local b; for b in $(printf '%s' "$1" | od -An -v -tu1); do printf '%s;' "$b"; done; }
+
+case "${1:-}" in
+  lista)   # nazwy sieci w zasiegu, najsilniejsze pierwsze; kod 3 = brak karty Wi-Fi
+    nmcli -t -f TYPE device | grep -qx wifi || exit 3
+    LC_ALL=C.UTF-8 nmcli -t -e no -f SSID device wifi list --rescan yes | awk 'NF && !s[$0]++' | head -n 30 ;;
+  wifi)
+    czytaj wifi
+    e=${PSK//\\/\\\\}; case $e in " "*) e="\\s${e# }";; esac; case $e in *" ") e="${e% }\\s";; esac
+    { printf '%s\n' '[connection]' 'id=cantio-wifi' "uuid=$(cat /proc/sys/kernel/random/uuid)" 'type=wifi' '' '[wifi]' "ssid=$(bajty "$SSID")" 'powersave=2' ''
+      [ -z "$PSK" ] || printf '%s\n' '[wifi-security]' 'key-mgmt=wpa-psk' "psk=$e" ''
+      printf '%s\n' '[ipv4]' 'method=auto' '' '[ipv6]' 'method=auto'; } > "$P"
+    chmod 600 "$P"; nmcli connection reload
+    nmcli -w 40 connection up id cantio-wifi >/dev/null 2>&1 || { rm -f "$P"; nmcli connection reload; echo "nie udalo sie polaczyc" >&2; exit 4; } ;;
+  hotspot)
+    czytaj hotspot
+    printf '%s\n%s\n%s\n' "$SSID" "$PSK" "$PSK" | cantio-tryb -t kosciol >/dev/null 2>&1 || exit 4
+    for _ in $(seq 1 45); do
+      if cantio-tryb 2>/dev/null | grep -qx 'Hotspot: aktywny'; then exit 0; fi
+      sleep 1
+    done
+    rm -f /etc/NetworkManager/system-connections/cantio-hotspot.nmconnection; nmcli connection reload; exit 4 ;;
+  czas)
+    [[ ${2:-} =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]] || { echo "zly format" >&2; exit 2; }
+    timedatectl set-ntp false; timedatectl set-time "$2:00"; timedatectl set-ntp true ;;
+  koniec)
+    rm -f /etc/sudoers.d/cantio-kreator /var/lib/cantio/kreator-trwa /usr/local/bin/cantio-kreator ;;
+  *) echo "nieznane polecenie" >&2; exit 2 ;;
+esac
