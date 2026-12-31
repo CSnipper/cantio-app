@@ -133,20 +133,19 @@ internal sealed partial class MaintenancePanel : UserControl
     private async Task ShowDrivesAsync()
     {
         UsbList.Children.Clear();
-        var drives = await Task.Run(UsbDrives.Mounted);
-        if (drives == null || drives.Count == 0)
+        var scan = await Task.Run(UsbDrives.Mounted);
+        if (scan.Problem is { } problem)
         {
             var hint = new TextBlock
             {
-                Text = (drives == null ? "Nie udało się sprawdzić pendrive'ów." : "Nie widzę pendrive'a.") +
-                       $" Plik leży w {Folder}. Żeby go zabrać, włóż pendrive (FAT32 albo exFAT) i dotknij przycisku poniżej.",
+                Text = $"{problem} Kopia jest bezpieczna w {Folder}. Żeby ją skopiować na pendrive, dotknij przycisku poniżej.",
             };
             hint.Classes.Add("hint");
             UsbList.Children.Add(hint);
             UsbList.Children.Add(Button("MaintUsbScan", "Sprawdź pendrive'a", () => Do("Pendrive", ShowDrivesAsync)));
             return;
         }
-        foreach (var drive in drives)
+        foreach (var drive in scan.Drives!)
             UsbList.Children.Add(Button("MaintUsbCopy", $"Skopiuj na pendrive {PickList.Display(drive.Name)}",
                 () => Do("Zapis na pendrive", () => WriteUsbAsync(drive.Device))));
     }

@@ -36,10 +36,13 @@ internal sealed class AvaloniaTextMeasurer : ITextMeasurer
     public static TextLayout Layout(string text, string fontFamily, bool bold, double fontSize, double lineHeightMultiplier,
         double maxWidth, IBrush? foreground, TextAlignment align, bool wrap)
     {
-        double lineHeight = fontSize * lineHeightMultiplier;
+        var typeface = new Typeface(LinuxFonts.Resolve(fontFamily), FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal);
+        // Nie mniej niż naturalna wysokość wiersza, jak WPF (LineStackingStrategy.MaxHeight): w bazie bywa np. 0,3 i wiersze by się nakładały.
+        var metrics = typeface.GlyphTypeface.Metrics;
+        double lineHeight = fontSize * Math.Max(lineHeightMultiplier, (double)metrics.LineSpacing / metrics.DesignEmHeight);
         return new TextLayout(
             text,
-            new Typeface(LinuxFonts.Resolve(fontFamily), FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal),
+            typeface,
             fontSize,
             foreground,
             align,

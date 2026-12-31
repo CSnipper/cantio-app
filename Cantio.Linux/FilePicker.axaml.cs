@@ -114,13 +114,12 @@ internal sealed partial class FilePicker : UserControl
         var drives = await Task.Run(() =>
         {
             try { return UsbDrives.Mounted(); }
-            catch (Exception ex) { AppLog.Write("Linux", $"Pendrive'y do wyboru pliku: {ex.GetType().Name}"); return null; }
+            catch (Exception ex) { AppLog.Write("Linux", $"Pendrive'y do wyboru pliku: {ex.GetType().Name}"); return new UsbScan(null, false); }
         });
         if (scan != _scan) return;
-        List<Place> places = [.. (drives ?? []).Select(d => new Place($"Pendrive {PickList.Display(d.Name)}", d.MountPoint, true)), .. local];
+        List<Place> places = [.. (drives.Drives ?? []).Select(d => new Place($"Pendrive {PickList.Display(d.Name)}", d.MountPoint, true)), .. local];
         ShowPlaces(places);
-        DriveHint.Text = drives == null ? "Nie udało się sprawdzić pendrive'ów. Dotknij „Odśwież”."
-            : drives.Count == 0 ? "Nie widzę pendrive'a. Włóż go (FAT32 albo exFAT) i dotknij „Odśwież”." : "";
+        DriveHint.Text = drives.Problem is { } problem ? $"{problem} Dotknij „Odśwież”." : "";
 
         var current = _place;
         _place = current == null ? places.FirstOrDefault() : places.Find(p => p.Root == current.Root);
