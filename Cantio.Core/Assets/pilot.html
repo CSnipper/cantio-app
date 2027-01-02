@@ -655,8 +655,14 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   $('tabCur').onclick = function () { openTab('Cur'); };
   $('tabSets').onclick = function () { openTab('Sets'); };
   $('tabSongs').onclick = function () { openTab('Songs'); };
-  $('setsQ').oninput = drawSets;
-  $('songsQ').oninput = drawSongs;
+  // Dotkniecie przycisku na liscie zatwierdza slowo z klawiatury i daje `input` z tym samym tekstem. Przerysowanie listy
+  // usuneloby wtedy przycisk spod palca i pierwsze dotkniecie przepadaloby.
+  function onType(id, draw) {
+    var last = '';
+    $(id).oninput = function () { if (this.value !== last) { last = this.value; draw(); } };
+  }
+  onType('setsQ', drawSets);
+  onType('songsQ', drawSongs);
 
   if (!window.WebSocket || !window.JSON) {
     $('top').style.height = 'auto';
