@@ -14,6 +14,7 @@
 <style>
 * { -webkit-box-sizing: border-box; box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
+html { background: #0f1117; min-height: 100%; }   /* w pelnym ekranie stary Chrome daje stronie biale tlo */
 body { background: #0f1117; color: #e8eaf0; font-family: Roboto, "Segoe UI", Arial, sans-serif; font-size: 17px; }
 button { font: inherit; color: #e8eaf0; background: #1e2535; border: 1px solid #2a3347; border-radius: 4px;
   min-height: 46px; padding: 8px 14px; margin: 0 6px 8px 0; cursor: pointer; }
@@ -66,8 +67,19 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 
 #bar { position: fixed; left: 0; right: 0; bottom: 0; background: #0f1117; border-top: 1px solid #2a3347; padding: 8px 6px; }
 #bar button { width: 32%; height: 62px; margin: 0 1% 0 0; font-size: 20px; }
-#toast { position: fixed; left: 8px; right: 8px; bottom: 88px; background: #e8eaf0; color: #0f1117; padding: 12px;
+#toast { position: fixed; z-index: 4; left: 8px; right: 8px; bottom: 88px; background: #e8eaf0; color: #0f1117; padding: 12px;
   border-radius: 4px; text-align: center; }
+
+/* wlasne okienko zamiast confirm/prompt: przegladarka potrafi je zablokowac na stale; u gory, zeby zmiescilo sie nad klawiatura */
+#dlg { position: fixed; z-index: 3; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.7); overflow-y: auto; }
+#dlgBox { max-width: 520px; margin: 24px auto; padding: 16px 18px 10px 18px; background: #1e2535; border: 1px solid #c9a84c; border-radius: 4px; }
+#dlgText { margin: 0 0 14px 0; font-size: 18px; line-height: 1.4; white-space: pre-wrap; word-wrap: break-word; }
+#dlgInput { margin-bottom: 14px; background: #0f1117; }
+#dlgActs { text-align: right; }
+#dlgActs button { min-width: 96px; margin: 0 0 8px 8px; background: #2a3347; }
+#dlgActs button.gold { background: #c9a84c; }
+@media (max-width: 560px) { #dlgBox { margin: 12px; } }
+@media (max-height: 420px) { #dlgBox { margin-top: 8px; margin-bottom: 8px; } }
 
 @media (min-width: 480px) {
   #left { position: fixed; top: 58px; bottom: 80px; left: 10px; width: 46%; }
@@ -148,6 +160,11 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 <div id="bar" class="hide">
   <button id="prevBtn">◀ Wstecz</button><button id="blankBtn">Wygaś</button><button id="nextBtn" class="gold">Dalej ▶</button>
 </div>
+<div id="dlg" class="hide" role="dialog" aria-modal="true" aria-labelledby="dlgText"><div id="dlgBox">
+  <p id="dlgText"></p>
+  <input id="dlgInput" type="text" autocomplete="off" aria-labelledby="dlgText">
+  <div id="dlgActs"></div>
+</div></div>
 <div id="toast" class="hide"></div>
 <script>
 (function () {
@@ -184,6 +201,34 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { show('toast', false); }, 3500);
   }
 
+  // ── Okienko z pytaniem ─────────────────────────────────────────────────
+  // acts: [[napis, funkcja(wpisany tekst)], ...], pierwszy = glowny; `no` = rezygnacja. `input` = okienko z polem tekstowym.
+  // W odroznieniu od confirm() strona zyje dalej, wiec funkcja musi sama sprawdzic, czy pytanie jest jeszcze aktualne.
+  var dlgNo = null, dlgYes = null, dlgBack = null;
+  function closeDlg(fn) {
+    var v = $('dlgInput').value, back = dlgBack;
+    dlgNo = dlgYes = dlgBack = null;
+    $('dlgInput').blur(); show('dlg', false);
+    if (back && back.tagName === 'BUTTON' && document.body.contains(back)) back.focus();
+    if (fn) fn(v);
+  }
+  function ask(text, acts, input, no) {
+    var i, b;
+    if (dlgNo) closeDlg(dlgNo);   // nowe pytanie (np. konflikt zapisu) = rezygnacja z poprzedniego
+    function act(a) { return function () { closeDlg(a[1]); }; }
+    dlgNo = no || function () { }; dlgYes = acts[0][1]; dlgBack = document.activeElement;
+    $('dlgText').textContent = text;
+    $('dlgInput').value = ''; show('dlgInput', !!input);
+    empty($('dlgActs'));
+    for (i = 0; i < acts.length; i++) $('dlgActs').appendChild(button(acts[i][0], i ? '' : 'gold', act(acts[i])));
+    b = button('Anuluj', '', function () { closeDlg(dlgNo); });
+    $('dlgActs').appendChild(b);
+    show('dlg', true);
+    (input ? $('dlgInput') : b).focus();
+  }
+  $('dlgInput').onkeydown = function (e) { if (e.keyCode === 13) { e.preventDefault(); closeDlg(dlgYes); } };
+  $('dlg').onkeydown = function (e) { if (e.keyCode === 27) closeDlg(dlgNo); };
+
   // ── Polaczenie ─────────────────────────────────────────────────────────
   var ws = null, authed = false, lastMsg = 0, lastTry = '', retry = null, locked = false;
   var m = /[?&]pin=(\d{4})/.exec(location.search), urlPin = m ? m[1] : null;
@@ -195,6 +240,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   }
   function status(t, ok) { $('status').textContent = t; $('status').className = ok ? 'ok' : ''; }
   function askPin(msg) {
+    if (dlgNo) closeDlg(dlgNo);   // okienko zaslaniloby pole PIN
     show('app', false); show('bar', false); show('auth', true);
     $('pinErr').textContent = msg || '';
   }
@@ -299,7 +345,7 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     },
     devices: function (d) {
       dev = { state: d.state, count: d.count || 0 };
-      if (devWant && (devWant === 'on') === (d.state !== 'off')) stopDevWait();
+      if (devWant && (d.state === devWant || (devWant === 'on' && devFrom === 'off' && d.state === 'mixed'))) stopDevWait();
       drawDevice();
     },
     pro_state: function (d) {
@@ -314,9 +360,9 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       var p = pending; clearTimeout(p.timer); pending = null;
       if (d.ok) { toast('Zapisano: ' + p.name); send({ type: 'get_setlists' }); }
       else if (d.reason === 'conflict') {
-        if (confirm('Zestaw „' + p.name + '” zmieniono w międzyczasie na innym urządzeniu.\n\nZastąpić go tym, co masz teraz?'))
-          push(p.id, p.name, false, true);
-        else toast('Nie zapisano. Możesz użyć „Zapisz jako”.');
+        ask('Zestaw „' + p.name + '” zmieniono w międzyczasie na innym urządzeniu.\n\nZastąpić go tym, co masz teraz?',
+          [['Zastąp', function () { push(p.id, p.name, false, true); }]], false,
+          function () { toast('Nie zapisano. Możesz użyć „Zapisz jako”.'); });
       }
       else if (d.reason === 'other_setlist') toast('Nie zapisano: na innym urządzeniu otwarto inny zestaw. Sprawdź listę i zapisz ponownie.');
       else if (d.reason === 'pro_required') { HANDLERS.pro_state({ active: false }); toast('Nie zapisano: zapis zestawów wymaga CantioPilot PRO'); }
@@ -346,20 +392,27 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
 
   // ── Projektor ──────────────────────────────────────────────────────────
   // Lampa rozgrzewa sie kilkadziesiat sekund: do potwierdzenia stanu albo DEV_WAIT przycisk pokazuje, co sie dzieje.
-  var DEV_WAIT = 75000, dev = { state: 'off', count: 0 }, devWant = null, devTimer;
+  var DEV_WAIT = 75000, dev = { state: 'off', count: 0 }, devWant = null, devFrom = '', devTimer;   // state: on | off | mixed (wlaczona czesc)
   function stopDevWait() { clearTimeout(devTimer); devWant = null; }
   function drawDevice() {
     var on = dev.state !== 'off', what = dev.count > 1 ? 'ekrany' : 'projektor';
     $('devBtn').disabled = !!devWant;
     $('devBtn').textContent = devWant === 'on' ? 'Włączam ' + what + '…' : devWant === 'off' ? 'Wyłączam ' + what + '…'
-      : (on ? 'Wyłącz ' : 'Włącz ') + what;
+      : dev.state === 'mixed' ? 'Ekrany…' : (on ? 'Wyłącz ' : 'Włącz ') + what;
     $('devBtn').className = (on && !devWant ? 'on' : '') + (pro && authed && dev.count > 0 ? '' : ' hide');
   }
   function toggleDevice() {
-    var on = dev.state === 'off', what = dev.count > 1 ? 'ekrany' : 'projektor';
-    if (devWant || (!on && !confirm('Wyłączyć ' + what + '?\n\nObraz zniknie, a ponowne włączenie potrwa.'))) return;
-    if (!send({ type: 'devices_power_all', on: on })) return;
-    devWant = on ? 'on' : 'off';
+    if (devWant) return;
+    function off() { powerAll(false); }
+    if (dev.state === 'off') powerAll(true);
+    else if (dev.state === 'mixed')
+      ask('Tylko część ekranów jest włączona (albo nie wszystkie odpowiadają).', [['Włącz wszystkie', function () { powerAll(true); }], ['Wyłącz wszystkie', off]]);
+    else ask('Wyłączyć ' + (dev.count > 1 ? 'ekrany' : 'projektor') + '?\n\nObraz zniknie, a ponowne włączenie potrwa.', [['Wyłącz', off]]);
+  }
+  function powerAll(on) {
+    var what = dev.count > 1 ? 'ekrany' : 'projektor';
+    if (devWant || !send({ type: 'devices_power_all', on: on })) return;
+    devWant = on ? 'on' : 'off'; devFrom = dev.state;
     devTimer = setTimeout(function () {
       stopDevWait(); drawDevice();
       toast('Brak potwierdzenia, że udało się ' + (on ? 'włączyć ' : 'wyłączyć ') + what + '. Sprawdź obraz i spróbuj ponownie.');
@@ -392,8 +445,23 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     var t = fullEl() ? 'Zamknij pełny ekran' : 'Pełny ekran';
     $('fsBtn').title = t; $('fsBtn').setAttribute('aria-label', t);
   }
-  document.addEventListener('fullscreenchange', fullLabel);
-  document.addEventListener('webkitfullscreenchange', fullLabel);
+  // Niektore przegladarki wychodza z pelnego ekranu, gdy pojawia sie klawiatura. Wrocic wolno dopiero po dotknieciu,
+  // wiec robi to pierwsze dotkniecie poza polem tekstowym. Wyjscie przyciskiem albo „wstecz” zostaje wyjsciem.
+  var fullBack = false, inputAt = 0;
+  function inField() { var a = document.activeElement; return !!a && a.tagName === 'INPUT'; }
+  function fullChange() {
+    fullBack = !fullEl() && inField() && (/typing/.test(document.body.className) || new Date().getTime() - inputAt < 1500);
+    fullLabel();
+  }
+  document.addEventListener('focus', function () { if (inField()) inputAt = new Date().getTime(); }, true);
+  document.addEventListener('click', function (e) {
+    if (e.target.tagName === 'INPUT') { inputAt = new Date().getTime(); return; }   // ponowne dotkniecie pola nie daje zdarzenia focus
+    if (!fullBack || e.target === $('fsBtn') || $('fsBtn').contains(e.target)) return;
+    fullBack = false;
+    if (!fullEl()) toggleFull();
+  });
+  document.addEventListener('fullscreenchange', fullChange);
+  document.addEventListener('webkitfullscreenchange', fullChange);
   show('fsBtn', !!(document.fullscreenEnabled || document.webkitFullscreenEnabled));
 
   // ── Karty ──────────────────────────────────────────────────────────────
@@ -451,28 +519,31 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
       send({ type: 'get_setlists' });
     }, SAVE_TIMEOUT) };
   }
+  function saving() { if (pending) toast('Zapisuję, chwileczkę…'); return !!pending; }   // odpowiedz moze otworzyc wlasne pytanie
   function canSave() {
-    if (pending) { toast('Zapisuję, chwileczkę…'); return false; }
+    if (saving()) return false;
     if (!items.length) { toast('Zestaw jest pusty, nie ma czego zapisać'); return false; }
     return true;
   }
   function saveAs() {
     if (!canSave()) return;
-    var id = setId, name = prompt('Nazwa nowego zestawu:', ''), i;
-    name = name === null ? '' : name.replace(/^\s+|\s+$/g, '');
-    if (!name) return;
-    for (i = 0; sets && i < sets.length; i++)
-      if (sets[i].name.toLowerCase() === name.toLowerCase()) {
-        if (!confirm('Zestaw „' + sets[i].name + '” już istnieje. Zapisać drugi o tej samej nazwie?')) return;
-        break;
-      }
-    push(id, name, true, false);
+    var id = setId;
+    ask('Nazwa nowego zestawu:', [['Zapisz', function (name) {
+      name = name.replace(/^\s+|\s+$/g, '');
+      if (!name || !canSave()) return;
+      for (var i = 0; sets && i < sets.length; i++)
+        if (sets[i].name.toLowerCase() === name.toLowerCase()) {
+          ask('Zestaw „' + sets[i].name + '” już istnieje. Zapisać drugi o tej samej nazwie?', [['Zapisz', function () { if (canSave()) push(id, name, true, false); }]]);
+          return;
+        }
+      push(id, name, true, false);
+    }]], true);
   }
   function save() {
     if (!setId) { saveAs(); return; }
     if (!canSave()) return;
     var id = setId, name = setName;
-    if (confirm('Zapisać zmiany w zestawie „' + name + '”?')) push(id, name, false, false);
+    ask('Zapisać zmiany w zestawie „' + name + '”?', [['Zapisz', function () { if (canSave()) push(id, name, false, false); }]]);
   }
 
   // ── Zapisane zestawy ───────────────────────────────────────────────────
@@ -495,9 +566,9 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
     var row = document.createElement('div');
     row.className = 'row' + (setId === s.id ? ' on' : '');
     row.appendChild(button((s.pinned ? '★ ' : '') + s.name + '  (' + s.songCount + ')' + (s.group ? ' · ' + s.group : ''), 't', function () {
-      if (!confirm('Otworzyć zestaw „' + s.name + '”?' +
-          (items.length ? '\n\nZastąpi bieżącą listę. Niezapisane zmiany przepadną.' : ''))) return;
-      if (send({ type: 'open_setlist', id: s.id })) openTab('Cur');
+      if (saving()) return;
+      ask('Otworzyć zestaw „' + s.name + '”?' + (items.length ? '\n\nZastąpi bieżącą listę. Niezapisane zmiany przepadną.' : ''),
+        [['Otwórz', function () { if (send({ type: 'open_setlist', id: s.id })) openTab('Cur'); }]]);
     }));
     return row;
   }
@@ -576,7 +647,10 @@ input { font: inherit; font-size: 18px; color: #e8eaf0; background: #1e2535; bor
   $('saveAsBtn').onclick = saveAs;
   $('editBtn').onclick = function () { editing = !editing; drawCurrent(); };
   $('clearBtn').onclick = function () {
-    if (items.length && confirm('Wyczyścić bieżącą listę?\n\nZapisany zestaw zostanie w bazie.')) send({ type: 'setlist_clear' });
+    var id = setId;
+    if (items.length && !saving()) ask('Wyczyścić bieżącą listę?\n\nZapisany zestaw zostanie w bazie.', [['Wyczyść', function () {
+      if (id === setId) send({ type: 'setlist_clear' }); else toast('Nie wyczyszczono: na innym urządzeniu otwarto inny zestaw');
+    }]]);
   };
   $('tabCur').onclick = function () { openTab('Cur'); };
   $('tabSets').onclick = function () { openTab('Sets'); };
